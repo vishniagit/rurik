@@ -100,6 +100,7 @@ export const task = pgTable(
     dueHasTime: boolean("due_has_time").notNull().default(false),
     priority: text("priority").$type<"low" | "normal" | "high">().notNull().default("normal"),
     status: text("status").$type<"open" | "done">().notNull().default("open"),
+    recurrence: text("recurrence").$type<"daily" | "weekdays" | "weekly" | "monthly">(),
     assigneeId: text("assignee_id").references(() => user.id, { onDelete: "set null" }),
     clientId: uuid("client_id").references(() => client.id, { onDelete: "cascade" }),
     dealId: uuid("deal_id").references(() => deal.id, { onDelete: "set null" }),

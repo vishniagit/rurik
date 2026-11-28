@@ -66,6 +66,7 @@ export const taskFormSchema = z.object({
   dueDate: z.preprocess(blank, z.iso.date().optional()),
   dueTime: z.preprocess(blank, z.string().regex(/^\d{2}:\d{2}$/).optional()),
   priority: z.enum(["low", "normal", "high"]).default("normal"),
+  recurrence: z.preprocess((v) => (v === "" || v === "none" ? undefined : v), z.enum(["daily", "weekdays", "weekly", "monthly"]).optional()),
   assigneeId: z.preprocess((v) => (v === "" || v === "none" ? undefined : v), z.string().optional()),
   clientId: z.preprocess(blank, z.uuid().optional()),
   dealId: z.preprocess(blank, z.uuid().optional()),
@@ -86,4 +87,17 @@ export const stageFormSchema = z.object({
 /** Moscow wall-clock date/time → UTC Date (MSK is UTC+3 all year). */
 export function moscowToUtc(date: string, time?: string): Date {
   return new Date(`${date}T${time ?? "12:00"}:00+03:00`);
+}
+
+/** Next due date for a recurring task (keeps the time of day). */
+export function nextOccurrence(due: Date, rule: "daily" | "weekdays" | "weekly" | "monthly"): Date {
+  const d = new Date(due);
+  if (rule === "daily") d.setUTCDate(d.getUTCDate() + 1);
+  if (rule === "weekly") d.setUTCDate(d.getUTCDate() + 7);
+  if (rule === "monthly") d.setUTCMonth(d.getUTCMonth() + 1);
+  if (rule === "weekdays") {
+    do d.setUTCDate(d.getUTCDate() + 1);
+    while ([0, 6].includes(new Date(d.getTime() + 3 * 3600_000).getUTCDay()));
+  }
+  return d;
 }

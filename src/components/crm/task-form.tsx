@@ -12,6 +12,7 @@ import { ClientPicker, type Option } from "./client-picker";
 export type TaskInitial = {
   id: string; title: string; description: string | null; dueAt: string | null; dueHasTime: boolean;
   priority: "low" | "normal" | "high"; assigneeId: string | null; clientId: string | null; dealId: string | null;
+  recurrence?: "daily" | "weekdays" | "weekly" | "monthly" | null;
 };
 
 export function TaskFormDialog({ open, onOpenChange, initial, clients, users, defaultClientId, defaultDealId }: {
@@ -31,6 +32,8 @@ export function TaskFormDialog({ open, onOpenChange, initial, clients, users, de
           <TextField name="dueTime" label="Время (необязательно)" type="time" defaultValue={initial?.dueHasTime ? toTimeInput(initial?.dueAt) : ""} error={e.dueTime} />
           <SelectField name="priority" label="Приоритет" defaultValue={initial?.priority ?? "normal"}
             options={Object.entries(PRIORITIES).map(([v, p]) => ({ value: v, label: p.label }))} />
+          <SelectField name="recurrence" label="Повторять" defaultValue={initial?.recurrence ?? "none"}
+            options={[["none", "Не повторять"], ["daily", "Каждый день"], ["weekdays", "По будням"], ["weekly", "Каждую неделю"], ["monthly", "Каждый месяц"]].map(([v, l]) => ({ value: v, label: l }))} />
           <SelectField name="assigneeId" label="Исполнитель" defaultValue={initial?.assigneeId ?? "none"}
             options={[{ value: "none", label: "Я" }, ...users.map((u) => ({ value: u.id, label: u.name }))]} />
           <div className="sm:col-span-2"><ClientPicker optional options={clients} defaultValue={initial?.clientId ?? defaultClientId} /></div>

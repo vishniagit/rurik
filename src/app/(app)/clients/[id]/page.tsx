@@ -45,7 +45,7 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
       }))}
       tasks={c.tasks.map(({ task: t, assigneeName }) => ({
         id: t.id, title: t.title, description: t.description, dueAt: iso(t.dueAt), dueHasTime: t.dueHasTime, priority: t.priority, status: t.status,
-        assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, assigneeName, clientName: c.name,
+        assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, recurrence: t.recurrence, assigneeName, clientName: c.name,
       }))}
       notes={c.notes.map(({ note: n, authorName }) => ({ id: n.id, body: n.body, pinned: n.pinned, source: n.source, createdBy: n.createdBy, authorName, createdAt: n.createdAt.toISOString() }))}
       timeline={c.timeline.map(({ activity: a, actorName }) => ({ id: a.id, type: a.type, summary: a.summary, refType: a.refType, refId: a.refId, actorName, createdAt: a.createdAt.toISOString() }))}

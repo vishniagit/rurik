@@ -40,8 +40,9 @@ createServer((req, res) => {
     }
     if (req.method === "POST" && req.url.startsWith("/v1/messages")) {
       const body = JSON.parse(raw || "{}");
-      const text = (body.messages?.[0]?.content ?? []).map((b) => (b.type === "text" ? b.text : "")).join("\n");
-      const out = JSON.stringify(suggest(text));
+      const content = body.messages?.[0]?.content ?? [];
+      const text = typeof content === "string" ? content : content.map((b) => (b.type === "text" ? b.text : "")).join("\n");
+      const out = text.includes("Данные о клиенте") ? "• Клиент в работе, открыта одна сделка.\n• Следующий шаг: позвонить и согласовать спецификацию." : JSON.stringify(suggest(text));
       return send(200, {
         id: "msg_fake", type: "message", role: "assistant", model: body.model, stop_reason: "end_turn", stop_sequence: null,
         content: [{ type: "text", text: out }], usage: { input_tokens: 1200, output_tokens: 180 },

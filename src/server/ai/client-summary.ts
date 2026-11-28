@@ -1,0 +1,44 @@
+"use server";
+
+import { and, desc, eq, isNull } from "drizzle-orm";
+import { db } from "@/db";
+import { activity, client, contact, deal, mailMessage, note, pipelineStage, task } from "@/db/schema";
+import { requireUser } from "@/lib/auth/session";
+import { anthropicClient } from "@/lib/integrations/anthropic";
+import { getSetting } from "@/lib/settings/store";
+
+/** On-demand AI brief for a client card: where we are and what to do next. */
+export async function summarizeClient(clientId: string): Promise<{ ok: boolean; text?: string; error?: string }> {
+  await requireUser();
+  const ai = await getSetting("ai");
+  if (!ai.secret.apiKey || !ai.value.enabled) return { ok: false, error: "AI не подключён — добавьте ключ в Настройки → Ключи и домен" };
+  const [c] = await db.select().from(client).where(and(eq(client.id, clientId), isNull(client.deletedAt)));
+  if (!c) return { ok: false, error: "Клиент не найден" };
+  const [contacts, deals, tasks, notes, events, mails] = await Promise.all([
+    db.select({ name: contact.name, position: contact.position }).from(contact).where(eq(contact.clientId, clientId)),
+    db.select({ title: deal.title, amount: deal.amount, stage: pipelineStage.name, kind: pipelineStage.kind }).from(deal)
+      .innerJoin(pipelineStage, eq(pipelineStage.id, deal.stageId)).where(and(eq(deal.clientId, clientId), isNull(deal.deletedAt))),
+    db.select({ title: task.title, status: task.status, dueAt: task.dueAt }).from(task).where(eq(task.clientId, clientId)).orderBy(desc(task.createdAt)).limit(15),
+    db.select({ body: note.body, at: note.createdAt }).from(note).where(eq(note.clientId, clientId)).orderBy(desc(note.createdAt)).limit(10),
+    db.select({ type: activity.type, summary: activity.summary, at: activity.createdAt }).from(activity).where(eq(activity.clientId, clientId)).orderBy(desc(activity.createdAt)).limit(30),
+    db.select({ dir: mailMessage.direction, subject: mailMessage.subject, snippet: mailMessage.snippet, at: mailMessage.date }).from(mailMessage)
+      .where(eq(mailMessage.clientId, clientId)).orderBy(desc(mailMessage.date)).limit(8),
+  ]);
+  const ctx = JSON.stringify({ client: { name: c.name, status: c.status, source: c.source, tags: c.tags, description: c.description }, contacts, deals, tasks, notes, mails, events });
+  try {
+    const res = await anthropicClient(ai.secret.apiKey, ai.value.proxyUrl).beta.messages.create({
+      model: ai.value.model,
+      max_tokens: 1500,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "low" },
+      system: `Ты помощник менеджера в CRM. Сегодня ${new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", dateStyle: "long" }).format(new Date())}. ${ai.value.instructions ?? ""}`,
+      messages: [{ role: "user", content: `Данные о клиенте (JSON):\n${ctx}\n\nНапиши по-русски коротко (до 120 слов): 1) где мы сейчас с клиентом; 2) что важно помнить; 3) один-два конкретных следующих шага. Без вступлений, списком.` }],
+    });
+    if (res.stop_reason === "refusal") return { ok: false, error: "Модель отказалась отвечать" };
+    const text = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
+    return { ok: true, text };
+  } catch (e) {
+    return { ok: false, error: `Не удалось получить сводку: ${(e as Error).message}` };
+  }
+}

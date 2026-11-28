@@ -12,6 +12,7 @@ function escapeLike(s: string) {
 export async function listClients(f: ClientFilters, meId: string) {
   const where: SQL[] = [isNull(client.deletedAt)];
   if (f.q) {
+    // also matches contacts (see exists clause below)
     const q = `%${escapeLike(f.q.trim())}%`;
     const digits = f.q.replace(/\D/g, "");
     where.push(

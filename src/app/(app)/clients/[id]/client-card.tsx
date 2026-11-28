@@ -28,7 +28,10 @@ import { ComposeDialog } from "@/components/mail/compose";
 import { ACTIVITY_LABELS, CLIENT_KINDS, CLIENT_STATUSES, formatMoney, type ClientStatus } from "@/lib/crm/constants";
 import { formatAgo, formatDate, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { addNote, deleteClient, deleteContact, deleteNote, saveContact, setClientStatus, toggleNotePin } from "@/server/crm-actions";
+import { addNote, deleteClient, deleteContact, deleteNote, mergeClients, saveContact, setClientStatus, toggleNotePin } from "@/server/crm-actions";
+import { summarizeClient } from "@/server/ai/client-summary";
+import { ClientPicker } from "@/components/crm/client-picker";
+import { Combine } from "lucide-react";
 
 type Contact = { id: string; name: string; position: string | null; phone: string | null; email: string | null; telegram: string | null; note: string | null; isPrimary: boolean };
 type Deal = DealInitial & { stageName: string; stageColor: string; stageKind: "open" | "won" | "lost" };
@@ -51,6 +54,10 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
   mailAccounts: { id: string; email: string }[];
 }) {
   const [composing, setComposing] = useState(false);
+  const [merging, setMerging] = useState(false);
+  const [mergeTarget, setMergeTarget] = useState("");
+  const [brief, setBrief] = useState<string | null>(null);
+  const [briefing, startBrief] = useTransition();
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [dealDialog, setDealDialog] = useState<Deal | "new" | null>(null);
@@ -99,6 +106,7 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => setEditing(true)}><Pencil />Изменить карточку</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setContactDialog("new")}><UserRound />Добавить контакт</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setMerging(true)}><Combine />Объединить с дублем…</DropdownMenuItem>
                 {me.role === "admin" ? (
                   <>
                     <DropdownMenuSeparator />
@@ -193,6 +201,15 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
         </Tabs>
 
         <aside className="grid content-start gap-4">
+          <Card className="gap-3">
+            <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="flex items-center gap-2 text-sm"><Sparkles className="size-4 text-primary" />AI-сводка</CardTitle>
+              <Button variant="ghost" size="sm" disabled={briefing} onClick={() => startBrief(async () => { const r = await summarizeClient(client.id); if (r.ok) setBrief(r.text ?? ""); else toast.error(r.error); })}>
+                {briefing ? "Думаю…" : brief ? "Обновить" : "Получить"}
+              </Button></CardHeader>
+            <CardContent>
+              {brief ? <p className="text-sm whitespace-pre-wrap" data-testid="client-brief">{brief}</p> : <p className="text-xs text-muted-foreground">Claude соберёт историю, сделки, письма и задачи и подскажет следующий шаг.</p>}
+            </CardContent>
+          </Card>
           <Card>
             <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="text-sm">Реквизиты и связь</CardTitle>
               <Button variant="ghost" size="icon-sm" onClick={() => setEditing(true)} aria-label="Изменить реквизиты"><Pencil /></Button></CardHeader>
@@ -243,6 +260,12 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
       <TaskFormDialog open={!!taskDialog} onOpenChange={(o) => !o && setTaskDialog(null)} initial={taskDialog === "new" ? null : taskDialog}
         clients={clients} users={users} defaultClientId={client.id} />
       <ContactDialog clientId={client.id} contact={contactDialog} onClose={() => setContactDialog(null)} />
+      <FormDialog open={merging} onOpenChange={setMerging} title="Объединить с дублем" submitLabel="Объединить"
+        description={`Все контакты, сделки, задачи, письма, документы и история «${client.name}» перейдут в выбранного клиента, а эта карточка будет удалена.`}
+        onSubmit={async () => mergeTarget ? mergeClients(client.id, mergeTarget) : { ok: false, error: "Выберите клиента" }}
+        onDone={() => router.push(`/clients/${mergeTarget}`)}>
+        {() => <ClientPicker options={clients.filter((c) => c.id !== client.id)} label="Оставить карточку" onChange={setMergeTarget} />}
+      </FormDialog>
       <ComposeDialog open={composing} onOpenChange={setComposing} accounts={mailAccounts}
         init={{ clientId: client.id, clientName: client.name, contactName: contacts.find((c) => c.isPrimary)?.name ?? contacts[0]?.name, to: [client.email, ...contacts.filter((c) => c.isPrimary).map((c) => c.email)].filter(Boolean).slice(0, 1).join(", ") }} />
     </div>

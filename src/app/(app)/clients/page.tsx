@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { requireUser } from "@/lib/auth/session";
 import { activeUsers, allTags, dictionary, listClients } from "@/server/crm";
@@ -14,7 +15,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clients"
   const [rows, users, sources, tags] = await Promise.all([listClients(filters, me.id), activeUsers(), dictionary("client_source"), allTags()]);
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
-      <PageHeader title="Клиенты" description="Компании и люди, с которыми работает команда" />
+      <PageHeader title="Клиенты" description="Компании и люди, с которыми работает команда" actions={<Link href="/clients/contacts" className="text-sm text-primary hover:underline">Все контакты →</Link>} />
       <ClientsView
         rows={rows.map((r) => ({ ...r, lastActivityAt: r.lastActivityAt?.toISOString() ?? null, createdAt: r.createdAt.toISOString() }))}
         users={users}

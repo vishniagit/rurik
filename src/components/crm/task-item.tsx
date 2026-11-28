@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useOptimistic, useTransition } from "react";
-import { CalendarClock, Flag, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { CalendarClock, Flag, MoreHorizontal, Pencil, Repeat, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -34,6 +34,7 @@ export function TaskItem({ t, onEdit, showClient = true }: { t: TaskRow; onEdit:
               <CalendarClock className="size-3.5" />{due.label}
             </span>
           ) : null}
+          {t.recurrence ? <span className="inline-flex items-center gap-1"><Repeat className="size-3.5" />{{ daily: "каждый день", weekdays: "по будням", weekly: "еженедельно", monthly: "ежемесячно" }[t.recurrence]}</span> : null}
           {t.priority === "high" ? <span className="inline-flex items-center gap-1 text-destructive"><Flag className="size-3.5" />Важно</span> : null}
           {showClient && t.clientName && t.clientId ? (
             <Link href={`/clients/${t.clientId}`} onClick={(e) => e.stopPropagation()} className="truncate hover:text-foreground hover:underline">{t.clientName}</Link>

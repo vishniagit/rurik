@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { client, contact, deal, note, pipelineStage, task } from "@/db/schema";
 import { requireRole, requireUser } from "@/lib/auth/session";
 import {
-  clientFormSchema, contactFormSchema, dealFormSchema, moscowToUtc, noteFormSchema, stageFormSchema, taskFormSchema,
+  clientFormSchema, contactFormSchema, dealFormSchema, moscowToUtc, nextOccurrence, noteFormSchema, stageFormSchema, taskFormSchema,
 } from "@/lib/validation/crm";
 import { toFieldErrors, type FieldErrors } from "@/lib/validation/users";
 import { audit, logActivity } from "@/server/activity";
@@ -192,6 +192,7 @@ export async function saveTask(id: string | null, form: FormData): Promise<CrmRe
     title: d.title, description: d.description ?? null, priority: d.priority,
     dueAt: d.dueDate ? moscowToUtc(d.dueDate, d.dueTime ?? "23:59") : null, dueHasTime: !!(d.dueDate && d.dueTime),
     assigneeId: d.assigneeId ?? me.id, clientId: d.clientId ?? null, dealId: d.dealId ?? null, remindedAt: null,
+    recurrence: d.dueDate ? d.recurrence ?? null : null,
   };
   if (id) await db.update(task).set(values).where(eq(task.id, id));
   else {
@@ -210,6 +211,16 @@ export async function toggleTask(id: string, done: boolean): Promise<CrmResult> 
   const me = await requireUser();
   const [t] = await db.update(task).set({ status: done ? "done" : "open", completedAt: done ? new Date() : null }).where(eq(task.id, id)).returning();
   if (t?.clientId && done) await logActivity({ clientId: t.clientId, dealId: t.dealId, type: "task_done", summary: t.title, refType: "task", refId: t.id, actorId: me.id });
+  if (t && done && t.recurrence && t.dueAt) {
+    // Recurring: create the next occurrence (once — the finished one no longer repeats).
+    await db.update(task).set({ recurrence: null }).where(eq(task.id, t.id));
+    let next = nextOccurrence(t.dueAt, t.recurrence);
+    while (next.getTime() < Date.now() - 86_400_000) next = nextOccurrence(next, t.recurrence);
+    await db.insert(task).values({
+      title: t.title, description: t.description, dueAt: next, dueHasTime: t.dueHasTime, priority: t.priority, recurrence: t.recurrence,
+      assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, createdBy: t.createdBy,
+    });
+  }
   revalidateCrm(t?.clientId);
   return { ok: true };
 }
@@ -293,4 +304,34 @@ export async function globalSearch(q: string) {
   if (q.trim().length < 2) return { clients: [], deals: [], tasks: [], docs: [], mail: [] };
   const { searchEverything } = await import("@/server/crm");
   return searchEverything(q);
+}
+
+// ---------------- Merge duplicate clients ----------------
+export async function mergeClients(sourceId: string, targetId: string): Promise<CrmResult> {
+  const me = await requireUser();
+  if (sourceId === targetId) return { ok: false, error: "Выберите другого клиента" };
+  const { calendarEvent, document, inboxItem, mailMessage, mailThread } = await import("@/db/schema");
+  const [src] = await db.select().from(client).where(eq(client.id, sourceId));
+  const [dst] = await db.select().from(client).where(eq(client.id, targetId));
+  if (!src || !dst) return { ok: false, error: "Клиент не найден" };
+  await db.transaction(async (tx) => {
+    for (const t of [contact, deal, task, note, document, mailThread, mailMessage, calendarEvent, inboxItem] as const) {
+      await tx.update(t).set({ clientId: targetId } as never).where(eq((t as typeof contact).clientId, sourceId));
+    }
+    const { activity } = await import("@/db/schema");
+    await tx.update(activity).set({ clientId: targetId }).where(eq(activity.clientId, sourceId));
+    const fill = <K extends keyof typeof dst>(k: K) => (dst[k] ?? src[k]) as (typeof dst)[K];
+    await tx.update(client).set({
+      legalName: fill("legalName"), inn: dst.inn ?? null, kpp: fill("kpp"), ogrn: fill("ogrn"), phone: fill("phone"), email: fill("email"),
+      website: fill("website"), address: fill("address"), description: [dst.description, src.description].filter(Boolean).join("\n\n") || null,
+      tags: [...new Set([...dst.tags, ...src.tags])], emailDomains: [...new Set([...dst.emailDomains, ...src.emailDomains])],
+    }).where(eq(client.id, targetId));
+    if (!dst.inn && src.inn) await tx.update(client).set({ inn: null }).where(eq(client.id, sourceId));
+    if (!dst.inn && src.inn) await tx.update(client).set({ inn: src.inn }).where(eq(client.id, targetId));
+    await tx.update(client).set({ deletedAt: new Date() }).where(eq(client.id, sourceId));
+    await logActivity({ clientId: targetId, type: "client_updated", summary: `Объединён с «${src.name}»`, actorId: me.id }, tx);
+  });
+  await audit(me.id, "client.merge", "client", targetId, { from: src.name, fromId: sourceId });
+  revalidateCrm(targetId);
+  return { ok: true, message: `«${src.name}» объединён с «${dst.name}»` };
 }

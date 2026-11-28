@@ -1,0 +1,64 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { BarList, ColumnChart } from "@/components/charts/bars";
+import { PageHeader } from "@/components/app/page-header";
+import { requireUser } from "@/lib/auth/session";
+import { formatMoney, plural } from "@/lib/crm/constants";
+import { formatAgo } from "@/lib/format";
+import { reportsData } from "@/server/reports";
+
+export const metadata: Metadata = { title: "Отчёты" };
+const monthLabel = (m: string) => new Intl.DateTimeFormat("ru-RU", { month: "short", timeZone: "UTC" }).format(new Date(`${m}-15T00:00:00Z`)).replace(".", "");
+const SOURCE = { email: "Почта", telegram: "Telegram", manual: "Вручную", document: "Документы" } as Record<string, string>;
+
+export default async function ReportsPage() {
+  await requireUser();
+  const r = await reportsData(6);
+  const total = r.revenue.reduce((a, x) => a + x.sum, 0);
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
+      <PageHeader title="Отчёты" description="Продажи, работа команды и источники обращений" />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {[
+          ["Выручка за 6 месяцев", formatMoney(total)],
+          ["Выигранных сделок", String(r.revenue.reduce((a, x) => a + x.n, 0))],
+          ["Средний цикл сделки", r.cycleDays !== null ? `${r.cycleDays} ${plural(r.cycleDays, "день", "дня", "дней")}` : "—"],
+          ["Давно без контакта", String(r.dormant.length)],
+        ].map(([l, v]) => (
+          <div key={l} className="rounded-2xl border bg-card p-4"><div className="text-xs text-muted-foreground">{l}</div><div className="mt-1 text-xl font-semibold tabular">{v}</div></div>
+        ))}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader><CardTitle className="text-base">Выручка по выигранным сделкам</CardTitle><CardDescription>По месяцам закрытия, ₽</CardDescription></CardHeader>
+          <CardContent><ColumnChart title="Выручка по месяцам" data={r.revenue.map((x) => ({ label: monthLabel(x.m), value: x.sum, display: formatMoney(x.sum), hint: `${x.n} ${plural(x.n, "сделка", "сделки", "сделок")}` }))} /></CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle className="text-base">Доля выигранных сделок</CardTitle><CardDescription>Выиграно из закрытых за месяц, %</CardDescription></CardHeader>
+          <CardContent><ColumnChart title="Доля выигранных" data={r.winrate.map((x) => ({ label: monthLabel(x.m), value: x.rate, display: x.rate === null ? "нет закрытых" : `${x.rate}%`, hint: `выиграно ${x.won}, проиграно ${x.lost}` }))} /></CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle className="text-base">Выполнено задач в этом месяце</CardTitle></CardHeader>
+          <CardContent><BarList title="Задачи по сотрудникам" data={r.perUser.map((x) => ({ label: x.name, value: x.n, display: String(x.n) }))} /></CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle className="text-base">Источники входящих в этом месяце</CardTitle></CardHeader>
+          <CardContent><BarList title="Источники входящих" data={r.sources.map((x) => ({ label: SOURCE[x.source] ?? x.source, value: x.n, display: String(x.n) }))} /></CardContent>
+        </Card>
+      </div>
+      <Card>
+        <CardHeader><CardTitle className="text-base">Давно не связывались</CardTitle><CardDescription>Активные клиенты без событий больше 30 дней</CardDescription></CardHeader>
+        <CardContent className="grid gap-1">
+          {r.dormant.length === 0 ? <p className="text-sm text-muted-foreground">Со всеми активными клиентами был контакт в последний месяц 👍</p> : r.dormant.map((c) => (
+            <Link key={c.id} href={`/clients/${c.id}`} className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm hover:bg-muted/60">
+              <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+              {c.owner ? <span className="hidden text-xs text-muted-foreground sm:inline">{c.owner}</span> : null}
+              <span className="text-xs text-muted-foreground">{c.last ? formatAgo(c.last) : "—"}</span>
+            </Link>
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

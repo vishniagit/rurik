@@ -26,7 +26,7 @@ export default async function DealPage({ params }: PageProps<"/deals/[id]">) {
       stages={stages.map((s) => ({ id: s.id, name: s.name, color: s.color }))}
       users={users} clients={clients}
       tasks={d.tasks.map(({ task: t, assigneeName }) => ({ id: t.id, title: t.title, description: t.description, dueAt: iso(t.dueAt), dueHasTime: t.dueHasTime, priority: t.priority,
-        status: t.status, assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, assigneeName, clientName: d.clientName }))}
+        status: t.status, assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, recurrence: t.recurrence, assigneeName, clientName: d.clientName }))}
       events={d.events.map((e) => ({ id: e.id, title: e.title, startAt: e.startAt.toISOString(), allDay: e.allDay, location: e.location }))}
       docs={d.docs.map((x) => ({ ...x, createdAt: x.createdAt.toISOString() }))}
       notes={d.notes.map(({ note: n, authorName }) => ({ id: n.id, body: n.body, authorName, createdAt: n.createdAt.toISOString() }))}
