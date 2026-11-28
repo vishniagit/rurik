@@ -2,12 +2,15 @@ import type { Metadata } from "next";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireUser } from "@/lib/auth/session";
 import { ROLE_LABELS } from "@/lib/auth/permissions";
-import { NameForm, PasswordForm, ThemePicker } from "./profile-forms";
+import { cookies } from "next/headers";
+import { APPEARANCE_COOKIE, parseAppearance } from "@/lib/appearance";
+import { AppearancePicker, NameForm, PasswordForm, ThemePicker } from "./profile-forms";
 
 export const metadata: Metadata = { title: "Профиль" };
 
 export default async function ProfilePage() {
   const user = await requireUser();
+  const look = parseAppearance((await cookies()).get(APPEARANCE_COOKIE)?.value);
   return (
     <div className="grid gap-4">
       <Card>
@@ -24,10 +27,11 @@ export default async function ProfilePage() {
       <Card>
         <CardHeader>
           <CardTitle>Оформление</CardTitle>
-          <CardDescription>Тема интерфейса на этом устройстве</CardDescription>
+          <CardDescription>Тема, цвет акцента, скругления и плотность — на этом устройстве</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="grid gap-6">
           <ThemePicker />
+          <AppearancePicker initial={look} />
         </CardContent>
       </Card>
       <Card>

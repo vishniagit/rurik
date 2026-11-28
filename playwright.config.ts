@@ -9,6 +9,8 @@ const env = Object.fromEntries(
     .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
 );
 export const TEST_DB = env.DATABASE_URL.replace(/\/ryurik$/, "/ryurik_test");
+export const TEST_FILES = "/srv/ryurik/files-e2e";
+const TEST_ENV = { ...env, DATABASE_URL: TEST_DB, RYURIK_E2E: "1", RYURIK_QUEUE: "ryurik-e2e", FILES_DIR: TEST_FILES };
 const PORT = 3100;
 
 export default defineConfig({
@@ -28,17 +30,20 @@ export default defineConfig({
     { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } }, testIgnore: /mobile\.spec/ },
     { name: "mobile", use: { ...devices["Pixel 7"], viewport: { width: 390, height: 844 } }, testMatch: /mobile\.spec/ },
   ],
-  webServer: {
-    command: `pnpm build && pnpm exec next start -H 127.0.0.1 -p ${PORT}`,
-    url: `http://127.0.0.1:${PORT}/login`,
-    timeout: 240_000,
-    reuseExistingServer: false,
-    env: {
-      ...env,
-      DATABASE_URL: TEST_DB,
-      APP_URL: `http://127.0.0.1:${PORT}`,
-      RYURIK_E2E: "1",
-      NEXT_DIST_DIR: ".next-e2e",
+  webServer: [
+    {
+      command: `pnpm build && pnpm exec next start -H 127.0.0.1 -p ${PORT}`,
+      url: `http://127.0.0.1:${PORT}/login`,
+      timeout: 240_000,
+      reuseExistingServer: false,
+      env: { ...TEST_ENV, APP_URL: `http://127.0.0.1:${PORT}`, NEXT_DIST_DIR: ".next-e2e" },
     },
-  },
+    {
+      command: "node --conditions=react-server --import tsx src/worker/index.ts",
+      wait: { stdout: /worker started/ },
+      timeout: 60_000,
+      reuseExistingServer: false,
+      env: TEST_ENV,
+    },
+  ],
 });

@@ -1,0 +1,48 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { requireUser } from "@/lib/auth/session";
+import { activeUsers, clientOptions, dictionary, getClient, listStages } from "@/server/crm";
+import { listDocuments } from "@/server/documents/queries";
+import { ClientCard } from "./client-card";
+
+export async function generateMetadata({ params }: PageProps<"/clients/[id]">): Promise<Metadata> {
+  const { id } = await params;
+  const c = /^[0-9a-f-]{36}$/.test(id) ? await getClient(id) : null;
+  return { title: c?.name ?? "Клиент" };
+}
+
+export default async function ClientPage({ params }: PageProps<"/clients/[id]">) {
+  const me = await requireUser();
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
+  const c = await getClient(id);
+  if (!c) notFound();
+  const [users, stages, sources, clients, docs] = await Promise.all([activeUsers(), listStages(), dictionary("client_source"), clientOptions(), listDocuments({ clientId: id })]);
+  const iso = (d: Date | null) => d?.toISOString() ?? null;
+  return (
+    <ClientCard
+      me={{ id: me.id, role: me.role }}
+      users={users}
+      stages={stages.map((s) => ({ id: s.id, name: s.name, color: s.color }))}
+      sources={sources.map((s) => s.value)}
+      clients={clients}
+      documents={docs.map((d) => ({ id: d.id, title: d.title, mime: d.mime, size: d.size, hasThumb: d.hasThumb, createdAt: d.createdAt.toISOString() }))}
+      client={{
+        id: c.id, kind: c.kind, name: c.name, legalName: c.legalName, inn: c.inn, kpp: c.kpp, ogrn: c.ogrn, phone: c.phone, email: c.email,
+        website: c.website, address: c.address, description: c.description, status: c.status, source: c.source, tags: c.tags,
+        emailDomains: c.emailDomains, ownerId: c.ownerId, ownerName: c.ownerName, createdAt: c.createdAt.toISOString(),
+      }}
+      contacts={c.contacts.map((x) => ({ id: x.id, name: x.name, position: x.position, phone: x.phone, email: x.email, telegram: x.telegram, note: x.note, isPrimary: x.isPrimary }))}
+      deals={c.deals.map(({ deal: d, stageName, stageColor, stageKind }) => ({
+        id: d.id, title: d.title, clientId: d.clientId, stageId: d.stageId, amount: d.amount, expectedCloseDate: d.expectedCloseDate, ownerId: d.ownerId,
+        description: d.description, stageName, stageColor, stageKind,
+      }))}
+      tasks={c.tasks.map(({ task: t, assigneeName }) => ({
+        id: t.id, title: t.title, description: t.description, dueAt: iso(t.dueAt), dueHasTime: t.dueHasTime, priority: t.priority, status: t.status,
+        assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, assigneeName, clientName: c.name,
+      }))}
+      notes={c.notes.map(({ note: n, authorName }) => ({ id: n.id, body: n.body, pinned: n.pinned, source: n.source, createdBy: n.createdBy, authorName, createdAt: n.createdAt.toISOString() }))}
+      timeline={c.timeline.map(({ activity: a, actorName }) => ({ id: a.id, type: a.type, summary: a.summary, refType: a.refType, refId: a.refId, actorName, createdAt: a.createdAt.toISOString() }))}
+    />
+  );
+}

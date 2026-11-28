@@ -1,19 +1,26 @@
 import type { Metadata } from "next";
-import { Handshake } from "lucide-react";
-import { SectionPlaceholder } from "@/components/app/section-placeholder";
-import { findNavItem } from "@/config/nav";
+import { requireUser } from "@/lib/auth/session";
+import { activeUsers, clientOptions, listDealsBoard, listStages } from "@/server/crm";
+import { PageHeader } from "@/components/app/page-header";
+import { DealsBoard } from "./deals-board";
 
 export const metadata: Metadata = { title: "Сделки" };
 
-export default function Page() {
+export default async function DealsPage({ searchParams }: PageProps<"/deals">) {
+  const me = await requireUser();
+  const sp = await searchParams;
+  const owner = sp.owner === "me" ? "me" : "all";
+  const [stages, deals, users, clients] = await Promise.all([listStages(), listDealsBoard({ owner }, me.id), activeUsers(), clientOptions()]);
   return (
-    <SectionPlaceholder
-      title="Сделки"
-      description={findNavItem("/deals")!.description}
-      icon={Handshake}
-      emptyTitle="Сделок пока нет"
-      emptyText="Воронка продаж: этапы, суммы и ответственные — канбан-доской и списком."
-      stage="1"
-    />
+    <div className="flex w-full flex-1 flex-col gap-5">
+      <PageHeader title="Сделки" description="Перетаскивайте карточки между этапами воронки" />
+      <DealsBoard
+        owner={owner}
+        stages={stages.map((s) => ({ id: s.id, name: s.name, color: s.color, kind: s.kind }))}
+        deals={deals.map((d) => ({ ...d, updatedAt: d.updatedAt.toISOString() }))}
+        users={users}
+        clients={clients}
+      />
+    </div>
   );
 }

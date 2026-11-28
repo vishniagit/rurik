@@ -15,7 +15,7 @@ test("integrations page: three cards, validation, no secrets leaked", async ({ p
   const tg = page.locator("form").filter({ has: page.getByLabel("Токен бота") });
   await page.getByLabel("Токен бота").fill("not-a-token");
   await tg.getByRole("button", { name: "Сохранить и проверить" }).click();
-  await expect(page.getByText("Токен вида 123456789:AA…")).toBeVisible();
+  await expect(page.getByText("Токен вида 123456789:AA… — скопируйте из @BotFather")).toBeVisible();
 
   const ai = page.locator("form").filter({ has: page.getByLabel("API-ключ") });
   await page.getByLabel("API-ключ").fill("wrong-key");

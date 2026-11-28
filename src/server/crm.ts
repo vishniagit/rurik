@@ -1,0 +1,169 @@
+import "server-only";
+import { and, asc, desc, eq, ilike, inArray, isNull, lt, gte, or, sql, type SQL } from "drizzle-orm";
+import { db } from "@/db";
+import { activity, client, contact, deal, dictionaryItem, note, pipelineStage, task, user } from "@/db/schema";
+
+export type ClientFilters = { q?: string; status?: string; owner?: string; tag?: string; sort?: "recent" | "name" | "created" };
+
+function escapeLike(s: string) {
+  return s.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
+export async function listClients(f: ClientFilters, meId: string) {
+  const where: SQL[] = [isNull(client.deletedAt)];
+  if (f.q) {
+    const q = `%${escapeLike(f.q.trim())}%`;
+    const digits = f.q.replace(/\D/g, "");
+    where.push(
+      or(
+        ilike(client.name, q), ilike(client.legalName, q), ilike(client.email, q),
+        ...(digits.length >= 4 ? [ilike(client.inn, `%${digits}%`), ilike(sql`regexp_replace(coalesce(${client.phone}, ''), '\\D', '', 'g')`, `%${digits}%`)] : []),
+        sql`exists (select 1 from ${contact} where ${contact.clientId} = ${client.id} and (${contact.name} ilike ${q} or ${contact.email} ilike ${q}))`,
+      )!,
+    );
+  }
+  if (f.status && f.status !== "all") where.push(eq(client.status, f.status as "active"));
+  else where.push(sql`${client.status} <> 'archived'`);
+  if (f.owner === "me") where.push(eq(client.ownerId, meId));
+  else if (f.owner && f.owner !== "all") where.push(eq(client.ownerId, f.owner));
+  if (f.tag) where.push(sql`${f.tag} = any(${client.tags})`);
+
+  const order =
+    f.sort === "name" ? [asc(client.name)] : f.sort === "created" ? [desc(client.createdAt)] : [desc(sql`coalesce(${client.lastActivityAt}, ${client.createdAt})`)];
+
+  return db
+    .select({
+      id: client.id, kind: client.kind, name: client.name, inn: client.inn, phone: client.phone, email: client.email,
+      status: client.status, tags: client.tags, ownerId: client.ownerId, ownerName: user.name,
+      lastActivityAt: client.lastActivityAt, createdAt: client.createdAt,
+      openDeals: sql<number>`(select count(*)::int from ${deal} d join ${pipelineStage} s on s.id = d.stage_id where d.client_id = ${client.id} and d.deleted_at is null and s.kind = 'open')`,
+      openTasks: sql<number>`(select count(*)::int from ${task} t where t.client_id = ${client.id} and t.status = 'open')`,
+    })
+    .from(client)
+    .leftJoin(user, eq(user.id, client.ownerId))
+    .where(and(...where))
+    .orderBy(...order)
+    .limit(500);
+}
+
+export async function getClient(id: string) {
+  const [c] = await db
+    .select({ client, ownerName: user.name })
+    .from(client)
+    .leftJoin(user, eq(user.id, client.ownerId))
+    .where(and(eq(client.id, id), isNull(client.deletedAt)));
+  if (!c) return null;
+  const [contacts, deals, tasks, notes, timeline] = await Promise.all([
+    db.select().from(contact).where(eq(contact.clientId, id)).orderBy(desc(contact.isPrimary), asc(contact.name)),
+    db
+      .select({ deal, stageName: pipelineStage.name, stageColor: pipelineStage.color, stageKind: pipelineStage.kind })
+      .from(deal)
+      .innerJoin(pipelineStage, eq(pipelineStage.id, deal.stageId))
+      .where(and(eq(deal.clientId, id), isNull(deal.deletedAt)))
+      .orderBy(desc(deal.createdAt)),
+    db
+      .select({ task, assigneeName: user.name })
+      .from(task)
+      .leftJoin(user, eq(user.id, task.assigneeId))
+      .where(eq(task.clientId, id))
+      .orderBy(asc(task.status), sql`${task.dueAt} asc nulls last`, desc(task.createdAt)),
+    db.select({ note, authorName: user.name }).from(note).leftJoin(user, eq(user.id, note.createdBy)).where(eq(note.clientId, id)).orderBy(desc(note.pinned), desc(note.createdAt)),
+    db.select({ activity, actorName: user.name }).from(activity).leftJoin(user, eq(user.id, activity.actorId)).where(eq(activity.clientId, id)).orderBy(desc(activity.createdAt)).limit(200),
+  ]);
+  return { ...c.client, ownerName: c.ownerName, contacts, deals, tasks, notes, timeline };
+}
+
+export async function listStages() {
+  return db.select().from(pipelineStage).orderBy(asc(pipelineStage.position), asc(pipelineStage.createdAt));
+}
+
+export async function listDealsBoard(f: { owner?: string; q?: string }, meId: string) {
+  const where: SQL[] = [isNull(deal.deletedAt)];
+  if (f.owner === "me") where.push(eq(deal.ownerId, meId));
+  if (f.q) where.push(or(ilike(deal.title, `%${escapeLike(f.q)}%`), ilike(client.name, `%${escapeLike(f.q)}%`))!);
+  return db
+    .select({
+      id: deal.id, title: deal.title, amount: deal.amount, currency: deal.currency, stageId: deal.stageId, position: deal.position,
+      expectedCloseDate: deal.expectedCloseDate, ownerId: deal.ownerId, ownerName: user.name, clientId: client.id, clientName: client.name,
+      updatedAt: deal.updatedAt, description: deal.description,
+    })
+    .from(deal)
+    .innerJoin(client, eq(client.id, deal.clientId))
+    .leftJoin(user, eq(user.id, deal.ownerId))
+    .where(and(...where))
+    .orderBy(asc(deal.position), desc(deal.updatedAt));
+}
+
+export type TaskView = "today" | "overdue" | "upcoming" | "nodate" | "done" | "all";
+
+export async function listTasks(view: TaskView, who: "me" | "all" | string, meId: string) {
+  const where: SQL[] = [];
+  const startOfToday = sql`date_trunc('day', now() at time zone 'Europe/Moscow') at time zone 'Europe/Moscow'`;
+  const startOfTomorrow = sql`(date_trunc('day', now() at time zone 'Europe/Moscow') + interval '1 day') at time zone 'Europe/Moscow'`;
+  if (who === "me") where.push(eq(task.assigneeId, meId));
+  else if (who !== "all") where.push(eq(task.assigneeId, who));
+  if (view === "done") where.push(eq(task.status, "done"));
+  else {
+    where.push(eq(task.status, "open"));
+    if (view === "today") where.push(sql`${task.dueAt} < ${startOfTomorrow}`);
+    if (view === "overdue") where.push(lt(task.dueAt, startOfToday as unknown as Date));
+    if (view === "upcoming") where.push(gte(task.dueAt, startOfTomorrow as unknown as Date));
+    if (view === "nodate") where.push(isNull(task.dueAt));
+  }
+  return db
+    .select({ task, assigneeName: user.name, clientName: client.name, dealTitle: deal.title })
+    .from(task)
+    .leftJoin(user, eq(user.id, task.assigneeId))
+    .leftJoin(client, eq(client.id, task.clientId))
+    .leftJoin(deal, eq(deal.id, task.dealId))
+    .where(where.length ? and(...where) : undefined)
+    .orderBy(view === "done" ? desc(task.completedAt) : sql`${task.dueAt} asc nulls last`, desc(task.priority), desc(task.createdAt))
+    .limit(500);
+}
+
+export async function taskCounts(meId: string) {
+  const [r] = await db
+    .select({
+      today: sql<number>`count(*) filter (where ${task.dueAt} < (date_trunc('day', now() at time zone 'Europe/Moscow') + interval '1 day') at time zone 'Europe/Moscow')::int`,
+      overdue: sql<number>`count(*) filter (where ${task.dueAt} < date_trunc('day', now() at time zone 'Europe/Moscow') at time zone 'Europe/Moscow')::int`,
+    })
+    .from(task)
+    .where(and(eq(task.status, "open"), eq(task.assigneeId, meId)));
+  return r ?? { today: 0, overdue: 0 };
+}
+
+export async function activeUsers() {
+  return db.select({ id: user.id, name: user.name }).from(user).where(or(eq(user.banned, false), isNull(user.banned))).orderBy(asc(user.name));
+}
+
+export async function clientOptions(ids?: string[]) {
+  return db
+    .select({ id: client.id, name: client.name })
+    .from(client)
+    .where(and(isNull(client.deletedAt), ids ? inArray(client.id, ids) : undefined))
+    .orderBy(asc(client.name))
+    .limit(2000);
+}
+
+export async function dictionary(name: "client_source" | "client_tag") {
+  return db.select().from(dictionaryItem).where(eq(dictionaryItem.dictionary, name)).orderBy(asc(dictionaryItem.position), asc(dictionaryItem.value));
+}
+
+export async function allTags() {
+  const rows = await db.execute<{ tag: string }>(sql`select distinct unnest(tags) as tag from client where deleted_at is null order by 1`);
+  return rows.map((r) => r.tag);
+}
+
+/** Global search for the command palette. */
+export async function searchEverything(q: string) {
+  const like = `%${escapeLike(q.trim())}%`;
+  const [clients, deals, tasks] = await Promise.all([
+    db.select({ id: client.id, name: client.name, inn: client.inn }).from(client)
+      .where(and(isNull(client.deletedAt), or(ilike(client.name, like), ilike(client.inn, like), ilike(client.email, like), ilike(client.legalName, like))))
+      .orderBy(desc(sql`similarity(${client.name}, ${q})`)).limit(8),
+    db.select({ id: deal.id, title: deal.title, clientName: client.name }).from(deal).innerJoin(client, eq(client.id, deal.clientId))
+      .where(and(isNull(deal.deletedAt), ilike(deal.title, like))).limit(5),
+    db.select({ id: task.id, title: task.title, clientId: task.clientId }).from(task).where(and(eq(task.status, "open"), ilike(task.title, like))).limit(5),
+  ]);
+  return { clients, deals, tasks };
+}

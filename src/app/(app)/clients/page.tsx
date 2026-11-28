@@ -1,19 +1,27 @@
 import type { Metadata } from "next";
-import { Users } from "lucide-react";
-import { SectionPlaceholder } from "@/components/app/section-placeholder";
-import { findNavItem } from "@/config/nav";
+import { requireUser } from "@/lib/auth/session";
+import { activeUsers, allTags, dictionary, listClients } from "@/server/crm";
+import { PageHeader } from "@/components/app/page-header";
+import { ClientsView } from "./clients-view";
 
 export const metadata: Metadata = { title: "Клиенты" };
 
-export default function Page() {
+export default async function ClientsPage({ searchParams }: PageProps<"/clients">) {
+  const me = await requireUser();
+  const sp = await searchParams;
+  const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+  const filters = { q: str(sp.q), status: str(sp.status), owner: str(sp.owner) ?? "all", tag: str(sp.tag), sort: (str(sp.sort) as "recent") ?? "recent" };
+  const [rows, users, sources, tags] = await Promise.all([listClients(filters, me.id), activeUsers(), dictionary("client_source"), allTags()]);
   return (
-    <SectionPlaceholder
-      title="Клиенты"
-      description={findNavItem("/clients")!.description}
-      icon={Users}
-      emptyTitle="Клиентов пока нет"
-      emptyText="Здесь будет база клиентов: карточки с реквизитами, контактами, сделками, задачами и всей историей работы."
-      stage="1"
-    />
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
+      <PageHeader title="Клиенты" description="Компании и люди, с которыми работает команда" />
+      <ClientsView
+        rows={rows.map((r) => ({ ...r, lastActivityAt: r.lastActivityAt?.toISOString() ?? null, createdAt: r.createdAt.toISOString() }))}
+        users={users}
+        sources={sources.map((s) => s.value)}
+        tags={tags}
+        filters={filters}
+      />
+    </div>
   );
 }

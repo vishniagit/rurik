@@ -1,4 +1,3 @@
-import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { appSetting } from "@/db/schema";
@@ -15,6 +14,10 @@ export type SettingsMap = {
     value: { botUsername?: string; botName?: string; proxyUrl?: string; lastCheck?: CheckStatus };
     secret: { token?: string };
   };
+  documents: {
+    value: { maxUploadMb: number; ocrEnabled: boolean; ocrLangs: string };
+    secret: Record<string, never>;
+  };
   domain: {
     value: { domain?: string; targetIp?: string; zoneName?: string; recordId?: string; lastCheck?: CheckStatus; appliedAt?: string };
     secret: { cloudflareToken?: string };
@@ -26,6 +29,7 @@ const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
   ai: { model: "claude-opus-5-5" },
   telegram: {},
   domain: { targetIp: "10.77.0.14" },
+  documents: { maxUploadMb: 200, ocrEnabled: true, ocrLangs: "rus+eng" },
 };
 
 export async function getSetting<K extends SettingKey>(

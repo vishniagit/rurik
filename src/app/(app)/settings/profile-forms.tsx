@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { Check } from "lucide-react";
+import { ACCENTS, applyAppearance, DENSITIES, RADII, type Appearance } from "@/lib/appearance";
 import { useTheme } from "next-themes";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { toast } from "sonner";
@@ -94,6 +96,73 @@ export function ThemePicker() {
           {t.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+export function AppearancePicker({ initial }: { initial: Appearance }) {
+  const [look, setLook] = useState(initial);
+  const update = (patch: Partial<Appearance>) => {
+    const next = { ...look, ...patch };
+    setLook(next);
+    applyAppearance(next);
+  };
+  return (
+    <div className="grid gap-5">
+      <div className="grid gap-2">
+        <span className="text-sm font-medium">Цветовая схема</span>
+        <div role="radiogroup" aria-label="Цветовая схема" className="flex flex-wrap gap-2">
+          {ACCENTS.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              role="radio"
+              aria-checked={look.accent === a.id}
+              onClick={() => update({ accent: a.id })}
+              className={cn(
+                "flex items-center gap-2 rounded-xl border py-1.5 pr-3 pl-1.5 text-sm transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+                look.accent === a.id && "border-primary bg-accent text-accent-foreground",
+              )}
+            >
+              <span className="flex size-6 items-center justify-center rounded-lg" style={{ background: a.swatch }}>
+                {look.accent === a.id ? <Check className="size-3.5 text-white mix-blend-difference" /> : null}
+              </span>
+              {a.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Segmented label="Скругления" value={look.radius} options={RADII} onChange={(v) => update({ radius: v })} />
+        <Segmented label="Плотность" value={look.density} options={DENSITIES} onChange={(v) => update({ density: v })} />
+      </div>
+    </div>
+  );
+}
+
+function Segmented<T extends string>({ label, value, options, onChange }: {
+  label: string; value: T; options: readonly { id: T; label: string }[]; onChange: (v: T) => void;
+}) {
+  return (
+    <div className="grid gap-2">
+      <span className="text-sm font-medium">{label}</span>
+      <div role="radiogroup" aria-label={label} className="inline-flex w-fit rounded-xl border bg-muted/40 p-1">
+        {options.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={value === o.id}
+            onClick={() => onChange(o.id)}
+            className={cn(
+              "rounded-lg px-3 py-1.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              value === o.id ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

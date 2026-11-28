@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { LogOut, Monitor, Moon, Search, Sun } from "lucide-react";
+import { Building2, Handshake, ListChecks, LogOut, Monitor, Moon, Search, Sun } from "lucide-react";
+import { globalSearch } from "@/server/crm-actions";
 import {
   Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator,
 } from "@/components/ui/command";
@@ -17,6 +18,16 @@ export function CommandMenu() {
   const router = useRouter();
   const { setTheme } = useTheme();
   const signOut = useSignOut();
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<Awaited<ReturnType<typeof globalSearch>>>({ clients: [], deals: [], tasks: [] });
+
+  useEffect(() => {
+    const q = query.trim();
+    const t = setTimeout(async () => {
+      setFound(q.length < 2 ? { clients: [], deals: [], tasks: [] } : await globalSearch(q));
+    }, 200);
+    return () => clearTimeout(t);
+  }, [query]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -48,9 +59,41 @@ export function CommandMenu() {
       </Button>
       <CommandDialog open={open} onOpenChange={setOpen} title="Поиск и команды" description="Перейти в раздел или выполнить действие">
         <Command>
-        <CommandInput placeholder="Раздел, действие…" />
+        <CommandInput placeholder="Клиент, сделка, раздел, действие…" value={query} onValueChange={setQuery} />
         <CommandList>
           <CommandEmpty>Ничего не найдено.</CommandEmpty>
+          {found.clients.length ? (
+            <CommandGroup heading="Клиенты">
+              {found.clients.map((c) => (
+                <CommandItem key={c.id} value={`client ${c.id} ${query}`} onSelect={() => run(() => router.push(`/clients/${c.id}`))}>
+                  <Building2 />
+                  <span className="truncate">{c.name}</span>
+                  {c.inn ? <span className="ml-auto text-xs text-muted-foreground tabular">{c.inn}</span> : null}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+          {found.deals.length ? (
+            <CommandGroup heading="Сделки">
+              {found.deals.map((d) => (
+                <CommandItem key={d.id} value={`deal ${d.id} ${query}`} onSelect={() => run(() => router.push(`/deals`))}>
+                  <Handshake />
+                  <span className="truncate">{d.title}</span>
+                  <span className="ml-auto truncate text-xs text-muted-foreground">{d.clientName}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+          {found.tasks.length ? (
+            <CommandGroup heading="Задачи">
+              {found.tasks.map((t) => (
+                <CommandItem key={t.id} value={`task ${t.id} ${query}`} onSelect={() => run(() => router.push(t.clientId ? `/clients/${t.clientId}` : "/tasks?view=all"))}>
+                  <ListChecks />
+                  <span className="truncate">{t.title}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
           <CommandGroup heading="Разделы">
             {ALL_NAV.map((item) => (
               <CommandItem

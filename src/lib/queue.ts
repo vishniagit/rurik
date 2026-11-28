@@ -1,0 +1,29 @@
+import { Queue, type JobsOptions } from "bullmq";
+
+export const QUEUE = process.env.RYURIK_QUEUE ?? "ryurik";
+
+export type JobMap = {
+  "document.process": { documentId: string };
+  "mail.sync": { accountId?: string };
+  "mail.send": { outboxId: string };
+  "inbox.analyze": { itemId: string };
+  "telegram.notify": { userId: string; text: string; url?: string };
+  "reminders.tick": Record<string, never>;
+  "backup.run": Record<string, never>;
+};
+export type JobName = keyof JobMap;
+
+export function redisConnection() {
+  const url = new URL(process.env.REDIS_URL ?? "redis://127.0.0.1:6379");
+  return { host: url.hostname, port: Number(url.port || 6379), password: url.password || undefined, maxRetriesPerRequest: null };
+}
+
+const g = globalThis as unknown as { ryurikQueue?: Queue };
+export function queue() {
+  g.ryurikQueue ??= new Queue(QUEUE, { connection: redisConnection(), defaultJobOptions: { attempts: 3, backoff: { type: "exponential", delay: 5000 }, removeOnComplete: 500, removeOnFail: 1000 } });
+  return g.ryurikQueue;
+}
+
+export async function enqueue<N extends JobName>(name: N, data: JobMap[N], opts?: JobsOptions) {
+  return queue().add(name, data, opts);
+}

@@ -1,0 +1,292 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { and, asc, eq, isNull, max, ne, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { client, contact, deal, note, pipelineStage, task } from "@/db/schema";
+import { requireRole, requireUser } from "@/lib/auth/session";
+import {
+  clientFormSchema, contactFormSchema, dealFormSchema, moscowToUtc, noteFormSchema, stageFormSchema, taskFormSchema,
+} from "@/lib/validation/crm";
+import { toFieldErrors, type FieldErrors } from "@/lib/validation/users";
+import { audit, logActivity } from "@/server/activity";
+
+export type CrmResult<T = undefined> = { ok: boolean; error?: string; fieldErrors?: FieldErrors; message?: string; data?: T };
+
+const fe = (e: import("zod").ZodError) => ({ ok: false, fieldErrors: toFieldErrors(e) }) as const;
+const revalidateCrm = (clientId?: string | null) => {
+  revalidatePath("/clients");
+  revalidatePath("/deals");
+  revalidatePath("/tasks");
+  if (clientId) revalidatePath(`/clients/${clientId}`);
+};
+
+// ---------------- Clients ----------------
+export async function saveClient(id: string | null, form: FormData): Promise<CrmResult<{ id: string }>> {
+  const me = await requireUser();
+  const parsed = clientFormSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return fe(parsed.error);
+  const d = parsed.data;
+  if (d.inn) {
+    const [dup] = await db.select({ id: client.id, name: client.name }).from(client)
+      .where(and(eq(client.inn, d.inn), isNull(client.deletedAt), id ? ne(client.id, id) : undefined));
+    if (dup) return { ok: false, fieldErrors: { inn: `Клиент с этим ИНН уже есть: ${dup.name}` } };
+  }
+  const values = {
+    kind: d.kind, name: d.name, legalName: d.legalName ?? null, inn: d.inn ?? null, kpp: d.kpp ?? null, ogrn: d.ogrn ?? null,
+    phone: d.phone ?? null, email: d.email ?? null, website: d.website ?? null, address: d.address ?? null,
+    description: d.description ?? null, status: d.status, source: d.source ?? null, tags: d.tags, emailDomains: d.emailDomains,
+    ownerId: d.ownerId ?? null,
+  };
+  let clientId = id;
+  if (id) {
+    await db.update(client).set(values).where(eq(client.id, id));
+    await logActivity({ clientId: id, type: "client_updated", summary: "Карточка клиента изменена", actorId: me.id });
+  } else {
+    const [row] = await db.insert(client).values({ ...values, ownerId: values.ownerId ?? me.id, createdBy: me.id }).returning({ id: client.id });
+    clientId = row.id;
+    await logActivity({ clientId, type: "client_created", summary: d.name, actorId: me.id });
+  }
+  revalidateCrm(clientId);
+  return { ok: true, message: id ? "Сохранено" : "Клиент создан", data: { id: clientId! } };
+}
+
+export async function deleteClient(id: string): Promise<CrmResult> {
+  const me = await requireRole("admin");
+  const [c] = await db.update(client).set({ deletedAt: new Date() }).where(eq(client.id, id)).returning({ name: client.name });
+  await audit(me.id, "client.delete", "client", id, { name: c?.name });
+  revalidateCrm();
+  return { ok: true, message: "Клиент удалён" };
+}
+
+export async function setClientStatus(id: string, status: "lead" | "active" | "paused" | "archived"): Promise<CrmResult> {
+  const me = await requireUser();
+  await db.update(client).set({ status }).where(eq(client.id, id));
+  await logActivity({ clientId: id, type: "client_updated", summary: `Статус: ${{ lead: "потенциальный", active: "активный", paused: "на паузе", archived: "в архиве" }[status]}`, actorId: me.id });
+  revalidateCrm(id);
+  return { ok: true };
+}
+
+// ---------------- Contacts ----------------
+export async function saveContact(clientId: string, id: string | null, form: FormData): Promise<CrmResult> {
+  const me = await requireUser();
+  const parsed = contactFormSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return fe(parsed.error);
+  const d = parsed.data;
+  const values = { name: d.name, position: d.position ?? null, phone: d.phone ?? null, email: d.email ?? null, telegram: d.telegram ?? null, note: d.note ?? null, isPrimary: d.isPrimary };
+  await db.transaction(async (tx) => {
+    if (d.isPrimary) await tx.update(contact).set({ isPrimary: false }).where(eq(contact.clientId, clientId));
+    if (id) await tx.update(contact).set(values).where(and(eq(contact.id, id), eq(contact.clientId, clientId)));
+    else {
+      await tx.insert(contact).values({ ...values, clientId, createdBy: me.id });
+      await logActivity({ clientId, type: "contact_added", summary: `${d.name}${d.position ? `, ${d.position}` : ""}`, actorId: me.id }, tx);
+    }
+  });
+  revalidateCrm(clientId);
+  return { ok: true, message: id ? "Контакт сохранён" : "Контакт добавлен" };
+}
+
+export async function deleteContact(clientId: string, id: string): Promise<CrmResult> {
+  await requireUser();
+  await db.delete(contact).where(and(eq(contact.id, id), eq(contact.clientId, clientId)));
+  revalidateCrm(clientId);
+  return { ok: true, message: "Контакт удалён" };
+}
+
+// ---------------- Notes ----------------
+export async function addNote(form: FormData): Promise<CrmResult> {
+  const me = await requireUser();
+  const parsed = noteFormSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return fe(parsed.error);
+  const d = parsed.data;
+  const [n] = await db.insert(note).values({ clientId: d.clientId, dealId: d.dealId ?? null, body: d.body, createdBy: me.id }).returning({ id: note.id });
+  await logActivity({ clientId: d.clientId, dealId: d.dealId, type: "note_added", summary: d.body.slice(0, 280), refType: "note", refId: n.id, actorId: me.id });
+  revalidateCrm(d.clientId);
+  return { ok: true };
+}
+
+export async function toggleNotePin(clientId: string, id: string, pinned: boolean): Promise<CrmResult> {
+  await requireUser();
+  await db.update(note).set({ pinned }).where(eq(note.id, id));
+  revalidateCrm(clientId);
+  return { ok: true };
+}
+
+export async function deleteNote(clientId: string, id: string): Promise<CrmResult> {
+  const me = await requireUser();
+  const [n] = await db.select({ createdBy: note.createdBy }).from(note).where(eq(note.id, id));
+  if (n && n.createdBy !== me.id && me.role !== "admin") return { ok: false, error: "Удалять чужие заметки может только администратор" };
+  await db.delete(note).where(eq(note.id, id));
+  revalidateCrm(clientId);
+  return { ok: true, message: "Заметка удалена" };
+}
+
+// ---------------- Deals ----------------
+export async function saveDeal(id: string | null, form: FormData): Promise<CrmResult<{ id: string }>> {
+  const me = await requireUser();
+  const parsed = dealFormSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return fe(parsed.error);
+  const d = parsed.data;
+  const [stage] = await db.select().from(pipelineStage).where(eq(pipelineStage.id, d.stageId));
+  if (!stage) return { ok: false, fieldErrors: { stageId: "Этап не найден" } };
+  const values = {
+    title: d.title, clientId: d.clientId, stageId: d.stageId, amount: d.amount === undefined ? null : String(d.amount),
+    expectedCloseDate: d.expectedCloseDate ?? null, ownerId: d.ownerId ?? me.id, description: d.description ?? null,
+    closedAt: stage.kind === "open" ? null : new Date(),
+  };
+  let dealId = id;
+  if (id) {
+    const [prev] = await db.select({ stageId: deal.stageId }).from(deal).where(eq(deal.id, id));
+    await db.update(deal).set(values).where(eq(deal.id, id));
+    if (prev && prev.stageId !== d.stageId) {
+      await logActivity({ clientId: d.clientId, dealId: id, type: "deal_stage", summary: `«${d.title}» → ${stage.name}`, actorId: me.id });
+    }
+  } else {
+    const [{ m }] = await db.select({ m: max(deal.position) }).from(deal).where(eq(deal.stageId, d.stageId));
+    const [row] = await db.insert(deal).values({ ...values, position: (m ?? 0) + 1, createdBy: me.id }).returning({ id: deal.id });
+    dealId = row.id;
+    await logActivity({ clientId: d.clientId, dealId, type: "deal_created", summary: `Сделка «${d.title}» (${stage.name})`, actorId: me.id });
+  }
+  revalidateCrm(d.clientId);
+  return { ok: true, message: id ? "Сделка сохранена" : "Сделка создана", data: { id: dealId! } };
+}
+
+/** Kanban drop: put the deal at `index` within `stageId`, renumbering that column. */
+export async function moveDeal(dealId: string, stageId: string, index: number): Promise<CrmResult> {
+  const me = await requireUser();
+  await db.transaction(async (tx) => {
+    const [d] = await tx.select().from(deal).where(eq(deal.id, dealId));
+    if (!d) return;
+    const [stage] = await tx.select().from(pipelineStage).where(eq(pipelineStage.id, stageId));
+    if (!stage) return;
+    const column = await tx.select({ id: deal.id }).from(deal)
+      .where(and(eq(deal.stageId, stageId), isNull(deal.deletedAt), ne(deal.id, dealId))).orderBy(asc(deal.position));
+    const ids = column.map((c) => c.id);
+    ids.splice(Math.max(0, Math.min(index, ids.length)), 0, dealId);
+    for (let i = 0; i < ids.length; i++) {
+      await tx.update(deal).set(ids[i] === dealId ? { position: i, stageId, closedAt: stage.kind === "open" ? null : d.closedAt ?? new Date() } : { position: i }).where(eq(deal.id, ids[i]));
+    }
+    if (d.stageId !== stageId) {
+      await logActivity({ clientId: d.clientId, dealId, type: "deal_stage", summary: `«${d.title}» → ${stage.name}`, actorId: me.id }, tx);
+    }
+  });
+  revalidatePath("/deals");
+  return { ok: true };
+}
+
+export async function deleteDeal(id: string): Promise<CrmResult> {
+  const me = await requireUser();
+  const [d] = await db.update(deal).set({ deletedAt: new Date() }).where(eq(deal.id, id)).returning({ clientId: deal.clientId, title: deal.title });
+  await audit(me.id, "deal.delete", "deal", id, { title: d?.title });
+  revalidateCrm(d?.clientId);
+  return { ok: true, message: "Сделка удалена" };
+}
+
+// ---------------- Tasks ----------------
+export async function saveTask(id: string | null, form: FormData): Promise<CrmResult> {
+  const me = await requireUser();
+  const parsed = taskFormSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return fe(parsed.error);
+  const d = parsed.data;
+  const values = {
+    title: d.title, description: d.description ?? null, priority: d.priority,
+    dueAt: d.dueDate ? moscowToUtc(d.dueDate, d.dueTime ?? "23:59") : null, dueHasTime: !!(d.dueDate && d.dueTime),
+    assigneeId: d.assigneeId ?? me.id, clientId: d.clientId ?? null, dealId: d.dealId ?? null, remindedAt: null,
+  };
+  if (id) await db.update(task).set(values).where(eq(task.id, id));
+  else {
+    const [t] = await db.insert(task).values({ ...values, createdBy: me.id }).returning({ id: task.id });
+    if (values.clientId) await logActivity({ clientId: values.clientId, dealId: values.dealId, type: "task_created", summary: d.title, refType: "task", refId: t.id, actorId: me.id });
+  }
+  revalidateCrm(values.clientId);
+  return { ok: true, message: id ? "Задача сохранена" : "Задача создана" };
+}
+
+export async function toggleTask(id: string, done: boolean): Promise<CrmResult> {
+  const me = await requireUser();
+  const [t] = await db.update(task).set({ status: done ? "done" : "open", completedAt: done ? new Date() : null }).where(eq(task.id, id)).returning();
+  if (t?.clientId && done) await logActivity({ clientId: t.clientId, dealId: t.dealId, type: "task_done", summary: t.title, refType: "task", refId: t.id, actorId: me.id });
+  revalidateCrm(t?.clientId);
+  return { ok: true };
+}
+
+export async function deleteTask(id: string): Promise<CrmResult> {
+  await requireUser();
+  const [t] = await db.delete(task).where(eq(task.id, id)).returning({ clientId: task.clientId });
+  revalidateCrm(t?.clientId);
+  return { ok: true, message: "Задача удалена" };
+}
+
+// ---------------- Pipeline settings (admin) ----------------
+export async function saveStage(id: string | null, form: FormData): Promise<CrmResult> {
+  const me = await requireRole("admin");
+  const parsed = stageFormSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return fe(parsed.error);
+  if (id) await db.update(pipelineStage).set(parsed.data).where(eq(pipelineStage.id, id));
+  else {
+    const [{ m }] = await db.select({ m: max(pipelineStage.position) }).from(pipelineStage);
+    await db.insert(pipelineStage).values({ ...parsed.data, position: (m ?? 0) + 1 });
+  }
+  await audit(me.id, id ? "stage.update" : "stage.create", "pipeline_stage", id ?? undefined, parsed.data);
+  revalidatePath("/settings/pipeline");
+  revalidatePath("/deals");
+  return { ok: true, message: "Этап сохранён" };
+}
+
+export async function moveStage(id: string, dir: -1 | 1): Promise<CrmResult> {
+  await requireRole("admin");
+  const stages = await db.select().from(pipelineStage).orderBy(asc(pipelineStage.position), asc(pipelineStage.createdAt));
+  const i = stages.findIndex((s) => s.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= stages.length) return { ok: true };
+  [stages[i], stages[j]] = [stages[j], stages[i]];
+  await db.transaction(async (tx) => {
+    for (let k = 0; k < stages.length; k++) await tx.update(pipelineStage).set({ position: k }).where(eq(pipelineStage.id, stages[k].id));
+  });
+  revalidatePath("/settings/pipeline");
+  revalidatePath("/deals");
+  return { ok: true };
+}
+
+export async function deleteStage(id: string): Promise<CrmResult> {
+  const me = await requireRole("admin");
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(deal).where(and(eq(deal.stageId, id), isNull(deal.deletedAt)));
+  if (n > 0) return { ok: false, error: `На этапе ${n} сделок — сначала перенесите их` };
+  const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(pipelineStage);
+  if (total <= 1) return { ok: false, error: "Нужен хотя бы один этап" };
+  await db.delete(pipelineStage).where(eq(pipelineStage.id, id));
+  await audit(me.id, "stage.delete", "pipeline_stage", id);
+  revalidatePath("/settings/pipeline");
+  revalidatePath("/deals");
+  return { ok: true, message: "Этап удалён" };
+}
+
+// ---------------- Dictionaries (admin) ----------------
+export async function addDictionaryItem(dictionaryName: "client_source" | "client_tag", value: string): Promise<CrmResult> {
+  const me = await requireRole("admin");
+  const v = value.trim();
+  if (!v || v.length > 60) return { ok: false, error: "Значение от 1 до 60 символов" };
+  const { dictionaryItem } = await import("@/db/schema");
+  const [{ m }] = await db.select({ m: max(dictionaryItem.position) }).from(dictionaryItem).where(eq(dictionaryItem.dictionary, dictionaryName));
+  await db.insert(dictionaryItem).values({ dictionary: dictionaryName, value: v, position: (m ?? 0) + 1 });
+  await audit(me.id, "dictionary.add", dictionaryName, undefined, { value: v });
+  revalidatePath("/settings/pipeline");
+  return { ok: true };
+}
+
+export async function removeDictionaryItem(id: string): Promise<CrmResult> {
+  const me = await requireRole("admin");
+  const { dictionaryItem } = await import("@/db/schema");
+  await db.delete(dictionaryItem).where(eq(dictionaryItem.id, id));
+  await audit(me.id, "dictionary.remove", "dictionary_item", id);
+  revalidatePath("/settings/pipeline");
+  return { ok: true };
+}
+
+// ---------------- Global search (command palette) ----------------
+export async function globalSearch(q: string) {
+  await requireUser();
+  if (q.trim().length < 2) return { clients: [], deals: [], tasks: [] };
+  const { searchEverything } = await import("@/server/crm");
+  return searchEverything(q);
+}

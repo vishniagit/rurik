@@ -15,6 +15,27 @@
       "when": 1795894402330,
       "tag": "0001_integrations",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795895697549,
+      "tag": "0002_pg_trgm",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795895697938,
+      "tag": "0003_crm",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795895718413,
+      "tag": "0004_crm_defaults",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,12 @@
+import { apiUser } from "@/server/api-auth";
+import { serveFile } from "@/server/documents/serve";
+import { derivedPath, fileExists } from "@/server/documents/storage";
+
+export async function GET(req: Request, ctx: RouteContext<"/api/documents/[id]/thumb">) {
+  if (!(await apiUser(req))) return new Response("Unauthorized", { status: 401 });
+  const { id } = await ctx.params;
+  if (!/^[0-9a-f-]{36}$/.test(id)) return new Response("Not found", { status: 404 });
+  const p = derivedPath(id, "thumb.webp");
+  if (!(await fileExists(p))) return new Response("Not found", { status: 404 });
+  return serveFile(req, p, { mime: "image/webp", filename: "thumb.webp", inline: true });
+}
