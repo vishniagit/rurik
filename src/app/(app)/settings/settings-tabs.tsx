@@ -4,41 +4,48 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
+const GROUPS: { title: string; admin?: boolean; items: { href: string; label: string }[] }[] = [
+  { title: "Личное", items: [{ href: "/settings", label: "Профиль" }] },
+  { title: "Команда", admin: true, items: [{ href: "/settings/users", label: "Пользователи" }] },
+  {
+    title: "Подключения", admin: true,
+    items: [
+      { href: "/settings/integrations", label: "Ключи и домен" }, { href: "/settings/ai", label: "AI" },
+      { href: "/settings/mail", label: "Почта" }, { href: "/settings/telegram", label: "Telegram" },
+    ],
+  },
+  {
+    title: "Работа", admin: true,
+    items: [
+      { href: "/settings/pipeline", label: "Воронка" }, { href: "/settings/calendar", label: "Календарь" }, { href: "/settings/templates", label: "Шаблоны писем" },
+      { href: "/settings/documents", label: "Документы" }, { href: "/settings/import", label: "Импорт и экспорт" },
+    ],
+  },
+  {
+    title: "Система", admin: true,
+    items: [{ href: "/settings/backups", label: "Резервные копии" }, { href: "/settings/audit", label: "Журнал действий" }, { href: "/settings/system", label: "Состояние" }],
+  },
+];
+
 export function SettingsTabs({ isAdmin }: { isAdmin: boolean }) {
   const pathname = usePathname();
-  const tabs = [
-    { href: "/settings", label: "Профиль" },
-    ...(isAdmin
-      ? [
-          { href: "/settings/users", label: "Пользователи" },
-          { href: "/settings/integrations", label: "Подключения" },
-          { href: "/settings/ai", label: "AI" },
-          { href: "/settings/mail", label: "Почта" },
-          { href: "/settings/telegram", label: "Telegram" },
-          { href: "/settings/pipeline", label: "Воронка" },
-          { href: "/settings/calendar", label: "Календарь" },
-          { href: "/settings/documents", label: "Документы" },
-        ]
-      : []),
-  ];
+  const groups = GROUPS.filter((g) => !g.admin || isAdmin);
   return (
-    <nav aria-label="Разделы настроек" className="-mb-2 flex gap-1 overflow-x-auto border-b [scrollbar-width:none]">
-      {tabs.map((t) => {
-        const active = pathname === t.href;
-        return (
-          <Link
-            key={t.href}
-            href={t.href}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors",
-              active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {t.label}
-          </Link>
-        );
-      })}
+    <nav aria-label="Разделы настроек" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] lg:mx-0 lg:grid lg:content-start lg:gap-4 lg:overflow-visible lg:px-0">
+      {groups.map((g) => (
+        <div key={g.title} className="contents lg:grid lg:gap-0.5">
+          <div className="hidden px-2.5 text-xs font-medium text-muted-foreground lg:block">{g.title}</div>
+          {g.items.map((t) => {
+            const active = pathname === t.href;
+            return (
+              <Link key={t.href} href={t.href} aria-current={active ? "page" : undefined}
+                className={cn("shrink-0 rounded-lg px-2.5 py-1.5 text-sm whitespace-nowrap transition-colors", active ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
+                {t.label}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
     </nav>
   );
 }

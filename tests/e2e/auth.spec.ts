@@ -25,8 +25,8 @@ test("login page has no serious accessibility issues", async ({ page }) => {
 
 test("admin signs in, visits every section, signs out", async ({ page }) => {
   await login(page);
-  await expect(page.getByRole("heading", { level: 1, name: "Входящие" })).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/inbox-1440-light.png` });
+  await expect(page.getByRole("heading", { level: 1, name: "Сводка" })).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/dashboard-1440-light.png` });
   for (const item of NAV_MAIN) {
     await page.locator("[data-sidebar=sidebar]").getByRole("link", { name: item.title }).click();
     await expect(page).toHaveURL(new RegExp(item.href));

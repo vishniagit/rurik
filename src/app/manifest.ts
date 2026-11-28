@@ -8,7 +8,7 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Клиенты, почта, документы и календарь команды",
     lang: "ru",
     dir: "ltr",
-    start_url: "/inbox",
+    start_url: "/dashboard",
     scope: "/",
     display: "standalone",
     display_override: ["window-controls-overlay", "standalone"],
@@ -23,6 +23,7 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icons/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
     ],
     shortcuts: [
+      { name: "Сводка", url: "/dashboard", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
       { name: "Входящие", url: "/inbox", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
       { name: "Клиенты", url: "/clients", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
       { name: "Календарь", url: "/calendar", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },

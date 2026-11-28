@@ -16,7 +16,7 @@ export type CrmResult<T = undefined> = { ok: boolean; error?: string; fieldError
 const fe = (e: import("zod").ZodError) => ({ ok: false, fieldErrors: toFieldErrors(e) }) as const;
 const revalidateCrm = (clientId?: string | null) => {
   revalidatePath("/clients");
-  revalidatePath("/deals");
+  revalidatePath("/deals", "layout");
   revalidatePath("/tasks");
   if (clientId) revalidatePath(`/clients/${clientId}`);
 };
@@ -290,7 +290,7 @@ export async function removeDictionaryItem(id: string): Promise<CrmResult> {
 // ---------------- Global search (command palette) ----------------
 export async function globalSearch(q: string) {
   await requireUser();
-  if (q.trim().length < 2) return { clients: [], deals: [], tasks: [] };
+  if (q.trim().length < 2) return { clients: [], deals: [], tasks: [], docs: [], mail: [] };
   const { searchEverything } = await import("@/server/crm");
   return searchEverything(q);
 }

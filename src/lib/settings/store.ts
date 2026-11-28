@@ -16,9 +16,21 @@ export type SettingsMap = {
   telegram: {
     value: {
       botUsername?: string; botName?: string; proxyUrl?: string; lastCheck?: CheckStatus;
-      intakeEnabled: boolean; transcribeVoice: boolean; whisperModel: "base" | "small" | "medium";
+      intakeEnabled: boolean; transcribeVoice: boolean; whisperModel: "base" | "small" | "medium"; whisperDevice: "cpu" | "gpu";
     };
     secret: { token?: string };
+  };
+  backup: {
+    value: { enabled: boolean; hour: number; keepDays: number; includeFiles: boolean; lastRun?: CheckStatus };
+    secret: Record<string, never>;
+  };
+  push: {
+    value: { publicKey?: string };
+    secret: { privateKey?: string };
+  };
+  templates: {
+    value: { items: { id: string; name: string; subject: string; body: string }[] };
+    secret: Record<string, never>;
   };
   calendar: {
     value: { defaultRemindMinutes: number; dayStartHour: number; dayEndHour: number; defaultDurationMin: number };
@@ -41,9 +53,16 @@ export type SettingKey = keyof SettingsMap;
 
 const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
   ai: { model: "claude-opus-5-5", enabled: true, autoApply: false, autoApplyConfidence: 0.9, instructions: "", analyzeEmails: true, monthlyBudgetUsd: 0 },
-  telegram: { intakeEnabled: true, transcribeVoice: true, whisperModel: "small" },
+  telegram: { intakeEnabled: true, transcribeVoice: true, whisperModel: "small", whisperDevice: "cpu" },
   domain: { targetIp: "10.77.0.14" },
   documents: { maxUploadMb: 200, ocrEnabled: true, ocrLangs: "rus+eng" },
+  backup: { enabled: true, hour: 3, keepDays: 14, includeFiles: true },
+  push: {},
+  templates: { items: [
+    { id: "kp", name: "Коммерческое предложение", subject: "Коммерческое предложение", body: "Добрый день, {контакт}!\n\nНаправляем коммерческое предложение для {клиент}. Цены действуют до конца месяца.\nБудем рады ответить на вопросы." },
+    { id: "invoice", name: "Счёт на оплату", subject: "Счёт на оплату", body: "Добрый день!\n\nВо вложении счёт на оплату для {клиент}. Просим подтвердить получение." },
+    { id: "thanks", name: "Спасибо за заказ", subject: "Спасибо за заказ", body: "Добрый день, {контакт}!\n\nСпасибо за заказ. Отгрузка запланирована, сообщим трек-номер дополнительно." },
+  ] },
   calendar: { defaultRemindMinutes: 30, dayStartHour: 8, dayEndHour: 20, defaultDurationMin: 60 },
   mail: { syncIntervalMin: 2, loadRemoteImages: false, autoLinkClients: true },
 };

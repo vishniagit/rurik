@@ -235,7 +235,7 @@ function buildBot(token: string, proxy: string | null) {
           let text = caption;
           if (tg.transcribeVoice) {
             await ctx.replyWithChatAction("typing");
-            text = [caption, await transcribe(tmp.path, tg.whisperModel).catch((e) => `(не удалось распознать речь: ${(e as Error).message})`)].filter(Boolean).join("\n");
+            text = [caption, await transcribe(tmp.path, tg.whisperModel, tg.whisperDevice).catch((e) => `(не удалось распознать речь: ${(e as Error).message})`)].filter(Boolean).join("\n");
           }
           return void (await intake(ctx, u.userId, u.name, { text, documentIds: [docId], title: text ? `🎙 ${text.slice(0, 100)}` : "Голосовое сообщение" }));
         } finally {

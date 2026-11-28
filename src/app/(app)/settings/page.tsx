@@ -10,6 +10,7 @@ import { telegramAccount } from "@/db/schema";
 import { getSetting } from "@/lib/settings/store";
 import { TelegramProfile } from "@/components/settings/telegram-profile";
 import { CalendarFeed } from "@/components/settings/calendar-feed";
+import { PushToggle } from "@/components/settings/push-toggle";
 import { AppearancePicker, NameForm, PasswordForm, ThemePicker } from "./profile-forms";
 
 export const metadata: Metadata = { title: "Профиль" };
@@ -48,6 +49,15 @@ export default async function ProfilePage() {
         </CardHeader>
         <CardContent>
           <PasswordForm />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Уведомления на устройстве</CardTitle>
+          <CardDescription>Push от Рюрика на этот телефон или компьютер — те же события, что и в Telegram</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <PushToggle />
         </CardContent>
       </Card>
       <Card>

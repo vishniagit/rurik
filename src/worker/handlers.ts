@@ -4,7 +4,11 @@ import { getSetting } from "@/lib/settings/store";
 import { syncAccount, syncAll } from "@/server/mail/sync";
 import { analyzeInboxItem } from "@/server/ai/analyze";
 import { remindersTick } from "@/server/reminders";
-import { reportInboxResult, sendNotification, syncTelegramBot } from "@/server/telegram/bot";
+import { reportInboxResult, sendNotification, syncTelegramBot, telegramBot } from "@/server/telegram/bot";
+import { runBackup } from "@/server/system/backup";
+import { HEARTBEAT_KEY } from "@/server/system/heartbeat";
+import IORedis from "ioredis";
+import { redisConnection } from "@/lib/queue";
 
 type Handler = (data: never, job: Job) => Promise<unknown>;
 
@@ -14,12 +18,20 @@ export const handlers: Partial<Record<JobName, Handler>> = {
   "telegram.notify": ((d: JobMap["telegram.notify"]) => sendNotification(d.userId, d.text, d.url)) as Handler,
   "telegram.inboxResult": ((d: JobMap["telegram.inboxResult"]) => reportInboxResult(d.itemId)) as Handler,
   "reminders.tick": (() => remindersTick()) as Handler,
+  "backup.run": (() => runBackup()) as Handler,
 };
 
 export async function registerSchedules(q: Queue) {
   const mail = (await getSetting("mail")).value;
   await q.upsertJobScheduler("mail-sync", { every: mail.syncIntervalMin * 60_000 }, { name: "mail.sync", data: {} });
   await q.upsertJobScheduler("reminders", { every: 60_000 }, { name: "reminders.tick", data: {} });
-  await syncTelegramBot().catch((e) => console.error("telegram start failed", e.message));
+  const backup = (await getSetting("backup")).value;
+  if (backup.enabled) await q.upsertJobScheduler("backup", { pattern: `0 ${backup.hour} * * *`, tz: "Europe/Moscow" }, { name: "backup.run", data: {} });
+  const redis = new IORedis(redisConnection());
+  let tgState = "off";
+  const beat = () => redis.set(HEARTBEAT_KEY, JSON.stringify({ at: new Date().toISOString(), pid: process.pid, telegram: telegramBot() ? "running" : tgState }), "EX", 300).catch(() => undefined);
+  void beat();
+  setInterval(beat, 20_000);
+  await syncTelegramBot().catch((e) => { tgState = "error"; console.error("telegram start failed", e.message); });
   setInterval(() => void syncTelegramBot().catch((e) => console.error("telegram sync failed", e.message)), 30_000);
 }

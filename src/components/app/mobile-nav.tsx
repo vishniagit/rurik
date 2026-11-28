@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 const PRIMARY = NAV_MAIN.filter((i) => i.mobile);
 const MORE = ALL_NAV.filter((i) => !i.mobile);
 
-export function MobileNav() {
+export function MobileNav({ counts }: { counts: Record<string, number> }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const active = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
@@ -33,7 +33,10 @@ export function MobileNav() {
               aria-current={active(item.href) ? "page" : undefined}
               className={cn(tab, active(item.href) ? "text-primary" : "text-muted-foreground hover:text-foreground")}
             >
-              <item.icon className="size-5" strokeWidth={active(item.href) ? 2.3 : 1.8} />
+              <span className="relative">
+                <item.icon className="size-5" strokeWidth={active(item.href) ? 2.3 : 1.8} />
+                {counts[item.href] ? <span className="absolute -top-1.5 -right-2.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 text-primary-foreground tabular">{counts[item.href] > 99 ? "99+" : counts[item.href]}</span> : null}
+              </span>
               <span className="truncate">{item.title}</span>
             </Link>
           ))}

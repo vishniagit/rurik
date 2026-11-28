@@ -15,6 +15,10 @@ import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { archiveThread, markThreadRead, setThreadClient } from "@/server/mail/actions";
 import { importIcsDocument } from "@/server/calendar/actions";
+import type { ClientContext } from "@/server/mail/context";
+import { StageDot } from "@/components/crm/badges";
+import { formatMoney } from "@/lib/crm/constants";
+import { formatDue } from "@/lib/format";
 
 type Addr = { name?: string; address: string };
 type Msg = {
@@ -25,9 +29,9 @@ type Msg = {
 
 const fmtAddr = (a: Addr[]) => a.map((x) => (x.name ? `${x.name} <${x.address}>` : x.address)).join(", ");
 
-export function ThreadView({ thread, messages, accounts, clients, allowRemote }: {
+export function ThreadView({ thread, messages, accounts, clients, allowRemote, context }: {
   thread: { id: string; subject: string; clientId: string | null; clientName: string | null; accountId: string; accountEmail: string; unreadCount: number; archived: boolean };
-  messages: Msg[]; accounts: { id: string; email: string }[]; clients: { id: string; name: string }[]; allowRemote: boolean;
+  messages: Msg[]; accounts: { id: string; email: string }[]; clients: { id: string; name: string }[]; allowRemote: boolean; context: ClientContext | null;
 }) {
   const router = useRouter();
   const [, start] = useTransition();
@@ -77,6 +81,23 @@ export function ThreadView({ thread, messages, accounts, clients, allowRemote }:
           </div>
         </div>
       </header>
+
+      {context && (context.deals.length || context.tasks.length) ? (
+        <section aria-label="Контекст клиента" className="grid gap-2 rounded-2xl border bg-muted/30 p-3 text-sm sm:grid-cols-2">
+          <div className="grid content-start gap-1">
+            <span className="text-xs font-medium text-muted-foreground">Открытые сделки</span>
+            {context.deals.length ? context.deals.map((d) => (
+              <Link key={d.id} href={`/deals/${d.id}`} className="flex items-center gap-2 hover:underline"><StageDot color={d.color} /><span className="truncate">{d.title}</span><span className="ml-auto shrink-0 text-xs text-muted-foreground tabular">{formatMoney(d.amount)}</span></Link>
+            )) : <span className="text-muted-foreground">нет</span>}
+          </div>
+          <div className="grid content-start gap-1">
+            <span className="text-xs font-medium text-muted-foreground">Задачи по клиенту</span>
+            {context.tasks.length ? context.tasks.map((t) => (
+              <Link key={t.id} href={`/clients/${context.id}`} className="flex items-center gap-2 hover:underline"><span className="truncate">{t.title}</span>{t.dueAt ? <span className="ml-auto shrink-0 text-xs text-muted-foreground">{formatDue(t.dueAt, false).label}</span> : null}</Link>
+            )) : <span className="text-muted-foreground">нет</span>}
+          </div>
+        </section>
+      ) : null}
 
       <ol className="grid gap-3">
         {messages.map((m) => {

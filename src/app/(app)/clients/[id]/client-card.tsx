@@ -135,7 +135,7 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
           </TabsContent>
           <TabsContent value="deals" className="mt-4 grid gap-2">
             {deals.length === 0 ? <EmptyLine text="Сделок пока нет" action="Создать сделку" onClick={() => setDealDialog("new")} /> : deals.map((d) => (
-              <button key={d.id} type="button" onClick={() => setDealDialog(d)} className="flex items-center gap-3 rounded-xl border bg-card p-3 text-left transition-colors hover:bg-muted/50">
+              <Link key={d.id} href={`/deals/${d.id}`} className="flex items-center gap-3 rounded-xl border bg-card p-3 text-left transition-colors hover:bg-muted/50">
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{d.title}</div>
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -144,7 +144,7 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
                   </div>
                 </div>
                 <span className="font-medium tabular">{formatMoney(d.amount)}</span>
-              </button>
+              </Link>
             ))}
             {deals.length ? <Button variant="ghost" className="w-fit" onClick={() => setDealDialog("new")}><Plus />Сделка</Button> : null}
           </TabsContent>
@@ -244,7 +244,7 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
         clients={clients} users={users} defaultClientId={client.id} />
       <ContactDialog clientId={client.id} contact={contactDialog} onClose={() => setContactDialog(null)} />
       <ComposeDialog open={composing} onOpenChange={setComposing} accounts={mailAccounts}
-        init={{ clientId: client.id, to: [client.email, ...contacts.filter((c) => c.isPrimary).map((c) => c.email)].filter(Boolean).slice(0, 1).join(", ") }} />
+        init={{ clientId: client.id, clientName: client.name, contactName: contacts.find((c) => c.isPrimary)?.name ?? contacts[0]?.name, to: [client.email, ...contacts.filter((c) => c.isPrimary).map((c) => c.email)].filter(Boolean).slice(0, 1).join(", ") }} />
     </div>
   );
 }

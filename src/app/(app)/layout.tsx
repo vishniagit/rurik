@@ -5,21 +5,23 @@ import { Topbar } from "@/components/app/topbar";
 import { MobileNav } from "@/components/app/mobile-nav";
 import { ForbiddenNotice } from "@/components/app/forbidden-notice";
 import { requireUser } from "@/lib/auth/session";
+import { navCounts } from "@/server/dashboard";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
   const sidebarOpen = (await cookies()).get("sidebar_state")?.value !== "false";
+  const counts = await navCounts(user.id);
 
   return (
     <SidebarProvider defaultOpen={sidebarOpen}>
-      <AppSidebar user={user} />
+      <AppSidebar user={user} counts={counts} />
       <SidebarInset className="min-w-0">
         <Topbar user={user} />
         <main id="main" className="flex flex-1 flex-col px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pb-10">
           {children}
         </main>
       </SidebarInset>
-      <MobileNav />
+      <MobileNav counts={counts} />
       <ForbiddenNotice />
     </SidebarProvider>
   );

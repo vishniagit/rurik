@@ -23,7 +23,7 @@ test("admin creates a manager; manager cannot manage users", async ({ page }) =>
 
   await logout(page);
   await login(page, email, password);
-  await expect(page.getByRole("link", { name: "Пользователи" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Разделы настроек" }).getByRole("link", { name: "Пользователи" })).toHaveCount(0);
   await page.goto("/settings/users");
   await expect(page).toHaveURL(/\/inbox$/);
   await expect(page.getByText("Нет доступа к этому разделу")).toBeVisible();

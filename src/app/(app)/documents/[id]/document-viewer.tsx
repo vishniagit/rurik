@@ -22,9 +22,10 @@ type Doc = {
   folderId: string | null; clientId: string | null; clientName: string | null; tags: string[]; pages: number | null; source: string; createdAt: string; authorName: string | null;
 };
 
-export function DocumentViewer({ doc, versions, folders, clients }: {
+export function DocumentViewer({ doc, versions, folders, clients, links }: {
   doc: Doc; versions: { version: number; filename: string; size: number; createdAt: string; authorName: string | null }[];
   folders: { id: string; name: string }[]; clients: { id: string; name: string }[];
+  links: { mail: { threadId: string; subject: string; from: string | null } | null; items: { id: string; title: string; status: string }[]; deal: { id: string; title: string } | null };
 }) {
   const router = useRouter();
   const [, start] = useTransition();
@@ -83,6 +84,17 @@ export function DocumentViewer({ doc, versions, folders, clients }: {
               </dl>
             </CardContent>
           </Card>
+          {links.mail || links.items.length || links.deal || doc.clientId ? (
+            <Card>
+              <CardHeader><CardTitle className="text-sm">Связи</CardTitle></CardHeader>
+              <CardContent className="grid gap-1.5 text-sm">
+                {doc.clientId ? <Link href={`/clients/${doc.clientId}`} className="truncate text-primary hover:underline">Клиент: {doc.clientName}</Link> : null}
+                {links.deal ? <Link href={`/deals/${links.deal.id}`} className="truncate text-primary hover:underline">Сделка: {links.deal.title}</Link> : null}
+                {links.mail ? <Link href={`/mail/${links.mail.threadId}`} className="truncate text-primary hover:underline">Из письма: {links.mail.subject || "(без темы)"}{links.mail.from ? ` — ${links.mail.from}` : ""}</Link> : null}
+                {links.items.map((i) => <Link key={i.id} href={`/inbox/${i.id}`} className="truncate text-primary hover:underline">Разбор: {i.title}</Link>)}
+              </CardContent>
+            </Card>
+          ) : null}
           <Card>
             <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="text-sm">Версии</CardTitle>
               <UploadButtons compact target={{ documentId: doc.id }} label="Новая версия" /></CardHeader>

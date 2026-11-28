@@ -7,9 +7,9 @@ import { LoginForm } from "./login-form";
 export const metadata: Metadata = { title: "Вход" };
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
-  if (await getCurrentUser()) redirect("/inbox");
+  if (await getCurrentUser()) redirect("/dashboard");
   const { next } = await searchParams;
-  const nextPath = typeof next === "string" && next.startsWith("/") && !next.startsWith("//") ? next : "/inbox";
+  const nextPath = typeof next === "string" && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
 
   return (
     <main className="relative flex min-h-dvh items-center justify-center overflow-hidden p-4">

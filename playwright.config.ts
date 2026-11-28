@@ -15,6 +15,7 @@ const TEST_ENV = {
   ANTHROPIC_BASE_URL: "http://127.0.0.1:3199",
   TELEGRAM_API_ROOT: "http://127.0.0.1:3198",
   TELEGRAM_SYNC_MS: "2000",
+  BACKUP_DIR: "/srv/ryurik/backups-e2e",
 };
 const PORT = 3100;
 

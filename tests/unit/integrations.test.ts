@@ -58,3 +58,13 @@ describe("mail presets", () => {
     expect(presetById("nope").id).toBe("custom");
   });
 });
+
+describe("csv", () => {
+  it("parses ; with quotes and maps Russian headers", async () => {
+    const { parseCsv, autoMap, toCsv } = await import("@/lib/csv");
+    const rows = parseCsv('﻿Название;ИНН;Телефон;Комментарий\r\n"ООО ""Ромашка""";7701234567;+7 900;"две\nстроки"\r\n');
+    expect(rows).toEqual([["Название", "ИНН", "Телефон", "Комментарий"], ['ООО "Ромашка"', "7701234567", "+7 900", "две\nстроки"]]);
+    expect(autoMap(rows[0])).toEqual({ 0: "name", 1: "inn", 2: "phone", 3: "description" });
+    expect(parseCsv(toCsv([["a;b", 'q"'], [1, null]]))).toEqual([["a;b", 'q"'], ["1", ""]]);
+  });
+});

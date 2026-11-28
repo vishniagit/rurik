@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { client, document, documentVersion, folder, user } from "@/db/schema";
+import { client, deal, document, documentVersion, folder, inboxItem, mailMessage, user } from "@/db/schema";
 
 export type DocFilters = { q?: string; folder?: string; clientId?: string; kind?: string };
 
@@ -72,4 +72,14 @@ export async function getDocument(id: string) {
 export async function storageStats() {
   const [r] = await db.select({ files: sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${documentVersion.size}), 0)::bigint` }).from(documentVersion);
   return { files: Number(r?.files ?? 0), bytes: Number(r?.bytes ?? 0) };
+}
+
+/** Where a document came from and what it is linked to. */
+export async function documentLinks(id: string, sourceRef: string | null, dealId: string | null) {
+  const [mail, items, dl] = await Promise.all([
+    sourceRef ? db.select({ threadId: mailMessage.threadId, subject: mailMessage.subject, from: mailMessage.fromAddr }).from(mailMessage).where(eq(mailMessage.messageId, sourceRef)).limit(1) : [],
+    db.select({ id: inboxItem.id, title: inboxItem.title, status: inboxItem.status }).from(inboxItem).where(sql`${id}::uuid = any(${inboxItem.documentIds})`).limit(5),
+    dealId ? db.select({ id: deal.id, title: deal.title }).from(deal).where(eq(deal.id, dealId)) : [],
+  ]);
+  return { mail: mail[0] ?? null, items, deal: dl[0] ?? null };
 }

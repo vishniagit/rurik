@@ -12,11 +12,11 @@ import { Switch } from "@/components/ui/switch";
 import { formatDateTime } from "@/lib/format";
 import { saveTelegramSettings } from "@/server/telegram/actions";
 
-type S = { intakeEnabled: boolean; transcribeVoice: boolean; whisperModel: "base" | "small" | "medium" };
+type S = { intakeEnabled: boolean; transcribeVoice: boolean; whisperModel: "base" | "small" | "medium"; whisperDevice: "cpu" | "gpu" };
 const MODEL_LABEL = { base: "Быстрая (base) — качество ниже", small: "Сбалансированная (small) — рекомендуется", medium: "Точная (medium) — медленнее" };
 
-export function TelegramSettingsForm({ settings, bot, whisperBinary, models, linked }: {
-  settings: S; bot: string | null; whisperBinary: boolean; models: { id: S["whisperModel"]; installed: boolean }[];
+export function TelegramSettingsForm({ settings, bot, whisperBinary, models, linked, gpuAvailable }: {
+  settings: S; gpuAvailable: boolean; bot: string | null; whisperBinary: boolean; models: { id: S["whisperModel"]; installed: boolean }[];
   linked: { name: string; username: string | null; linkedAt: string }[];
 }) {
   const [v, setV] = useState(settings);
@@ -58,6 +58,17 @@ export function TelegramSettingsForm({ settings, bot, whisperBinary, models, lin
                   {models.map((m) => <SelectItem key={m.id} value={m.id} disabled={!m.installed}>{MODEL_LABEL[m.id]}{m.installed ? "" : " — не загружена"}</SelectItem>)}
                 </SelectContent>
               </Select>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="tg-device">Чем распознавать</FieldLabel>
+              <Select value={v.whisperDevice} onValueChange={(x) => setV({ ...v, whisperDevice: x as S["whisperDevice"] })}>
+                <SelectTrigger id="tg-device" className="max-w-sm"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="cpu">Процессор, 12 ядер — быстрее (≈3 с на 15 с речи)</SelectItem>
+                  <SelectItem value="gpu" disabled={!gpuAvailable}>Видеокарта Intel UHD (Vulkan) — медленнее (≈9 с)</SelectItem>
+                </SelectContent>
+              </Select>
+              <FieldDescription>Замер на CompDeb 29.11: встроенная графика втрое медленнее процессора, поэтому по умолчанию — процессор.</FieldDescription>
             </Field>
           </FieldGroup>
         </CardContent>

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
 import { clientOptions } from "@/server/crm";
-import { getDocument, listFolders } from "@/server/documents/queries";
+import { documentLinks, getDocument, listFolders } from "@/server/documents/queries";
 import { docKind } from "@/server/documents/storage";
 import { DocumentViewer } from "./document-viewer";
 
@@ -18,7 +18,7 @@ export default async function DocumentPage({ params }: PageProps<"/documents/[id
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const d = await getDocument(id);
   if (!d) notFound();
-  const [folders, clients] = await Promise.all([listFolders(), clientOptions()]);
+  const [folders, clients, links] = await Promise.all([listFolders(), clientOptions(), documentLinks(d.id, d.sourceRef, d.dealId)]);
   return (
     <DocumentViewer
       doc={{
@@ -29,6 +29,7 @@ export default async function DocumentPage({ params }: PageProps<"/documents/[id
       versions={d.versions.map(({ version: v, authorName }) => ({ version: v.version, filename: v.filename, size: v.size, createdAt: v.createdAt.toISOString(), authorName }))}
       folders={folders.map((f) => ({ id: f.id, name: f.name }))}
       clients={clients}
+      links={links}
     />
   );
 }

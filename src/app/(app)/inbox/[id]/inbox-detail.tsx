@@ -19,6 +19,8 @@ import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { acceptItem, dismissItem, reanalyzeItem } from "@/server/inbox/actions";
 import { SOURCE_ICON, StatusChip } from "../inbox-shell";
+import type { ClientContext } from "@/server/mail/context";
+import { formatMoney } from "@/lib/crm/constants";
 
 type Item = {
   id: string; source: "email" | "telegram" | "manual" | "document"; title: string; body: string; fromLabel: string | null; status: string; aiError: string | null;
@@ -33,9 +35,9 @@ const empty = (item: Item): AiSuggestion => ({
   contactPerson: null, actions: [], replyDraft: null,
 });
 
-export function InboxDetail({ item, mail, clients, accounts, aiReady }: {
+export function InboxDetail({ item, mail, clients, accounts, aiReady, context }: {
   item: Item; mail: { threadId: string; from: string | null; subject: string; messageId: string; accountId: string } | null;
-  clients: { id: string; name: string }[]; accounts: { id: string; email: string }[]; aiReady: boolean;
+  clients: { id: string; name: string }[]; accounts: { id: string; email: string }[]; aiReady: boolean; context: ClientContext | null;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -142,6 +144,13 @@ export function InboxDetail({ item, mail, clients, accounts, aiReady }: {
                   <Input aria-label="ИНН" placeholder="ИНН" value={newClient.inn} onChange={(e) => setNewClient({ ...newClient, inn: e.target.value })} />
                   <Input aria-label="Телефон" placeholder="Телефон" value={newClient.phone} onChange={(e) => setNewClient({ ...newClient, phone: e.target.value })} />
                   <Input aria-label="Email" placeholder="Email" value={newClient.email} onChange={(e) => setNewClient({ ...newClient, email: e.target.value })} className="sm:col-span-2" />
+                </div>
+              ) : null}
+              {context && mode === "existing" && clientId === context.id && (context.deals.length || context.tasks.length) ? (
+                <div className="grid gap-1 rounded-lg bg-muted/50 p-2.5 text-xs">
+                  <span className="font-medium">Уже есть у клиента «{context.name}»:</span>
+                  {context.deals.map((d) => <Link key={d.id} href={`/deals/${d.id}`} className="truncate hover:underline">сделка «{d.title}» — {d.stage}, {formatMoney(d.amount)}</Link>)}
+                  {context.tasks.map((t) => <span key={t.id} className="truncate">задача «{t.title}»</span>)}
                 </div>
               ) : null}
               {s.contactPerson ? <p className="text-xs text-muted-foreground">Контактное лицо будет добавлено: {s.contactPerson.name}{s.contactPerson.position ? `, ${s.contactPerson.position}` : ""}</p> : null}

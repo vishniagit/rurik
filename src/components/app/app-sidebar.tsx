@@ -6,12 +6,12 @@ import { NAV_MAIN, NAV_SETTINGS } from "@/config/nav";
 import { Logo, LogoMark } from "@/components/brand/logo";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarHeader,
-  SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarRail, useSidebar,
+  SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarRail, useSidebar,
 } from "@/components/ui/sidebar";
 import type { CurrentUser } from "@/lib/auth/session";
 import { UserMenu } from "./user-menu";
 
-export function AppSidebar({ user }: { user: CurrentUser }) {
+export function AppSidebar({ user, counts }: { user: CurrentUser; counts: Record<string, number> }) {
   const pathname = usePathname();
   const { state } = useSidebar();
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
@@ -35,6 +35,7 @@ export function AppSidebar({ user }: { user: CurrentUser }) {
                       <span>{item.title}</span>
                     </Link>
                   </SidebarMenuButton>
+                  {counts[item.href] ? <SidebarMenuBadge aria-label={`${counts[item.href]} новых`}>{counts[item.href] > 99 ? "99+" : counts[item.href]}</SidebarMenuBadge> : null}
                 </SidebarMenuItem>
               ))}
             </SidebarMenu>

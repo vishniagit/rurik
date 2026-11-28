@@ -13,6 +13,15 @@ export async function notifyUsers(userIds: (string | null | undefined)[], pref: 
   const ids = [...new Set(userIds.filter(Boolean) as string[])];
   if (!ids.length) return 0;
   const accounts = await db.select({ userId: telegramAccount.userId, prefs: telegramAccount.prefs }).from(telegramAccount).where(inArray(telegramAccount.userId, ids));
+  // Web Push to every device that subscribed (same per-user preferences as Telegram).
+  const { sendPush } = await import("@/server/push/send");
+  const plain = text.replace(/<[^>]+>/g, "");
+  const [title, ...rest] = plain.split("\n");
+  for (const id of ids) {
+    const prefs = accounts.find((a) => a.userId === id)?.prefs;
+    if (prefs && !prefs[pref]) continue;
+    await sendPush(id, { title: title.slice(0, 120), body: rest.join("\n").slice(0, 300), url: path, tag: pref }).catch(() => undefined);
+  }
   let n = 0;
   for (const a of accounts) {
     if (!a.prefs[pref]) continue;

@@ -1,5 +1,5 @@
 import {
-  Inbox, Users, Handshake, ListChecks, Mail, FolderOpen, CalendarDays, Settings,
+  LayoutDashboard, Inbox, Users, Handshake, ListChecks, Mail, FolderOpen, CalendarDays, Settings,
   type LucideIcon,
 } from "lucide-react";
 
@@ -14,6 +14,7 @@ export type NavItem = {
 };
 
 export const NAV_MAIN: NavItem[] = [
+  { title: "Сводка", href: "/dashboard", icon: LayoutDashboard, description: "Главное на сегодня", keywords: ["главная", "дашборд", "обзор"] },
   { title: "Входящие", href: "/inbox", icon: Inbox, mobile: true, description: "Новые письма, сообщения из Telegram и файлы, которые нужно разобрать", keywords: ["разбор", "новое"] },
   { title: "Клиенты", href: "/clients", icon: Users, mobile: true, description: "Компании и люди, с которыми работает команда", keywords: ["crm", "контакты", "карточка"] },
   { title: "Сделки", href: "/deals", icon: Handshake, description: "Воронка продаж и статусы работы с клиентами", keywords: ["воронка", "продажи"] },

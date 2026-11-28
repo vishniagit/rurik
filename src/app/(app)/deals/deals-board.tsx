@@ -102,7 +102,7 @@ export function DealsBoard({ stages, deals, users, clients, owner }: { stages: S
             return (
               <Column key={s.id} stage={s} count={col.length} sum={col.reduce((a, d) => a + Number(d.amount ?? 0), 0)} onAdd={() => setDialog({ stageId: s.id })}>
                 <SortableContext items={col.map((d) => d.id)} strategy={verticalListSortingStrategy}>
-                  {col.map((d) => <DealCard key={d.id} d={d} onOpen={() => setDialog({ deal: d })} />)}
+                  {col.map((d) => <DealCard key={d.id} d={d} onOpen={() => router.push(`/deals/${d.id}`)} />)}
                 </SortableContext>
               </Column>
             );

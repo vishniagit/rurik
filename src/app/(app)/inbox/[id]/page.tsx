@@ -11,6 +11,7 @@ import { mailAccountsForUser } from "@/server/mail/queries";
 import { inboxListData } from "../data";
 import { InboxShell } from "../inbox-shell";
 import { InboxDetail } from "./inbox-detail";
+import { clientContext } from "@/server/mail/context";
 
 export const metadata: Metadata = { title: "Разбор" };
 
@@ -23,6 +24,8 @@ export default async function InboxItemPage({ params, searchParams }: PageProps<
   const [msg] = item.source === "email" && item.sourceRef
     ? await db.select({ threadId: mailMessage.threadId, fromAddr: mailMessage.fromAddr, subject: mailMessage.subject, accountId: mailMessage.accountId }).from(mailMessage).where(eq(mailMessage.id, item.sourceRef))
     : [];
+  const ctxId = (item.ai as AiSuggestion | null)?.client?.clientId ?? item.clientId;
+  const ctx = ctxId && /^[0-9a-f-]{36}$/.test(ctxId) ? await clientContext(ctxId) : null;
   return (
     <InboxShell {...d} selectedId={id}>
       <InboxDetail
@@ -36,6 +39,7 @@ export default async function InboxItemPage({ params, searchParams }: PageProps<
         clients={clients}
         accounts={accounts.map((a) => ({ id: a.id, email: a.email }))}
         aiReady={d.aiReady}
+        context={ctx}
       />
     </InboxShell>
   );

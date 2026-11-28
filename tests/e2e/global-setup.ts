@@ -9,10 +9,12 @@ export default async function globalSetup() {
   await sql`TRUNCATE "user", session, account, verification, push_subscription, app_setting, mail_account,
     client, contact, deal, task, note, activity, audit_log, folder, document, document_version,
     mail_thread, mail_message, mail_sync_state, inbox_item, ai_feedback, calendar_event,
-    telegram_account, telegram_link_code, telegram_item_message CASCADE`;
+    telegram_account, telegram_link_code, telegram_item_message, calendar_feed_token CASCADE`;
+  await sql`DELETE FROM app_setting WHERE key IN ('backup', 'templates', 'push')`;
   // Fresh GreenMail (test mail server) for mail specs.
   execFileSync("docker", ["compose", "-f", "compose.dev.yaml", "--env-file", ".env", "--profile", "test", "up", "-d", "--force-recreate", "greenmail"], { stdio: "ignore" });
   rmSync(TEST_FILES, { recursive: true, force: true });
+  rmSync("/srv/ryurik/backups-e2e", { recursive: true, force: true });
   mkdirSync(TEST_FILES, { recursive: true });
   await sql`DELETE FROM pipeline_stage WHERE name NOT IN ('Новая', 'Переговоры', 'Предложение', 'Счёт выставлен', 'Успешно', 'Проиграна')`;
   await sql.end();

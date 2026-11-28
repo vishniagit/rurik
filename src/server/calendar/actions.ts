@@ -16,7 +16,7 @@ import { storagePath } from "@/server/documents/storage";
 import { parseIcs } from "./ics";
 
 type R = { ok: boolean; error?: string; message?: string; fieldErrors?: Record<string, string>; url?: string };
-const rv = (clientId?: string | null) => { revalidatePath("/calendar"); if (clientId) revalidatePath(`/clients/${clientId}`); };
+const rv = (clientId?: string | null) => { revalidatePath("/calendar"); revalidatePath("/deals", "layout"); if (clientId) revalidatePath(`/clients/${clientId}`); };
 
 const eventSchema = z.object({
   title: z.string().trim().min(1, "Название события").max(300),
@@ -28,6 +28,7 @@ const eventSchema = z.object({
   location: z.preprocess((v) => (v === "" ? undefined : v), z.string().max(300).optional()),
   description: z.preprocess((v) => (v === "" ? undefined : v), z.string().max(5000).optional()),
   clientId: z.preprocess((v) => (v === "" ? undefined : v), z.uuid().optional()),
+  dealId: z.preprocess((v) => (v === "" ? undefined : v), z.uuid().optional()),
   attendeeIds: z.preprocess((v) => (typeof v === "string" && v ? v.split(",") : []), z.array(z.string())),
   remindMinutes: z.preprocess((v) => (v === "" || v === "none" ? null : Number(v)), z.number().int().min(0).max(10080).nullable()),
   color: z.preprocess((v) => (v === "" || v === "auto" ? undefined : v), z.string().max(20).optional()),
@@ -44,13 +45,13 @@ export async function saveEvent(id: string | null, form: FormData): Promise<R> {
   const attendees = [...new Set([me.id, ...d.attendeeIds])];
   const values = {
     title: d.title, startAt, endAt, allDay: d.allDay, location: d.location ?? null, description: d.description ?? null,
-    clientId: d.clientId ?? null, attendeeIds: attendees, remindMinutes: d.remindMinutes, color: d.color ?? null, remindedAt: null,
+    clientId: d.clientId ?? null, dealId: d.dealId ?? null, attendeeIds: attendees, remindMinutes: d.remindMinutes, color: d.color ?? null, remindedAt: null,
   };
   if (id) await db.update(calendarEvent).set(values).where(eq(calendarEvent.id, id));
   else {
     await db.insert(calendarEvent).values({ ...values, createdBy: me.id });
     const when = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", ...(d.allDay ? {} : { hour: "2-digit", minute: "2-digit" }) }).format(startAt);
-    if (values.clientId) await logActivity({ clientId: values.clientId, type: "event", summary: `${d.title} — ${when}`, actorId: me.id });
+    if (values.clientId) await logActivity({ clientId: values.clientId, dealId: values.dealId, type: "event", summary: `${d.title} — ${when}`, actorId: me.id });
     await notifyUsers(attendees.filter((a) => a !== me.id), "assigned", `📅 ${me.name} пригласил(а) вас: <b>${d.title.replace(/[&<>]/g, "")}</b> — ${when}`, "/calendar");
   }
   rv(values.clientId);

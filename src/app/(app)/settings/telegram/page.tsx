@@ -18,7 +18,8 @@ export default async function TelegramSettingsPage() {
   const models = (["base", "small", "medium"] as const).map((m) => ({ id: m, installed: whisperStatus(m).model }));
   return (
     <TelegramSettingsForm
-      settings={{ intakeEnabled: tg.value.intakeEnabled, transcribeVoice: tg.value.transcribeVoice, whisperModel: tg.value.whisperModel }}
+      settings={{ intakeEnabled: tg.value.intakeEnabled, transcribeVoice: tg.value.transcribeVoice, whisperModel: tg.value.whisperModel, whisperDevice: tg.value.whisperDevice }}
+      gpuAvailable={whisperStatus("small").gpuBinary}
       bot={tg.secret.token ? tg.value.botUsername ?? null : null}
       whisperBinary={whisperStatus("small").binary}
       models={models}

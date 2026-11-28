@@ -85,4 +85,12 @@ test("mail: connect mailbox, receive, auto-link to client, attachment to documen
   await expect(page.getByText(/Исходящее письмо: Re: Запрос цены на пармезан/)).toBeVisible();
   await page.getByRole("tab", { name: /Документы/ }).click();
   await expect(page.getByText("dogovor.pdf")).toBeVisible();
+
+  // Compose from the client card with a template: placeholders are filled.
+  await page.getByRole("tab", { name: /Почта/ }).click();
+  await page.getByRole("button", { name: "Написать" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Шаблон" }).click();
+  await page.getByRole("menuitem", { name: "Счёт на оплату" }).click();
+  await expect(page.getByRole("dialog").getByLabel("Тема")).toHaveValue("Счёт на оплату");
+  await expect(page.getByRole("dialog").getByLabel("Текст")).toHaveValue(/для Ромашка Тест/);
 });

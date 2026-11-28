@@ -11,8 +11,11 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { sendMessage } from "@/server/mail/actions";
+import { listTemplates } from "@/server/templates";
+import { FileText } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
-export type ComposeInit = { to?: string; cc?: string; subject?: string; text?: string; replyTo?: string; clientId?: string | null; accountId?: string };
+export type ComposeInit = { to?: string; cc?: string; subject?: string; text?: string; replyTo?: string; clientId?: string | null; accountId?: string; clientName?: string; contactName?: string };
 
 export function ComposeForm({ accounts, init, onSent, compact }: {
   accounts: { id: string; email: string }[]; init: ComposeInit; onSent?: (threadId?: string) => void; compact?: boolean;
@@ -24,10 +27,22 @@ export function ComposeForm({ accounts, init, onSent, compact }: {
   const [pending, start] = useTransition();
   const fileInput = `compose-files-${init.replyTo ?? "new"}`;
   const [busy, setBusy] = useState(false);
+  const [templates, setTemplates] = useState<{ id: string; name: string; subject: string; body: string }[] | null>(null);
+  const formId = `compose-${init.replyTo ?? "new"}`;
+  const applyTemplate = (t: { subject: string; body: string }) => {
+    const form = document.getElementById(formId) as HTMLFormElement | null;
+    if (!form) return;
+    const fill = (s: string) => s.replaceAll("{клиент}", init.clientName ?? "").replaceAll("{контакт}", init.contactName ?? "").replaceAll("{менеджер}", "");
+    const subj = form.elements.namedItem("subject") as HTMLInputElement;
+    const text = form.elements.namedItem("text") as HTMLTextAreaElement;
+    if (t.subject && !subj.value) subj.value = fill(t.subject);
+    text.value = fill(t.body) + (text.value ? `\n${text.value}` : "");
+  };
 
   if (!accounts.length) return <p className="text-sm text-muted-foreground">Нет подключённых ящиков — добавьте в Настройки → Почта.</p>;
   return (
     <form
+      id={formId}
       className="grid gap-3"
       onSubmit={(e) => {
         e.preventDefault();
@@ -88,6 +103,14 @@ export function ComposeForm({ accounts, init, onSent, compact }: {
       ) : null}
       <div className="flex items-center gap-2">
         <Button type="submit" disabled={pending || busy}>{pending ? <Loader2 className="animate-spin" /> : <Send />}Отправить</Button>
+        <DropdownMenu onOpenChange={(o) => { if (o && !templates) void listTemplates().then(setTemplates); }}>
+          <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="sm"><FileText />Шаблон</Button></DropdownMenuTrigger>
+          <DropdownMenuContent>
+            {templates === null ? <DropdownMenuItem disabled>Загрузка…</DropdownMenuItem> : templates.length ? templates.map((t) => (
+              <DropdownMenuItem key={t.id} onSelect={() => applyTemplate(t)}>{t.name}</DropdownMenuItem>
+            )) : <DropdownMenuItem disabled>Шаблонов нет</DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <label htmlFor={fileInput} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground">
           {busy ? <Loader2 className="size-4 animate-spin" /> : <Paperclip className="size-4" />}Вложить
         </label>

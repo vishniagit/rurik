@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { Building2, Handshake, ListChecks, LogOut, Monitor, Moon, Search, Sun } from "lucide-react";
+import { Building2, FileText, Handshake, ListChecks, LogOut, Mail, Monitor, Moon, Search, Sun } from "lucide-react";
 import { globalSearch } from "@/server/crm-actions";
 import {
   Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator,
@@ -19,12 +19,12 @@ export function CommandMenu() {
   const { setTheme } = useTheme();
   const signOut = useSignOut();
   const [query, setQuery] = useState("");
-  const [found, setFound] = useState<Awaited<ReturnType<typeof globalSearch>>>({ clients: [], deals: [], tasks: [] });
+  const [found, setFound] = useState<Awaited<ReturnType<typeof globalSearch>>>({ clients: [], deals: [], tasks: [], docs: [], mail: [] });
 
   useEffect(() => {
     const q = query.trim();
     const t = setTimeout(async () => {
-      setFound(q.length < 2 ? { clients: [], deals: [], tasks: [] } : await globalSearch(q));
+      setFound(q.length < 2 ? { clients: [], deals: [], tasks: [], docs: [], mail: [] } : await globalSearch(q));
     }, 200);
     return () => clearTimeout(t);
   }, [query]);
@@ -76,10 +76,29 @@ export function CommandMenu() {
           {found.deals.length ? (
             <CommandGroup heading="Сделки">
               {found.deals.map((d) => (
-                <CommandItem key={d.id} value={`deal ${d.id} ${query}`} onSelect={() => run(() => router.push(`/deals`))}>
+                <CommandItem key={d.id} value={`deal ${d.id} ${query}`} onSelect={() => run(() => router.push(`/deals/${d.id}`))}>
                   <Handshake />
                   <span className="truncate">{d.title}</span>
                   <span className="ml-auto truncate text-xs text-muted-foreground">{d.clientName}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+          {found.docs.length ? (
+            <CommandGroup heading="Документы">
+              {found.docs.map((d) => (
+                <CommandItem key={d.id} value={`doc ${d.id} ${query}`} onSelect={() => run(() => router.push(`/documents/${d.id}`))}>
+                  <FileText /><span className="truncate">{d.title}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+          {found.mail.length ? (
+            <CommandGroup heading="Письма">
+              {found.mail.map((t) => (
+                <CommandItem key={t.id} value={`mail ${t.id} ${query}`} onSelect={() => run(() => router.push(`/mail/${t.id}`))}>
+                  <Mail /><span className="truncate">{t.subject || "(без темы)"}</span>
+                  <span className="ml-auto truncate text-xs text-muted-foreground">{t.lastFrom}</span>
                 </CommandItem>
               ))}
             </CommandGroup>
