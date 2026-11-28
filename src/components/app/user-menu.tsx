@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth/client";
 import { ROLE_LABELS } from "@/lib/auth/permissions";
 import type { CurrentUser } from "@/lib/auth/session";
-import { UserAvatar } from "./user-avatar";
+import { initials, UserAvatar } from "./user-avatar";
 
 export function useSignOut() {
   const router = useRouter();
@@ -40,7 +40,7 @@ export function UserMenu({ user, variant }: { user: CurrentUser; variant: "sideb
         <ChevronsUpDown className="ml-auto size-4 text-muted-foreground" />
       </SidebarMenuButton>
     ) : (
-      <Button variant="ghost" size="icon" className="rounded-full" aria-label="Меню пользователя">
+      <Button variant="ghost" size="icon" className="rounded-full" aria-label={`${initials(user.name)} — меню пользователя`}>
         <UserAvatar name={user.name} image={user.image} className="size-8 rounded-full" />
       </Button>
     );

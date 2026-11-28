@@ -47,7 +47,7 @@ export default async function DashboardPage() {
           </Link>
         ))}
       </div>
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid items-start gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="text-base">Мои дела на сегодня</CardTitle>
             <Link href="/tasks" className="inline-flex items-center gap-1 text-sm text-primary hover:underline">Все задачи<ArrowRight className="size-4" /></Link></CardHeader>

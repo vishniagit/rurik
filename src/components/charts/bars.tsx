@@ -15,8 +15,10 @@ export function ColumnChart({ title, data, unit }: { title: string; data: Datum[
         <div className="absolute inset-0 flex items-end gap-[2px] border-b border-border px-1">
           {data.map((d) => (
             <div key={d.label} className="group relative flex h-full flex-1 items-end justify-center">
-              {d.value === null ? <span className="mb-1 text-[10px] text-muted-foreground">—</span> : (
-                <div className="w-full max-w-10 rounded-t-[4px] bg-primary transition-opacity group-hover:opacity-80" style={{ height: `${Math.max(2, ((d.value ?? 0) / max) * 100)}%` }} />
+              {d.value === null ? <span className="mb-1 text-[10px] text-muted-foreground">—</span> : d.value === 0 ? (
+                <span className="absolute inset-0" aria-hidden />
+              ) : (
+                <div className="w-full max-w-10 rounded-t-[4px] bg-primary transition-opacity group-hover:opacity-80" style={{ height: `${Math.max(3, (d.value / max) * 100)}%` }} />
               )}
               <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 rounded-md border bg-popover px-2 py-1 text-xs whitespace-nowrap text-popover-foreground shadow-md group-hover:block">
                 <div className="font-medium">{d.label}</div>

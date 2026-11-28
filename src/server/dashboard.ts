@@ -33,7 +33,7 @@ export async function dashboardData(userId: string) {
       .where(and(eq(pipelineStage.kind, "won"), isNull(deal.deletedAt), gte(deal.closedAt, monthStart as unknown as Date))),
     db.select({ a: activity, clientName: client.name, actorName: user.name }).from(activity)
       .leftJoin(client, eq(client.id, activity.clientId)).leftJoin(user, eq(user.id, activity.actorId))
-      .orderBy(desc(activity.createdAt)).limit(15),
+      .orderBy(desc(activity.createdAt)).limit(10),
     db.select({ n: sql<number>`count(*)::int` }).from(client).where(and(isNull(client.deletedAt), gte(client.createdAt, monthStart as unknown as Date))),
     db.select({ n: sql<number>`count(*)::int` }).from(task).where(and(eq(task.status, "open"), eq(task.assigneeId, userId), lt(task.dueAt, dayStart as unknown as Date))),
   ]);

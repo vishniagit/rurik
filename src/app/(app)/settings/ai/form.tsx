@@ -63,8 +63,8 @@ export function AiBehaviourForm({ settings, hasKey, usage, feedbackCount }: { se
                 </div>
               </Field>
               <Field>
-                <FieldLabel htmlFor="ai-threshold">Порог уверенности для автоприменения (0,5–1)</FieldLabel>
-                <Input id="ai-threshold" name="autoApplyConfidence" type="number" step="0.05" min={0.5} max={1} defaultValue={v.autoApplyConfidence} className={`max-w-32 ${v.autoApply ? "" : "opacity-50"}`} aria-invalid={!!errors.autoApplyConfidence} />
+                <FieldLabel htmlFor="ai-threshold">Порог уверенности для автоприменения (0,5–1){v.autoApply ? "" : " — сейчас не используется"}</FieldLabel>
+                <Input id="ai-threshold" name="autoApplyConfidence" type="number" step="0.05" min={0.5} max={1} defaultValue={v.autoApplyConfidence} className="max-w-32" aria-invalid={!!errors.autoApplyConfidence} />
                 {errors.autoApplyConfidence ? <FieldError>{errors.autoApplyConfidence}</FieldError> : null}
               </Field>
               <Field>

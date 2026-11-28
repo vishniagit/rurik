@@ -133,12 +133,18 @@ function MonthGrid({ anchor, events, tasks, onDay, onNew, onOpen }: {
             ...tks.map((t) => ({ k: `t${t.id}`, node: (
               <div key={t.id} className="flex min-w-0 items-center gap-1 px-1 text-[11px] text-muted-foreground"><CircleCheck className="size-3 shrink-0" /><span className="truncate">{t.title}</span></div>) }))];
           return (
-            <div key={day.toISOString()} role="button" tabIndex={0} onClick={() => onNew(ymd(day))} onKeyDown={(e) => e.key === "Enter" && onNew(ymd(day))}
-              className={cn("min-h-24 border-r border-b p-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-28 [&:nth-child(7n)]:border-r-0", !isSameMonth(day, anchor) && "bg-muted/30 text-muted-foreground")}>
-              <button type="button" onClick={(e) => { e.stopPropagation(); onDay(ymd(day)); }}
-                className={cn("mb-0.5 flex size-6 items-center justify-center rounded-full text-xs hover:bg-muted", isToday(day) && "bg-primary font-semibold text-primary-foreground hover:bg-primary")}>
-                {format(day, "d")}
-              </button>
+            <div key={day.toISOString()} onClick={() => onNew(ymd(day))}
+              className={cn("group/day min-h-24 cursor-pointer border-r border-b p-1 text-left sm:min-h-28 [&:nth-child(7n)]:border-r-0", !isSameMonth(day, anchor) && "bg-muted/30 text-muted-foreground")}>
+              <div className="mb-0.5 flex items-center justify-between">
+                <button type="button" onClick={(e) => { e.stopPropagation(); onDay(ymd(day)); }} aria-label={format(day, "d MMMM, EEEE", { locale: ru })}
+                  className={cn("flex size-6 items-center justify-center rounded-full text-xs hover:bg-muted", isToday(day) && "bg-primary font-semibold text-primary-foreground hover:bg-primary")}>
+                  {format(day, "d")}
+                </button>
+                <button type="button" onClick={(e) => { e.stopPropagation(); onNew(ymd(day)); }} aria-label={`Новое событие ${format(day, "d MMMM", { locale: ru })}`}
+                  className="flex size-6 items-center justify-center rounded-full text-muted-foreground opacity-0 group-hover/day:opacity-100 hover:bg-muted focus-visible:opacity-100">
+                  <Plus className="size-3.5" />
+                </button>
+              </div>
               <div className="grid gap-0.5">
                 {items.slice(0, 3).map((i) => i.node)}
                 {items.length > 3 ? <button type="button" onClick={(e) => { e.stopPropagation(); onDay(ymd(day)); }} className="px-1 text-left text-[11px] text-primary">ещё {items.length - 3}</button> : null}
