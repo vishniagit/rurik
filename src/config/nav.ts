@@ -1,0 +1,34 @@
+import {
+  Inbox, Users, Handshake, ListChecks, Mail, FolderOpen, CalendarDays, Settings,
+  type LucideIcon,
+} from "lucide-react";
+
+export type NavItem = {
+  title: string;
+  href: string;
+  icon: LucideIcon;
+  description: string;
+  /** Shown in the phone bottom bar (max 4; the rest go to «Ещё»). */
+  mobile?: boolean;
+  keywords?: string[];
+};
+
+export const NAV_MAIN: NavItem[] = [
+  { title: "Входящие", href: "/inbox", icon: Inbox, mobile: true, description: "Новые письма, сообщения из Telegram и файлы, которые нужно разобрать", keywords: ["разбор", "новое"] },
+  { title: "Клиенты", href: "/clients", icon: Users, mobile: true, description: "Компании и люди, с которыми работает команда", keywords: ["crm", "контакты", "карточка"] },
+  { title: "Сделки", href: "/deals", icon: Handshake, description: "Воронка продаж и статусы работы с клиентами", keywords: ["воронка", "продажи"] },
+  { title: "Задачи", href: "/tasks", icon: ListChecks, mobile: true, description: "Мои задачи и задачи команды со сроками", keywords: ["дела", "todo"] },
+  { title: "Почта", href: "/mail", icon: Mail, description: "Подключённые почтовые ящики и переписка с клиентами", keywords: ["email", "письма"] },
+  { title: "Документы", href: "/documents", icon: FolderOpen, description: "Договоры, счета, сканы и любые файлы", keywords: ["файлы", "договоры"] },
+  { title: "Календарь", href: "/calendar", icon: CalendarDays, mobile: true, description: "Встречи, звонки и напоминания", keywords: ["события", "встречи"] },
+];
+
+export const NAV_SETTINGS: NavItem = {
+  title: "Настройки", href: "/settings", icon: Settings, description: "Профиль, пользователи и подключения", keywords: ["профиль", "пользователи"],
+};
+
+export const ALL_NAV: NavItem[] = [...NAV_MAIN, NAV_SETTINGS];
+
+export function findNavItem(pathname: string): NavItem | undefined {
+  return ALL_NAV.find((i) => pathname === i.href || pathname.startsWith(`${i.href}/`));
+}

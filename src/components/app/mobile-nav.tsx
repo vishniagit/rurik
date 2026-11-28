@@ -1,0 +1,78 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
+import { MoreHorizontal } from "lucide-react";
+import { ALL_NAV, NAV_MAIN } from "@/config/nav";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
+
+const PRIMARY = NAV_MAIN.filter((i) => i.mobile);
+const MORE = ALL_NAV.filter((i) => !i.mobile);
+
+export function MobileNav() {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const active = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const moreActive = MORE.some((i) => active(i.href));
+
+  const tab = "flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+  return (
+    <>
+      <nav
+        aria-label="Основные разделы"
+        className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/85 pb-safe backdrop-blur-xl supports-[backdrop-filter]:bg-background/70 lg:hidden"
+      >
+        <div className="mx-auto flex h-16 max-w-lg items-stretch gap-1 px-2">
+          {PRIMARY.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={active(item.href) ? "page" : undefined}
+              className={cn(tab, active(item.href) ? "text-primary" : "text-muted-foreground hover:text-foreground")}
+            >
+              <item.icon className="size-5" strokeWidth={active(item.href) ? 2.3 : 1.8} />
+              <span className="truncate">{item.title}</span>
+            </Link>
+          ))}
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            aria-haspopup="dialog"
+            className={cn(tab, moreActive ? "text-primary" : "text-muted-foreground hover:text-foreground")}
+          >
+            <MoreHorizontal className="size-5" />
+            <span>Ещё</span>
+          </button>
+        </div>
+      </nav>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent side="bottom" className="rounded-t-2xl pb-safe">
+          <SheetHeader>
+            <SheetTitle>Ещё разделы</SheetTitle>
+            <SheetDescription className="sr-only">Остальные разделы приложения</SheetDescription>
+          </SheetHeader>
+          <div className="grid grid-cols-2 gap-2 px-4 pb-6">
+            {MORE.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setOpen(false)}
+                aria-current={active(item.href) ? "page" : undefined}
+                className={cn(
+                  "flex items-center gap-3 rounded-xl border p-3 text-sm font-medium transition-colors hover:bg-muted",
+                  active(item.href) && "border-primary/40 bg-accent text-accent-foreground",
+                )}
+              >
+                <item.icon className="size-5" />
+                {item.title}
+              </Link>
+            ))}
+          </div>
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}

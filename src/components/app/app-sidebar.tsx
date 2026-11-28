@@ -1,0 +1,62 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { NAV_MAIN, NAV_SETTINGS } from "@/config/nav";
+import { Logo, LogoMark } from "@/components/brand/logo";
+import {
+  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarHeader,
+  SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarRail, useSidebar,
+} from "@/components/ui/sidebar";
+import type { CurrentUser } from "@/lib/auth/session";
+import { UserMenu } from "./user-menu";
+
+export function AppSidebar({ user }: { user: CurrentUser }) {
+  const pathname = usePathname();
+  const { state } = useSidebar();
+  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+
+  return (
+    <Sidebar collapsible="icon" aria-label="Основное меню">
+      <SidebarHeader className="h-14 justify-center px-3">
+        <Link href="/inbox" className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {state === "collapsed" ? <LogoMark className="size-7" /> : <Logo />}
+        </Link>
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {NAV_MAIN.map((item) => (
+                <SidebarMenuItem key={item.href}>
+                  <SidebarMenuButton asChild isActive={isActive(item.href)} tooltip={item.title}>
+                    <Link href={item.href}>
+                      <item.icon />
+                      <span>{item.title}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+      <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild isActive={isActive(NAV_SETTINGS.href)} tooltip={NAV_SETTINGS.title}>
+              <Link href={NAV_SETTINGS.href}>
+                <NAV_SETTINGS.icon />
+                <span>{NAV_SETTINGS.title}</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <UserMenu user={user} variant="sidebar" />
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  );
+}

@@ -1,0 +1,60 @@
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { nextCookies } from "better-auth/next-js";
+import { admin } from "better-auth/plugins";
+import { db } from "@/db";
+import * as schema from "@/db/schema";
+import { ac, roles } from "./permissions";
+
+export const auth = betterAuth({
+  appName: "Рюрик",
+  baseURL: process.env.APP_URL,
+  secret: process.env.BETTER_AUTH_SECRET,
+  trustedOrigins: [
+    process.env.APP_URL ?? "http://localhost:3000",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+  ],
+  database: drizzleAdapter(db, { provider: "pg", schema, usePlural: false }),
+  emailAndPassword: {
+    enabled: true,
+    disableSignUp: true,
+    minPasswordLength: 10,
+    maxPasswordLength: 128,
+  },
+  user: {
+    additionalFields: {
+      timezone: { type: "string", required: false, defaultValue: "Europe/Moscow", input: false },
+    },
+  },
+  session: {
+    expiresIn: 60 * 60 * 24 * 30,
+    updateAge: 60 * 60 * 24,
+  },
+  rateLimit: {
+    enabled: true,
+    window: 60,
+    max: 100,
+    storage: "memory",
+    customRules: {
+      // E2E runs log in many times from one IP; production keeps the strict limit.
+      "/sign-in/email": { window: 60, max: process.env.RYURIK_E2E === "1" ? 1000 : 5 },
+    },
+  },
+  advanced: {
+    useSecureCookies: (process.env.APP_URL ?? "").startsWith("https://"),
+    ipAddress: { ipAddressHeaders: ["x-forwarded-for", "x-real-ip"] },
+  },
+  plugins: [
+    admin({
+      ac,
+      roles,
+      defaultRole: "manager",
+      adminRoles: ["admin"],
+      bannedUserMessage: "Учётная запись отключена. Обратитесь к администратору.",
+    }),
+    nextCookies(),
+  ],
+});
+
+export type Session = typeof auth.$Infer.Session;

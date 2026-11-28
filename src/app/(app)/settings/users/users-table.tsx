@@ -1,0 +1,256 @@
+"use client";
+
+import { useActionState, useState, useTransition } from "react";
+import { Copy, KeyRound, MoreHorizontal, UserPlus, UserRoundCheck, UserRoundX } from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup,
+  DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ROLE_LABELS, type Role } from "@/lib/auth/permissions";
+import { UserAvatar } from "@/components/app/user-avatar";
+import { createUser, resetUserPassword, setUserActive, setUserRole, type ActionResult } from "../actions";
+
+export type UserRow = { id: string; name: string; email: string; role: Role; active: boolean; createdAt: string };
+
+const dateFmt = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Moscow" });
+
+function report(res: ActionResult<unknown>) {
+  if (res.ok) toast.success(res.message ?? "Готово");
+  else toast.error(res.error ?? "Не удалось выполнить действие");
+}
+
+export function UsersTable({ users, meId }: { users: UserRow[]; meId: string }) {
+  const [createOpen, setCreateOpen] = useState(false);
+  // Secret stays in state while the dialog animates out; `secretOpen` drives visibility.
+  const [secret, setSecretValue] = useState<{ title: string; email: string; password: string } | null>(null);
+  const [secretOpen, setSecretOpen] = useState(false);
+  const setSecret = (s: { title: string; email: string; password: string }) => {
+    setSecretValue(s);
+    setSecretOpen(true);
+  };
+  const [pending, startTransition] = useTransition();
+
+  const act = (fn: () => Promise<ActionResult<unknown>>) => startTransition(async () => report(await fn()));
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          {users.length} {plural(users.length, "пользователь", "пользователя", "пользователей")}
+        </p>
+        <Button onClick={() => setCreateOpen(true)}>
+          <UserPlus />
+          Добавить
+        </Button>
+      </div>
+
+      <Card className="overflow-hidden p-0">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Пользователь</TableHead>
+              <TableHead className="hidden sm:table-cell">Роль</TableHead>
+              <TableHead className="hidden md:table-cell">Добавлен</TableHead>
+              <TableHead className="w-10"><span className="sr-only">Действия</span></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {users.map((u) => (
+              <TableRow key={u.id} data-testid={`user-row-${u.email}`} className={u.active ? undefined : "opacity-60"}>
+                <TableCell>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <UserAvatar name={u.name} className="size-8" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate font-medium">{u.name}</span>
+                        {u.id === meId ? <Badge variant="secondary">Вы</Badge> : null}
+                        {!u.active ? <Badge variant="outline">Отключён</Badge> : null}
+                      </div>
+                      <div className="truncate text-xs text-muted-foreground">{u.email}</div>
+                      <div className="text-xs text-muted-foreground sm:hidden">{ROLE_LABELS[u.role]}</div>
+                    </div>
+                  </div>
+                </TableCell>
+                <TableCell className="hidden sm:table-cell">
+                  <Badge variant={u.role === "admin" ? "default" : "secondary"}>{ROLE_LABELS[u.role]}</Badge>
+                </TableCell>
+                <TableCell className="hidden text-muted-foreground tabular md:table-cell">{dateFmt.format(new Date(u.createdAt))}</TableCell>
+                <TableCell>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" aria-label={`Действия: ${u.name}`} disabled={pending}>
+                        <MoreHorizontal />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-56">
+                      <DropdownMenuLabel>Роль</DropdownMenuLabel>
+                      <DropdownMenuRadioGroup value={u.role} onValueChange={(r) => act(() => setUserRole(u.id, r))}>
+                        <DropdownMenuRadioItem value="admin">{ROLE_LABELS.admin}</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="manager">{ROLE_LABELS.manager}</DropdownMenuRadioItem>
+                      </DropdownMenuRadioGroup>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onSelect={() =>
+                          startTransition(async () => {
+                            const res = await resetUserPassword(u.id);
+                            if (res.ok && res.data) setSecret({ title: "Новый пароль", email: u.email, password: res.data.password });
+                            else report(res);
+                          })
+                        }
+                      >
+                        <KeyRound />
+                        Сбросить пароль
+                      </DropdownMenuItem>
+                      {u.active ? (
+                        <DropdownMenuItem variant="destructive" disabled={u.id === meId} onSelect={() => act(() => setUserActive(u.id, false))}>
+                          <UserRoundX />
+                          Отключить
+                        </DropdownMenuItem>
+                      ) : (
+                        <DropdownMenuItem onSelect={() => act(() => setUserActive(u.id, true))}>
+                          <UserRoundCheck />
+                          Включить
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Card>
+
+      <CreateUserDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        onCreated={(email, password) => setSecret({ title: "Пользователь создан", email, password })}
+      />
+      <SecretDialog secret={secret} open={secretOpen} onClose={() => setSecretOpen(false)} />
+    </div>
+  );
+}
+
+function CreateUserDialog({
+  open, onOpenChange, onCreated,
+}: { open: boolean; onOpenChange: (o: boolean) => void; onCreated: (email: string, password: string) => void }) {
+  const [role, setRole] = useState<Role>("manager");
+  const [state, action, pending] = useActionState(
+    async (prev: unknown, form: FormData) => {
+      form.set("role", role);
+      const res = await createUser(prev, form);
+      if (res.ok && res.data) {
+        onOpenChange(false);
+        onCreated(String(form.get("email")).trim().toLowerCase(), res.data.password);
+      }
+      return res;
+    },
+    null,
+  );
+  const err = state && !state.ok ? state.fieldErrors : undefined;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Новый пользователь</DialogTitle>
+          <DialogDescription>Пароль можно задать сразу или оставить пустым — сгенерируем надёжный.</DialogDescription>
+        </DialogHeader>
+        <form action={action} id="create-user-form">
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="cu-name">Имя</FieldLabel>
+              <Input id="cu-name" name="name" autoComplete="off" required aria-invalid={!!err?.name} />
+              {err?.name ? <FieldError>{err.name}</FieldError> : null}
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="cu-email">Email</FieldLabel>
+              <Input id="cu-email" name="email" type="email" autoComplete="off" required aria-invalid={!!err?.email} />
+              {err?.email ? <FieldError>{err.email}</FieldError> : null}
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="cu-role">Роль</FieldLabel>
+              <Select value={role} onValueChange={(v) => setRole(v as Role)}>
+                <SelectTrigger id="cu-role" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="manager">{ROLE_LABELS.manager}</SelectItem>
+                  <SelectItem value="admin">{ROLE_LABELS.admin}</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="cu-password">Пароль</FieldLabel>
+              <Input id="cu-password" name="password" type="text" autoComplete="new-password" aria-invalid={!!err?.password} />
+              <FieldDescription>Не короче 10 символов. Пусто — сгенерируем.</FieldDescription>
+              {err?.password ? <FieldError>{err.password}</FieldError> : null}
+            </Field>
+          </FieldGroup>
+        </form>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Отмена</Button>
+          <Button type="submit" form="create-user-form" disabled={pending}>Создать</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SecretDialog({
+  secret, open, onClose,
+}: { secret: { title: string; email: string; password: string } | null; open: boolean; onClose: () => void }) {
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{secret?.title}</DialogTitle>
+          <DialogDescription>Передайте пароль пользователю. Больше он показан не будет.</DialogDescription>
+        </DialogHeader>
+        {secret ? <SecretValue key={secret.password} email={secret.email} password={secret.password} /> : null}
+        <DialogFooter>
+          <Button onClick={onClose}>Готово</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SecretValue({ email, password }: { email: string; password: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="grid gap-2 rounded-xl border bg-muted/40 p-4 text-sm">
+      <div className="text-muted-foreground">{email}</div>
+      <div className="flex items-center justify-between gap-2">
+        <code data-testid="secret-password" className="font-mono text-base tracking-wide">{password}</code>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={async () => {
+            await navigator.clipboard.writeText(password).catch(() => undefined);
+            setCopied(true);
+          }}
+        >
+          <Copy />
+          {copied ? "Скопировано" : "Копировать"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function plural(n: number, one: string, few: string, many: string) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
