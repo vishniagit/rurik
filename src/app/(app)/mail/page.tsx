@@ -1,19 +1,18 @@
 import type { Metadata } from "next";
 import { Mail } from "lucide-react";
-import { SectionPlaceholder } from "@/components/app/section-placeholder";
-import { findNavItem } from "@/config/nav";
+import { mailListData } from "./data";
+import { MailShell } from "./mail-shell";
 
 export const metadata: Metadata = { title: "Почта" };
 
-export default function Page() {
+export default async function MailPage({ searchParams }: PageProps<"/mail">) {
+  const d = await mailListData(await searchParams);
   return (
-    <SectionPlaceholder
-      title="Почта"
-      description={findNavItem("/mail")!.description}
-      icon={Mail}
-      emptyTitle="Почта не подключена"
-      emptyText="Подключите рабочие ящики по IMAP/SMTP — письма появятся здесь и автоматически привяжутся к клиентам."
-      stage="3"
-    />
+    <MailShell {...d} selectedId={null}>
+      <div className="hidden h-full flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground lg:flex">
+        <Mail className="size-10 opacity-40" />
+        {d.accounts.length ? "Выберите переписку слева" : "Подключите ящик в Настройки → Почта"}
+      </div>
+    </MailShell>
   );
 }

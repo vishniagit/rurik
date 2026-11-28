@@ -58,6 +58,9 @@ export async function saveMailAccount(_: unknown, form: FormData): Promise<MailA
     imapHost: data.imapHost, imapPort: data.imapPort, imapSecure: data.imapSecure,
     smtpHost: data.smtpHost, smtpPort: data.smtpPort, smtpSecure: data.smtpSecure,
     ownerUserId: data.ownerUserId ?? null,
+    syncDays: data.syncDays,
+    saveAttachments: data.saveAttachments,
+    signature: data.signature ?? null,
     lastCheckAt: new Date(),
     lastCheckOk: ok,
     lastCheckMessage: `${check.imap.message} ${check.smtp.message}`,
@@ -72,7 +75,11 @@ export async function saveMailAccount(_: unknown, form: FormData): Promise<MailA
     throw e;
   }
   revalidatePath(PATH);
-  return { ok, check, message: ok ? "Ящик подключён" : "Ящик сохранён, но проверка не прошла" };
+  if (ok) {
+    const { enqueue } = await import("@/lib/queue");
+    await enqueue("mail.sync", {}, { jobId: `mail-sync-after-save-${Date.now()}` }).catch(() => undefined);
+  }
+  return { ok, check, message: ok ? "Ящик подключён — загружаем письма" : "Ящик сохранён, но проверка не прошла" };
 }
 
 export async function setMailAccountActive(id: string, active: boolean): Promise<MailActionResult> {

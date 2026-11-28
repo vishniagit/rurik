@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
 import { activeUsers, clientOptions, dictionary, getClient, listStages } from "@/server/crm";
 import { listDocuments } from "@/server/documents/queries";
+import { listThreads, mailAccountsForUser } from "@/server/mail/queries";
 import { ClientCard } from "./client-card";
 
 export async function generateMetadata({ params }: PageProps<"/clients/[id]">): Promise<Metadata> {
@@ -17,7 +18,10 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const c = await getClient(id);
   if (!c) notFound();
-  const [users, stages, sources, clients, docs] = await Promise.all([activeUsers(), listStages(), dictionary("client_source"), clientOptions(), listDocuments({ clientId: id })]);
+  const [users, stages, sources, clients, docs, threads, accounts] = await Promise.all([
+    activeUsers(), listStages(), dictionary("client_source"), clientOptions(), listDocuments({ clientId: id }),
+    listThreads({ clientId: id, box: "all" }, 50), mailAccountsForUser(me.id),
+  ]);
   const iso = (d: Date | null) => d?.toISOString() ?? null;
   return (
     <ClientCard
@@ -26,6 +30,8 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
       stages={stages.map((s) => ({ id: s.id, name: s.name, color: s.color }))}
       sources={sources.map((s) => s.value)}
       clients={clients}
+      threads={threads.map((t) => ({ id: t.id, subject: t.subject, lastFrom: t.lastFrom, lastSnippet: t.lastSnippet, lastMessageAt: t.lastMessageAt.toISOString(), unreadCount: t.unreadCount, messageCount: t.messageCount }))}
+      mailAccounts={accounts.map((a) => ({ id: a.id, email: a.email }))}
       documents={docs.map((d) => ({ id: d.id, title: d.title, mime: d.mime, size: d.size, hasThumb: d.hasThumb, createdAt: d.createdAt.toISOString() }))}
       client={{
         id: c.id, kind: c.kind, name: c.name, legalName: c.legalName, inn: c.inn, kpp: c.kpp, ogrn: c.ogrn, phone: c.phone, email: c.email,

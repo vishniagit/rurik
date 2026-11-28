@@ -1,11 +1,15 @@
 import type { Job, Queue } from "bullmq";
-import type { JobName } from "@/lib/queue";
+import type { JobMap, JobName } from "@/lib/queue";
+import { getSetting } from "@/lib/settings/store";
+import { syncAccount, syncAll } from "@/server/mail/sync";
 
 type Handler = (data: never, job: Job) => Promise<unknown>;
 
-/** Handlers added by later stages (mail, inbox AI, telegram, reminders, backups). */
-export const handlers: Partial<Record<JobName, Handler>> = {};
+export const handlers: Partial<Record<JobName, Handler>> = {
+  "mail.sync": ((d: JobMap["mail.sync"]) => (d.accountId ? syncAccount(d.accountId) : syncAll())) as Handler,
+};
 
 export async function registerSchedules(q: Queue) {
-  void q;
+  const mail = (await getSetting("mail")).value;
+  await q.upsertJobScheduler("mail-sync", { every: mail.syncIntervalMin * 60_000 }, { name: "mail.sync", data: {} });
 }

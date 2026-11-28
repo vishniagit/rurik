@@ -12,6 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatusBadge, StatusLine, type Status } from "@/components/app/status-badge";
 import { guessPreset, MAIL_PRESETS, presetById, type MailPreset } from "@/lib/integrations/mail-presets";
@@ -24,6 +25,7 @@ export type MailAccountRow = {
   id: string; email: string; displayName: string | null; provider: string; username: string;
   imapHost: string; imapPort: number; imapSecure: boolean; smtpHost: string; smtpPort: number; smtpSecure: boolean;
   ownerUserId: string | null; ownerName: string | null; isActive: boolean; status: Status;
+  syncDays: number; saveAttachments: boolean; signature: string | null; syncedAt: string | null; syncError: string | null;
 };
 
 export function MailAccounts({ accounts, users }: { accounts: MailAccountRow[]; users: { id: string; name: string }[] }) {
@@ -69,6 +71,10 @@ export function MailAccounts({ accounts, users }: { accounts: MailAccountRow[]; 
                     <p className="mt-0.5 truncate text-sm text-muted-foreground">
                       {presetById(a.provider).label} · {a.ownerName ? `личный: ${a.ownerName}` : "общий ящик команды"}
                       {a.displayName ? ` · подпись «${a.displayName}»` : ""}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {a.syncError ? <span className="text-destructive">Синхронизация: {a.syncError}</span>
+                        : a.syncedAt ? `Письма проверены ${new Date(a.syncedAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "Письма ещё не загружались"}
                     </p>
                   </div>
                   <DropdownMenu>
@@ -127,6 +133,7 @@ function MailDialog({ account, users, onClose }: { account: MailAccountRow | nul
     form.set("ownerUserId", owner);
     form.set("imapSecure", String(servers.imapSecure));
     form.set("smtpSecure", String(servers.smtpSecure));
+    if (!form.get("saveAttachments")) form.set("saveAttachments", "false");
     return form;
   };
   const [testState, testDispatch, testing] = useActionState(testMailAccount, null as MailActionResult | null);
@@ -202,6 +209,22 @@ function MailDialog({ account, users, onClose }: { account: MailAccountRow | nul
                   {users.map((u) => <SelectItem key={u.id} value={u.id}>Личный: {u.name}</SelectItem>)}
                 </SelectContent>
               </Select>
+            </Field>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="mail-syncdays">Загрузить письма за, дней</FieldLabel>
+                <Input id="mail-syncdays" name="syncDays" type="number" min={1} max={3650} defaultValue={account?.syncDays ?? 30} aria-invalid={!!err.syncDays} />
+                {err.syncDays ? <FieldError>{err.syncDays}</FieldError> : null}
+              </Field>
+              <label className="flex items-center gap-2 self-end pb-2 text-sm">
+                <input type="checkbox" name="saveAttachments" value="true" defaultChecked={account?.saveAttachments ?? true} className="size-4 accent-[var(--primary)]" />
+                Сохранять вложения в «Документы»
+              </label>
+            </div>
+            <Field>
+              <FieldLabel htmlFor="mail-signature">Подпись в письмах</FieldLabel>
+              <Textarea id="mail-signature" name="signature" rows={3} defaultValue={account?.signature ?? ""} placeholder={"С уважением,\nИван Петров\n+7 900 000-00-00"} />
             </Field>
 
             <button type="button" onClick={() => setShowServers((s) => !s)} className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground" aria-expanded={showServers}>

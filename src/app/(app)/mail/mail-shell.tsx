@@ -1,0 +1,104 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState, useTransition } from "react";
+import { Loader2, Paperclip, PenSquare, RefreshCw, Search } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ComposeDialog } from "@/components/mail/compose";
+import { formatDue } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { syncMailNow } from "@/server/mail/actions";
+
+type Thread = {
+  id: string; subject: string; lastMessageAt: string; messageCount: number; unreadCount: number; lastSnippet: string | null; lastFrom: string | null;
+  hasAttachments: boolean; clientId: string | null; clientName: string | null; accountEmail: string;
+};
+
+const BOXES = [["inbox", "Входящие"], ["unread", "Непрочитанные"], ["sent", "Отправленные"], ["all", "Все"]] as const;
+
+export function MailShell({ threads, accounts, filters, selectedId, children }: {
+  threads: Thread[]; accounts: { id: string; email: string }[]; filters: { box?: string; account?: string; q?: string };
+  selectedId: string | null; children: React.ReactNode; allowRemote?: boolean; clients?: unknown; me?: unknown;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const [q, setQ] = useState(filters.q ?? "");
+  const [compose, setCompose] = useState(false);
+  const [pending, start] = useTransition();
+  const qs = params.toString();
+  const set = (k: string, v?: string) => {
+    const p = new URLSearchParams(qs);
+    if (!v || (k === "box" && v === "inbox")) p.delete(k); else p.set(k, v);
+    start(() => router.replace(`${pathname}${p.size ? `?${p}` : ""}`, { scroll: false }));
+  };
+  useEffect(() => {
+    const t = setTimeout(() => { if ((filters.q ?? "") !== q) set("q", q.trim() || undefined); }, 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
+
+  return (
+    <div className="-mx-4 -mt-5 flex flex-1 sm:-mx-6 lg:-mx-8 lg:-mb-10 lg:h-[calc(100dvh-3.5rem)]">
+      <section aria-label="Переписки" className={cn("flex w-full shrink-0 flex-col border-r lg:w-[24rem]", selectedId && "hidden lg:flex")}>
+        <div className="grid gap-2 border-b p-3">
+          <div className="flex items-center gap-2">
+            <h1 className="text-lg font-semibold tracking-tight">Почта</h1>
+            <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Проверить почту" onClick={() => start(async () => { const r = await syncMailNow(); toast.success(r.message ?? ""); setTimeout(() => router.refresh(), 5000); })}>
+              {pending ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+            </Button>
+            <Button size="sm" onClick={() => setCompose(true)} disabled={!accounts.length}><PenSquare />Написать</Button>
+          </div>
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Поиск по письмам" aria-label="Поиск по письмам" className="h-8 pl-8" />
+          </div>
+          <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+            {BOXES.map(([v, l]) => (
+              <button key={v} type="button" aria-current={(filters.box ?? "inbox") === v ? "page" : undefined} onClick={() => set("box", v)}
+                className={cn("shrink-0 rounded-md px-2 py-1 text-xs", (filters.box ?? "inbox") === v ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted")}>{l}</button>
+            ))}
+            {accounts.length > 1 ? (
+              <Select value={filters.account ?? "all"} onValueChange={(v) => set("account", v === "all" ? undefined : v)}>
+                <SelectTrigger aria-label="Ящик" size="sm" className="ml-auto h-7 w-auto text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Все ящики</SelectItem>
+                  {accounts.map((a) => <SelectItem key={a.id} value={a.id}>{a.email}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            ) : null}
+          </div>
+        </div>
+        <ul className={cn("flex-1 overflow-y-auto", pending && "opacity-60")}>
+          {threads.length === 0 ? (
+            <li className="p-8 text-center text-sm text-muted-foreground">{accounts.length ? "Писем нет" : "Ящики не подключены"}</li>
+          ) : threads.map((t) => (
+            <li key={t.id}>
+              <Link href={`/mail/${t.id}${qs ? `?${qs}` : ""}`} aria-current={selectedId === t.id ? "page" : undefined} data-testid={`thread-${t.subject}`}
+                className={cn("grid gap-0.5 border-b px-3 py-2.5 transition-colors hover:bg-muted/50", selectedId === t.id && "bg-accent/60")}>
+                <div className="flex items-center gap-2">
+                  {t.unreadCount ? <span className="size-2 shrink-0 rounded-full bg-primary" aria-label="Не прочитано" /> : null}
+                  <span className={cn("min-w-0 flex-1 truncate text-sm", t.unreadCount ? "font-semibold" : "font-medium")}>{t.lastFrom ?? "—"}</span>
+                  {t.messageCount > 1 ? <span className="text-xs text-muted-foreground tabular">{t.messageCount}</span> : null}
+                  <span className="shrink-0 text-xs text-muted-foreground">{formatDue(t.lastMessageAt, true).label}</span>
+                </div>
+                <div className={cn("truncate text-sm", t.unreadCount ? "text-foreground" : "text-muted-foreground")}>{t.subject}</div>
+                <div className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{t.lastSnippet}</span>
+                  {t.hasAttachments ? <Paperclip className="size-3 shrink-0 text-muted-foreground" aria-label="Есть вложения" /> : null}
+                  {t.clientName ? <span className="max-w-32 shrink-0 truncate rounded-md bg-accent px-1.5 text-[11px] text-accent-foreground">{t.clientName}</span> : null}
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section aria-label="Письмо" className={cn("min-w-0 flex-1 overflow-y-auto", !selectedId && "hidden lg:block")}>{children}</section>
+      <ComposeDialog open={compose} onOpenChange={setCompose} accounts={accounts} init={{}} />
+    </div>
+  );
+}

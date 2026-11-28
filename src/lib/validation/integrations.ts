@@ -48,5 +48,8 @@ export const mailFormSchema = z.object({
   imapHost: host, imapPort: port, imapSecure: checkbox,
   smtpHost: host, smtpPort: port, smtpSecure: checkbox,
   ownerUserId: z.preprocess((v) => (v === "shared" || v === "" ? undefined : v), z.string().optional()),
+  syncDays: z.coerce.number().int().min(1, "От 1 дня").max(3650, "До 10 лет").default(30),
+  saveAttachments: z.preprocess((v) => v === undefined || v === "on" || v === "true" || v === true, z.boolean()),
+  signature: z.preprocess(blankToUndefined, z.string().max(2000).optional()),
 });
 export type MailForm = z.infer<typeof mailFormSchema>;

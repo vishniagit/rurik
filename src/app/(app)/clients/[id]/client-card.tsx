@@ -24,6 +24,7 @@ import { TaskItem, type TaskRow } from "@/components/crm/task-item";
 import { UserAvatar } from "@/components/app/user-avatar";
 import { DocThumb, formatSize } from "@/components/documents/doc-icon";
 import { DropZone, UploadButtons } from "@/components/documents/uploader";
+import { ComposeDialog } from "@/components/mail/compose";
 import { ACTIVITY_LABELS, CLIENT_KINDS, CLIENT_STATUSES, formatMoney, type ClientStatus } from "@/lib/crm/constants";
 import { formatAgo, formatDate, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -40,13 +41,16 @@ const EVENT_ICONS: Record<string, React.ElementType> = {
   contact_added: UserRound, email_in: Mail, email_out: Send, document_added: FileText, telegram: Bot, event: CalendarDays, ai: Sparkles,
 };
 
-export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline, users, stages, sources, clients, documents }: {
+export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline, users, stages, sources, clients, documents, threads, mailAccounts }: {
   me: { id: string; role: "admin" | "manager" };
   client: ClientInitial & { ownerName: string | null; createdAt: string };
   contacts: Contact[]; deals: Deal[]; tasks: TaskRow[]; notes: Note[]; timeline: Ev[];
   users: Opt[]; stages: { id: string; name: string; color: string }[]; sources: string[]; clients: Opt[];
   documents: { id: string; title: string; mime: string; size: number; hasThumb: number; createdAt: string }[];
+  threads: { id: string; subject: string; lastFrom: string | null; lastSnippet: string | null; lastMessageAt: string; unreadCount: number; messageCount: number }[];
+  mailAccounts: { id: string; email: string }[];
 }) {
+  const [composing, setComposing] = useState(false);
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [dealDialog, setDealDialog] = useState<Deal | "new" | null>(null);
@@ -121,6 +125,7 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
             <TabsTrigger value="feed"><ActivityIcon />Лента</TabsTrigger>
             <TabsTrigger value="deals"><Handshake />Сделки {deals.length ? <span className="text-muted-foreground tabular">{deals.length}</span> : null}</TabsTrigger>
             <TabsTrigger value="tasks"><ListChecks />Задачи {openTasks.length ? <span className="text-muted-foreground tabular">{openTasks.length}</span> : null}</TabsTrigger>
+            <TabsTrigger value="mail"><Mail />Почта {threads.length ? <span className="text-muted-foreground tabular">{threads.length}</span> : null}</TabsTrigger>
             <TabsTrigger value="docs"><FileText />Документы {documents.length ? <span className="text-muted-foreground tabular">{documents.length}</span> : null}</TabsTrigger>
           </TabsList>
           <TabsContent value="feed" className="mt-4 grid gap-4">
@@ -150,6 +155,22 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
                 <Button variant="ghost" className="mt-2 w-fit" onClick={() => setTaskDialog("new")}><Plus />Задача</Button>
               </div>
             )}
+          </TabsContent>
+          <TabsContent value="mail" className="mt-4 grid gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm text-muted-foreground">{threads.length ? "Переписка с клиентом" : "Писем пока нет"}</span>
+              <Button size="sm" onClick={() => setComposing(true)} disabled={!mailAccounts.length}><Send />Написать</Button>
+            </div>
+            {threads.map((t) => (
+              <Link key={t.id} href={`/mail/${t.id}`} className="grid gap-0.5 rounded-xl border bg-card p-3 hover:bg-muted/50">
+                <div className="flex items-center gap-2">
+                  {t.unreadCount ? <span className="size-2 rounded-full bg-primary" aria-label="Не прочитано" /> : null}
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{t.subject || "(без темы)"}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{formatAgo(t.lastMessageAt)}</span>
+                </div>
+                <span className="truncate text-xs text-muted-foreground">{t.lastFrom}: {t.lastSnippet}</span>
+              </Link>
+            ))}
           </TabsContent>
           <TabsContent value="docs" className="mt-4">
             <DropZone target={{ clientId: client.id }} className="grid gap-3">
@@ -222,6 +243,8 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
       <TaskFormDialog open={!!taskDialog} onOpenChange={(o) => !o && setTaskDialog(null)} initial={taskDialog === "new" ? null : taskDialog}
         clients={clients} users={users} defaultClientId={client.id} />
       <ContactDialog clientId={client.id} contact={contactDialog} onClose={() => setContactDialog(null)} />
+      <ComposeDialog open={composing} onOpenChange={setComposing} accounts={mailAccounts}
+        init={{ clientId: client.id, to: [client.email, ...contacts.filter((c) => c.isPrimary).map((c) => c.email)].filter(Boolean).slice(0, 1).join(", ") }} />
     </div>
   );
 }

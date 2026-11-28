@@ -1,0 +1,125 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { Loader2, Paperclip, Send, X } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { sendMessage } from "@/server/mail/actions";
+
+export type ComposeInit = { to?: string; cc?: string; subject?: string; text?: string; replyTo?: string; clientId?: string | null; accountId?: string };
+
+export function ComposeForm({ accounts, init, onSent, compact }: {
+  accounts: { id: string; email: string }[]; init: ComposeInit; onSent?: (threadId?: string) => void; compact?: boolean;
+}) {
+  const router = useRouter();
+  const [account, setAccount] = useState(init.accountId ?? accounts[0]?.id ?? "");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [docs, setDocs] = useState<{ id: string; name: string }[]>([]);
+  const [pending, start] = useTransition();
+  const fileInput = `compose-files-${init.replyTo ?? "new"}`;
+  const [busy, setBusy] = useState(false);
+
+  if (!accounts.length) return <p className="text-sm text-muted-foreground">Нет подключённых ящиков — добавьте в Настройки → Почта.</p>;
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
+        fd.set("accountId", account);
+        fd.set("documentIds", docs.map((d) => d.id).join(","));
+        if (init.replyTo) fd.set("replyTo", init.replyTo);
+        if (init.clientId) fd.set("clientId", init.clientId);
+        start(async () => {
+          const r = await sendMessage(fd);
+          setErrors(r.fieldErrors ?? {});
+          if (!r.ok) { if (r.error) toast.error(r.error); return; }
+          toast.success(r.message ?? "Отправлено");
+          onSent?.(r.threadId);
+          router.refresh();
+        });
+      }}
+    >
+      {accounts.length > 1 || !compact ? (
+        <Field>
+          <FieldLabel htmlFor="c-from">От кого</FieldLabel>
+          <Select value={account} onValueChange={setAccount}>
+            <SelectTrigger id="c-from" className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>{accounts.map((a) => <SelectItem key={a.id} value={a.id}>{a.email}</SelectItem>)}</SelectContent>
+          </Select>
+        </Field>
+      ) : null}
+      <Field>
+        <FieldLabel htmlFor="c-to">Кому</FieldLabel>
+        <Input id="c-to" name="to" defaultValue={init.to} placeholder="адрес@пример.ру, ещё@пример.ру" aria-invalid={!!errors.to} />
+        {errors.to ? <FieldError>{errors.to}</FieldError> : null}
+      </Field>
+      {!compact ? (
+        <Field>
+          <FieldLabel htmlFor="c-cc">Копия</FieldLabel>
+          <Input id="c-cc" name="cc" defaultValue={init.cc} aria-invalid={!!errors.cc} />
+          {errors.cc ? <FieldError>{errors.cc}</FieldError> : null}
+        </Field>
+      ) : <input type="hidden" name="cc" value={init.cc ?? ""} />}
+      <Field>
+        <FieldLabel htmlFor="c-subject">Тема</FieldLabel>
+        <Input id="c-subject" name="subject" defaultValue={init.subject} />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="c-text">Текст</FieldLabel>
+        <Textarea id="c-text" name="text" rows={compact ? 5 : 9} defaultValue={init.text} aria-invalid={!!errors.text} />
+        {errors.text ? <FieldError>{errors.text}</FieldError> : null}
+      </Field>
+      {docs.length ? (
+        <div className="flex flex-wrap gap-1.5">
+          {docs.map((d) => (
+            <span key={d.id} className="inline-flex items-center gap-1 rounded-full border py-0.5 pr-1 pl-2.5 text-xs">
+              {d.name}
+              <Button type="button" variant="ghost" size="icon-xs" className="rounded-full" aria-label={`Убрать ${d.name}`} onClick={() => setDocs((x) => x.filter((y) => y.id !== d.id))}><X /></Button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+      <div className="flex items-center gap-2">
+        <Button type="submit" disabled={pending || busy}>{pending ? <Loader2 className="animate-spin" /> : <Send />}Отправить</Button>
+        <label htmlFor={fileInput} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground">
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Paperclip className="size-4" />}Вложить
+        </label>
+        <input id={fileInput} type="file" multiple hidden onChange={async (e) => {
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = "";
+          setBusy(true);
+          for (const f of files) {
+            const p = new URLSearchParams({ filename: f.name });
+            if (init.clientId) p.set("clientId", init.clientId);
+            const r = await fetch(`/api/documents/upload?${p}`, { method: "POST", body: f, headers: { "Content-Type": f.type || "application/octet-stream" } });
+            const j = await r.json().catch(() => ({}));
+            if (r.ok) setDocs((x) => [...x, { id: j.id, name: f.name }]); else toast.error(`${f.name}: ${j.error ?? "не загрузился"}`);
+          }
+          setBusy(false);
+        }} />
+      </div>
+    </form>
+  );
+}
+
+export function ComposeDialog({ open, onOpenChange, accounts, init }: { open: boolean; onOpenChange: (o: boolean) => void; accounts: { id: string; email: string }[]; init: ComposeInit }) {
+  const router = useRouter();
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Новое письмо</DialogTitle>
+          <DialogDescription className="sr-only">Написать письмо</DialogDescription>
+        </DialogHeader>
+        <ComposeForm accounts={accounts} init={init} onSent={(threadId) => { onOpenChange(false); if (threadId) router.push(`/mail/${threadId}`); }} />
+      </DialogContent>
+    </Dialog>
+  );
+}
