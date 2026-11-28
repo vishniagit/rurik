@@ -70,6 +70,14 @@ test("mail: connect mailbox, receive, auto-link to client, attachment to documen
   await expect(page.getByText("Письмо отправлено")).toBeVisible();
   await expect(page.getByRole("button", { name: /Вы \(Админ Тестов\)/ })).toBeVisible();
 
+  // Every incoming email also becomes an item in «Входящие» for triage.
+  const threadUrl = page.url();
+  await page.goto("/inbox?view=new");
+  const inboxItem = page.getByTestId("inbox-Запрос цены на пармезан");
+  if (!(await inboxItem.count())) await page.goto("/inbox?view=done");
+  await expect(page.getByTestId("inbox-Запрос цены на пармезан")).toBeVisible();
+  await page.goto(threadUrl);
+
   // Client card timeline shows the correspondence; the attachment is in client documents.
   await page.getByRole("article").getByRole("link", { name: "Ромашка Тест", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Ромашка Тест" })).toBeVisible();

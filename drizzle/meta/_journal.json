@@ -50,6 +50,13 @@
       "when": 1795897215509,
       "tag": "0006_mail",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795898017471,
+      "tag": "0007_inbox_calendar",
+      "breakpoints": true
     }
   ]
 }

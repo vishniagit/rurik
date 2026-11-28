@@ -101,3 +101,13 @@ export async function getDocumentSettings() {
   await requireUser();
   return (await getSetting("documents")).value;
 }
+
+export async function sendDocumentToInbox(id: string): Promise<R & { itemId?: string }> {
+  const me = await requireUser();
+  const [d] = await db.select().from(document).where(eq(document.id, uuid.parse(id)));
+  if (!d) return { ok: false, error: "Документ не найден" };
+  const { createInboxItem } = await import("@/server/inbox/create");
+  const itemId = await createInboxItem({ source: "document", sourceRef: d.id, title: d.title, body: "", fromLabel: me.name, userId: me.id, documentIds: [d.id], clientId: d.clientId });
+  revalidatePath("/inbox", "layout");
+  return { ok: true, itemId, message: "Документ отправлен на разбор" };
+}

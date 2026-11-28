@@ -10,7 +10,10 @@ const env = Object.fromEntries(
 );
 export const TEST_DB = env.DATABASE_URL.replace(/\/ryurik$/, "/ryurik_test");
 export const TEST_FILES = "/srv/ryurik/files-e2e";
-const TEST_ENV = { ...env, DATABASE_URL: TEST_DB, RYURIK_E2E: "1", RYURIK_QUEUE: "ryurik-e2e", FILES_DIR: TEST_FILES };
+const TEST_ENV = {
+  ...env, DATABASE_URL: TEST_DB, RYURIK_E2E: "1", RYURIK_QUEUE: "ryurik-e2e", FILES_DIR: TEST_FILES,
+  ANTHROPIC_BASE_URL: "http://127.0.0.1:3199",
+};
 const PORT = 3100;
 
 export default defineConfig({
@@ -31,6 +34,12 @@ export default defineConfig({
     { name: "mobile", use: { ...devices["Pixel 7"], viewport: { width: 390, height: 844 } }, testMatch: /mobile\.spec/ },
   ],
   webServer: [
+    {
+      command: "node tests/e2e/fake-anthropic.mjs",
+      wait: { stdout: /fake anthropic listening/ },
+      timeout: 20_000,
+      reuseExistingServer: false,
+    },
     {
       command: `pnpm build && pnpm exec next start -H 127.0.0.1 -p ${PORT}`,
       url: `http://127.0.0.1:${PORT}/login`,

@@ -9,7 +9,7 @@ test("integrations page: three cards, validation, no secrets leaked", async ({ p
     await expect(page.getByText(title, { exact: true })).toBeVisible();
   }
   await expect(page.getByTestId("status-badge")).toHaveCount(3);
-  await expect(page.getByTestId("status-badge").first()).toHaveText("Не настроено");
+  await expect(page.getByTestId("status-badge").nth(1)).toHaveText("Не настроено"); // Telegram (Claude may be set by inbox.spec)
 
   // Invalid inputs are rejected before any network call.
   const tg = page.locator("form").filter({ has: page.getByLabel("Токен бота") });

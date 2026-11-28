@@ -12,6 +12,7 @@ export function SettingsTabs({ isAdmin }: { isAdmin: boolean }) {
       ? [
           { href: "/settings/users", label: "Пользователи" },
           { href: "/settings/integrations", label: "Подключения" },
+          { href: "/settings/ai", label: "AI" },
           { href: "/settings/mail", label: "Почта" },
           { href: "/settings/pipeline", label: "Воронка" },
           { href: "/settings/documents", label: "Документы" },

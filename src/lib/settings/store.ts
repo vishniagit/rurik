@@ -7,7 +7,10 @@ export type CheckStatus = { ok: boolean; at: string; message: string };
 
 export type SettingsMap = {
   ai: {
-    value: { model: string; proxyUrl?: string; lastCheck?: CheckStatus };
+    value: {
+      model: string; proxyUrl?: string; lastCheck?: CheckStatus;
+      enabled: boolean; autoApply: boolean; autoApplyConfidence: number; instructions: string; analyzeEmails: boolean; monthlyBudgetUsd: number;
+    };
     secret: { apiKey?: string };
   };
   telegram: {
@@ -30,7 +33,7 @@ export type SettingsMap = {
 export type SettingKey = keyof SettingsMap;
 
 const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
-  ai: { model: "claude-opus-5-5" },
+  ai: { model: "claude-opus-5-5", enabled: true, autoApply: false, autoApplyConfidence: 0.9, instructions: "", analyzeEmails: true, monthlyBudgetUsd: 0 },
   telegram: {},
   domain: { targetIp: "10.77.0.14" },
   documents: { maxUploadMb: 200, ocrEnabled: true, ocrLangs: "rus+eng" },
