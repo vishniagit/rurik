@@ -36,6 +36,20 @@
       "when": 1795895718413,
       "tag": "0004_crm_defaults",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795896477564,
+      "tag": "0005_documents",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795897215509,
+      "tag": "0006_mail",
+      "breakpoints": true
     }
   ]
 }

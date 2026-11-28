@@ -14,6 +14,10 @@ export type SettingsMap = {
     value: { botUsername?: string; botName?: string; proxyUrl?: string; lastCheck?: CheckStatus };
     secret: { token?: string };
   };
+  mail: {
+    value: { syncIntervalMin: number; loadRemoteImages: boolean; autoLinkClients: boolean };
+    secret: Record<string, never>;
+  };
   documents: {
     value: { maxUploadMb: number; ocrEnabled: boolean; ocrLangs: string };
     secret: Record<string, never>;
@@ -30,6 +34,7 @@ const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
   telegram: {},
   domain: { targetIp: "10.77.0.14" },
   documents: { maxUploadMb: 200, ocrEnabled: true, ocrLangs: "rus+eng" },
+  mail: { syncIntervalMin: 2, loadRemoteImages: false, autoLinkClients: true },
 };
 
 export async function getSetting<K extends SettingKey>(

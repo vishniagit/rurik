@@ -28,6 +28,10 @@ export const mailAccount = pgTable(
     /** null = shared mailbox of the team */
     ownerUserId: text("owner_user_id").references(() => user.id, { onDelete: "set null" }),
     isActive: boolean("is_active").notNull().default(true),
+    /** First sync loads this many days back. */
+    syncDays: integer("sync_days").notNull().default(30),
+    saveAttachments: boolean("save_attachments").notNull().default(true),
+    signature: text("signature"),
     lastCheckAt: timestamp("last_check_at", { withTimezone: true }),
     lastCheckOk: boolean("last_check_ok"),
     lastCheckMessage: text("last_check_message"),
