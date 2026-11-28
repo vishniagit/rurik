@@ -3,8 +3,15 @@ import { getSessionCookie } from "better-auth/cookies";
 
 const PUBLIC_PATHS = ["/login", "/offline"];
 
+const APP_URL = process.env.APP_URL ? new URL(process.env.APP_URL) : null;
+
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  // Once Рюрик runs on its HTTPS domain, old http://10.77.0.14:3000 links move there (secure cookies need it).
+  const host = request.headers.get("host");
+  if (APP_URL?.protocol === "https:" && host && host !== APP_URL.host) {
+    return NextResponse.redirect(new URL(pathname + request.nextUrl.search, APP_URL), 308);
+  }
   if (PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
     return NextResponse.next();
   }

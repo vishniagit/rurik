@@ -1,0 +1,16 @@
+# HTTPS edge for Рюрик. Caddy is configured at runtime by the app through its
+# admin API (127.0.0.1:2019) — see src/lib/integrations/domain.ts. `--resume`
+# keeps the last applied config across restarts.
+name: ryurik-edge
+services:
+  caddy:
+    build: ./deploy/caddy
+    image: ryurik-caddy:latest
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  caddy_data:
+  caddy_config:

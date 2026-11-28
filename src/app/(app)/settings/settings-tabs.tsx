@@ -8,10 +8,16 @@ export function SettingsTabs({ isAdmin }: { isAdmin: boolean }) {
   const pathname = usePathname();
   const tabs = [
     { href: "/settings", label: "Профиль" },
-    ...(isAdmin ? [{ href: "/settings/users", label: "Пользователи" }] : []),
+    ...(isAdmin
+      ? [
+          { href: "/settings/users", label: "Пользователи" },
+          { href: "/settings/integrations", label: "Подключения" },
+          { href: "/settings/mail", label: "Почта" },
+        ]
+      : []),
   ];
   return (
-    <nav aria-label="Разделы настроек" className="-mb-2 flex gap-1 border-b">
+    <nav aria-label="Разделы настроек" className="-mb-2 flex gap-1 overflow-x-auto border-b [scrollbar-width:none]">
       {tabs.map((t) => {
         const active = pathname === t.href;
         return (
@@ -20,7 +26,7 @@ export function SettingsTabs({ isAdmin }: { isAdmin: boolean }) {
             href={t.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors",
+              "-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors",
               active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >
