@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { ArrowLeft, Download, ExternalLink, RefreshCw, ScanText, Sparkles, Trash2 } from "lucide-react";
+import { ArrowLeft, CalendarPlus, Download, ExternalLink, RefreshCw, ScanText, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,6 +15,7 @@ import { docIcon, formatSize } from "@/components/documents/doc-icon";
 import { UploadButtons } from "@/components/documents/uploader";
 import { formatDateTime } from "@/lib/format";
 import { deleteDocument, reprocessDocument, sendDocumentToInbox, updateDocument } from "@/server/documents/actions";
+import { importIcsDocument } from "@/server/calendar/actions";
 
 type Doc = {
   id: string; title: string; mime: string; size: number; version: number; kind: string; hasPreview: boolean; textStatus: string; textContent: string | null;
@@ -39,6 +40,9 @@ export function DocumentViewer({ doc, versions, folders, clients }: {
       <div className="flex flex-wrap items-center gap-3">
         <Icon className={`size-7 ${tone}`} />
         <h1 className="min-w-0 flex-1 truncate text-xl font-semibold tracking-tight">{doc.title}</h1>
+        {/\.ics$/i.test(doc.title) || doc.mime === "text/calendar" ? (
+          <Button variant="outline" onClick={() => start(async () => { const r = await importIcsDocument(doc.id, doc.clientId); (r.ok ? toast.success : toast.error)(r.message ?? r.error ?? ""); })}><CalendarPlus />В календарь</Button>
+        ) : null}
         <Button variant="outline" onClick={() => start(async () => { const r = await sendDocumentToInbox(doc.id); if (r.ok && r.itemId) router.push(`/inbox/${r.itemId}`); else toast.error(r.error); })}><Sparkles />Разобрать</Button>
         <Button variant="outline" asChild><a href={`${file}?inline=1`} target="_blank" rel="noreferrer"><ExternalLink />Открыть</a></Button>
         <Button asChild><a href={file} download><Download />Скачать</a></Button>

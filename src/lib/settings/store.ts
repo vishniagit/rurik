@@ -20,6 +20,10 @@ export type SettingsMap = {
     };
     secret: { token?: string };
   };
+  calendar: {
+    value: { defaultRemindMinutes: number; dayStartHour: number; dayEndHour: number; defaultDurationMin: number };
+    secret: Record<string, never>;
+  };
   mail: {
     value: { syncIntervalMin: number; loadRemoteImages: boolean; autoLinkClients: boolean };
     secret: Record<string, never>;
@@ -40,6 +44,7 @@ const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
   telegram: { intakeEnabled: true, transcribeVoice: true, whisperModel: "small" },
   domain: { targetIp: "10.77.0.14" },
   documents: { maxUploadMb: 200, ocrEnabled: true, ocrLangs: "rus+eng" },
+  calendar: { defaultRemindMinutes: 30, dayStartHour: 8, dayEndHour: 20, defaultDurationMin: 60 },
   mail: { syncIntervalMin: 2, loadRemoteImages: false, autoLinkClients: true },
 };
 

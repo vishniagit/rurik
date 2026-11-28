@@ -70,7 +70,7 @@ export function guessMime(filename: string, declared?: string | null) {
     ppt: "application/vnd.ms-powerpoint", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     odt: "application/vnd.oasis.opendocument.text", ods: "application/vnd.oasis.opendocument.spreadsheet", rtf: "application/rtf",
     mp3: "audio/mpeg", ogg: "audio/ogg", oga: "audio/ogg", wav: "audio/wav", m4a: "audio/mp4", mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm",
-    zip: "application/zip", rar: "application/vnd.rar", "7z": "application/x-7z-compressed", eml: "message/rfc822",
+    zip: "application/zip", ics: "text/calendar", rar: "application/vnd.rar", "7z": "application/x-7z-compressed", eml: "message/rfc822",
   };
   if (declared && declared !== "application/octet-stream") return declared;
   return map[ext] ?? "application/octet-stream";

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { Archive, ArrowLeft, Building2, ChevronDown, Forward, MailOpen, Paperclip, Reply } from "lucide-react";
+import { Archive, ArrowLeft, Building2, CalendarPlus, ChevronDown, Forward, MailOpen, Paperclip, Reply } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ClientPicker } from "@/components/crm/client-picker";
@@ -14,6 +14,7 @@ import { UserAvatar } from "@/components/app/user-avatar";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { archiveThread, markThreadRead, setThreadClient } from "@/server/mail/actions";
+import { importIcsDocument } from "@/server/calendar/actions";
 
 type Addr = { name?: string; address: string };
 type Msg = {
@@ -102,7 +103,11 @@ export function ThreadView({ thread, messages, accounts, clients, allowRemote }:
                   <EmailBody html={m.htmlBody} text={m.textBody} allowRemote={allowRemote} />
                   {m.attachments.length ? (
                     <div className="flex flex-wrap gap-2">
-                      {m.attachments.map((a, i) => a.documentId ? (
+                      {m.attachments.map((a, i) => a.documentId && (a.mime === "text/calendar" || /\.ics$/i.test(a.filename)) ? (
+                        <Button key={i} variant="outline" size="sm" onClick={() => start(async () => { const r = await importIcsDocument(a.documentId!, thread.clientId); (r.ok ? toast.success : toast.error)(r.message ?? r.error ?? ""); })}>
+                          <CalendarPlus />Добавить в календарь
+                        </Button>
+                      ) : a.documentId ? (
                         <Link key={i} href={`/documents/${a.documentId}`} className="inline-flex max-w-64 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-muted">
                           <Paperclip className="size-3.5 shrink-0" /><span className="truncate">{a.filename}</span><span className="text-muted-foreground">{formatSize(a.size)}</span>
                         </Link>

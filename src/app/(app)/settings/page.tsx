@@ -9,6 +9,7 @@ import { db } from "@/db";
 import { telegramAccount } from "@/db/schema";
 import { getSetting } from "@/lib/settings/store";
 import { TelegramProfile } from "@/components/settings/telegram-profile";
+import { CalendarFeed } from "@/components/settings/calendar-feed";
 import { AppearancePicker, NameForm, PasswordForm, ThemePicker } from "./profile-forms";
 
 export const metadata: Metadata = { title: "Профиль" };
@@ -47,6 +48,15 @@ export default async function ProfilePage() {
         </CardHeader>
         <CardContent>
           <PasswordForm />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Календарь на телефоне</CardTitle>
+          <CardDescription>Ваши события Рюрика в обычном приложении «Календарь»</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <CalendarFeed />
         </CardContent>
       </Card>
       <Card>

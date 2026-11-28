@@ -16,6 +16,7 @@ export function SettingsTabs({ isAdmin }: { isAdmin: boolean }) {
           { href: "/settings/mail", label: "Почта" },
           { href: "/settings/telegram", label: "Telegram" },
           { href: "/settings/pipeline", label: "Воронка" },
+          { href: "/settings/calendar", label: "Календарь" },
           { href: "/settings/documents", label: "Документы" },
         ]
       : []),

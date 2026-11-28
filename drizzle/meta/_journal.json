@@ -64,6 +64,13 @@
       "when": 1795899035913,
       "tag": "0008_telegram",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795899681375,
+      "tag": "0009_calendar_feed",
+      "breakpoints": true
     }
   ]
 }

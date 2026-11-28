@@ -6,3 +6,4 @@ export * from "./documents";
 export * from "./mail";
 export * from "./inbox";
 export * from "./telegram";
+export * from "./calendar-feed";

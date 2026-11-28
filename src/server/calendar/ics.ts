@@ -1,0 +1,84 @@
+/** Tiny iCalendar (RFC 5545) helpers: parse VEVENTs from invitations, build a feed. */
+
+export type IcsEvent = { uid: string | null; summary: string; description: string | null; location: string | null; start: Date; end: Date; allDay: boolean };
+
+function unfold(text: string) {
+  return text.replace(/\r\n/g, "\n").replace(/\n[ \t]/g, "");
+}
+
+function unescape(v: string) {
+  return v.replace(/\\n/gi, "\n").replace(/\\([,;\\])/g, "$1");
+}
+
+/** DTSTART value → Date. Handles UTC (Z), floating/TZID (treated as Moscow), and DATE (all-day). */
+function parseDate(value: string, params: string): { date: Date; allDay: boolean } {
+  if (/VALUE=DATE(?!-)/i.test(params) || /^\d{8}$/.test(value)) {
+    const [y, m, d] = [value.slice(0, 4), value.slice(4, 6), value.slice(6, 8)];
+    return { date: new Date(`${y}-${m}-${d}T00:00:00+03:00`), allDay: true };
+  }
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z)?$/.exec(value);
+  if (!m) return { date: new Date(NaN), allDay: false };
+  const iso = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] ?? "00"}`;
+  return { date: new Date(m[7] ? `${iso}Z` : `${iso}+03:00`), allDay: false };
+}
+
+export function parseIcs(text: string): IcsEvent[] {
+  const out: IcsEvent[] = [];
+  for (const block of unfold(text).split("BEGIN:VEVENT").slice(1)) {
+    const body = block.split("END:VEVENT")[0];
+    const props = new Map<string, { params: string; value: string }>();
+    for (const line of body.split("\n")) {
+      const i = line.indexOf(":");
+      if (i < 1) continue;
+      const [name, ...params] = line.slice(0, i).split(";");
+      if (!props.has(name.toUpperCase())) props.set(name.toUpperCase(), { params: params.join(";"), value: line.slice(i + 1).trim() });
+    }
+    const ds = props.get("DTSTART");
+    if (!ds) continue;
+    const start = parseDate(ds.value, ds.params);
+    if (isNaN(start.date.getTime())) continue;
+    const de = props.get("DTEND");
+    let end = de ? parseDate(de.value, de.params).date : new Date(start.date.getTime() + (start.allDay ? 86_400_000 : 3_600_000));
+    if (isNaN(end.getTime()) || end <= start.date) end = new Date(start.date.getTime() + 3_600_000);
+    out.push({
+      uid: props.get("UID")?.value ?? null,
+      summary: unescape(props.get("SUMMARY")?.value ?? "Событие"),
+      description: props.get("DESCRIPTION") ? unescape(props.get("DESCRIPTION")!.value) : null,
+      location: props.get("LOCATION") ? unescape(props.get("LOCATION")!.value) : null,
+      start: start.date, end, allDay: start.allDay,
+    });
+  }
+  return out;
+}
+
+const icsEscape = (s: string) => s.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/([,;])/g, "\\$1");
+const icsDate = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+const icsDay = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(d).replace(/-/g, "");
+
+function fold(line: string) {
+  const out: string[] = [];
+  let rest = line;
+  while (Buffer.byteLength(rest) > 73) {
+    let n = 73;
+    while (Buffer.byteLength(rest.slice(0, n)) > 73) n--;
+    out.push(rest.slice(0, n));
+    rest = rest.slice(n);
+  }
+  out.push(rest);
+  return out.join("\r\n ");
+}
+
+export function buildIcs(name: string, events: { id: string; title: string; description: string | null; location: string | null; startAt: Date; endAt: Date; allDay: boolean; updatedAt: Date }[]) {
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Ryurik//CRM//RU", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `X-WR-CALNAME:${icsEscape(name)}`, "X-WR-TIMEZONE:Europe/Moscow"];
+  for (const e of events) {
+    lines.push("BEGIN:VEVENT", `UID:${e.id}@ryurik`, `DTSTAMP:${icsDate(e.updatedAt)}`);
+    if (e.allDay) lines.push(`DTSTART;VALUE=DATE:${icsDay(e.startAt)}`, `DTEND;VALUE=DATE:${icsDay(new Date(Math.max(e.endAt.getTime(), e.startAt.getTime() + 86_400_000)))}`);
+    else lines.push(`DTSTART:${icsDate(e.startAt)}`, `DTEND:${icsDate(e.endAt)}`);
+    lines.push(`SUMMARY:${icsEscape(e.title)}`);
+    if (e.location) lines.push(`LOCATION:${icsEscape(e.location)}`);
+    if (e.description) lines.push(`DESCRIPTION:${icsEscape(e.description)}`);
+    lines.push("END:VEVENT");
+  }
+  lines.push("END:VCALENDAR");
+  return lines.map(fold).join("\r\n") + "\r\n";
+}
