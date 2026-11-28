@@ -94,7 +94,15 @@ export function nextOccurrence(due: Date, rule: "daily" | "weekdays" | "weekly" 
   const d = new Date(due);
   if (rule === "daily") d.setUTCDate(d.getUTCDate() + 1);
   if (rule === "weekly") d.setUTCDate(d.getUTCDate() + 7);
-  if (rule === "monthly") d.setUTCMonth(d.getUTCMonth() + 1);
+  if (rule === "monthly") {
+    // Keep the day of month, clamped to the target month's length (31 Jan → 28/29 Feb → 31 Mar is not reachable; we keep the clamp).
+    const msk = new Date(d.getTime() + 3 * 3600_000);
+    const day = msk.getUTCDate();
+    const target = new Date(Date.UTC(msk.getUTCFullYear(), msk.getUTCMonth() + 1, 1, msk.getUTCHours(), msk.getUTCMinutes()));
+    const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+    target.setUTCDate(Math.min(day, last));
+    return new Date(target.getTime() - 3 * 3600_000);
+  }
   if (rule === "weekdays") {
     do d.setUTCDate(d.getUTCDate() + 1);
     while ([0, 6].includes(new Date(d.getTime() + 3 * 3600_000).getUTCDay()));

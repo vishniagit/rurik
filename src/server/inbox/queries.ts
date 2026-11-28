@@ -5,7 +5,13 @@ import { client, document, inboxItem, user } from "@/db/schema";
 
 export type InboxView = "new" | "done" | "dismissed";
 
-export async function listInbox(view: InboxView) {
+/** Email-sourced items are visible only if their mailbox is visible to the user. */
+export function visibleInboxWhere(accountIds: string[]): SQL {
+  const ids = accountIds.length ? sql.join(accountIds.map((i) => sql`${i}::uuid`), sql`, `) : sql`null::uuid`;
+  return sql`(${inboxItem.source} <> 'email' or exists (select 1 from mail_message m where m.id::text = ${inboxItem.sourceRef} and m.account_id in (${ids})))`;
+}
+
+export async function listInbox(view: InboxView, accountIds: string[]) {
   const where: SQL =
     view === "new" ? inArray(inboxItem.status, ["new", "analyzing", "suggested", "error"]) : view === "done" ? eq(inboxItem.status, "done") : eq(inboxItem.status, "dismissed");
   return db
@@ -18,18 +24,18 @@ export async function listInbox(view: InboxView) {
     .from(inboxItem)
     .leftJoin(client, eq(client.id, inboxItem.clientId))
     .leftJoin(user, eq(user.id, inboxItem.userId))
-    .where(where)
+    .where(and(where, visibleInboxWhere(accountIds)))
     .orderBy(desc(inboxItem.createdAt))
     .limit(300);
 }
 
-export async function getInboxItem(id: string) {
+export async function getInboxItem(id: string, accountIds: string[]) {
   const [row] = await db
     .select({ item: inboxItem, clientName: client.name, userName: user.name })
     .from(inboxItem)
     .leftJoin(client, eq(client.id, inboxItem.clientId))
     .leftJoin(user, eq(user.id, inboxItem.userId))
-    .where(eq(inboxItem.id, id));
+    .where(and(eq(inboxItem.id, id), visibleInboxWhere(accountIds)));
   if (!row) return null;
   const docs = row.item.documentIds.length
     ? await db.select({ id: document.id, title: document.title, mime: document.mime, hasThumb: document.hasThumb, size: document.size }).from(document).where(inArray(document.id, row.item.documentIds))

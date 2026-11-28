@@ -5,6 +5,10 @@ import type { AiSuggestion } from "@/lib/ai/schema";
 import { moscowToUtc } from "@/lib/validation/crm";
 import { logActivity } from "@/server/activity";
 
+export class AlreadyProcessedError extends Error {
+  constructor() { super("Этот элемент уже разобран"); }
+}
+
 export type ClientChoice = { mode: "existing"; id: string } | { mode: "new"; name: string; inn?: string | null; email?: string | null; phone?: string | null } | { mode: "none" };
 
 const SOURCE_LABEL = { email: "Почта", telegram: "Telegram", manual: "Вручную", document: "Документ" } as const;
@@ -26,6 +30,10 @@ export async function applySuggestion(
         : { mode: "none" });
 
   return db.transaction(async (tx) => {
+    // Claim the item atomically: a second «Принять» (double click, web + Telegram) becomes a no-op.
+    const claimed = await tx.update(inboxItem).set({ status: "done" })
+      .where(and(eq(inboxItem.id, itemId), inArray(inboxItem.status, ["new", "suggested", "error", "analyzing"]))).returning({ id: inboxItem.id });
+    if (!claimed.length) throw new AlreadyProcessedError();
     let clientId: string | null = null;
     if (choice.mode === "existing") clientId = choice.id;
     if (choice.mode === "new") {

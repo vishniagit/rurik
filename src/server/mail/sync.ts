@@ -185,7 +185,26 @@ async function syncFolder(c: ImapFlow, account: Account, path: string, isSent: b
   }
 }
 
+let lockRedis: import("ioredis").default | null = null;
+async function withAccountLock<T>(accountId: string, fn: () => Promise<T>): Promise<T | { skipped: "locked" }> {
+  const { default: IORedis } = await import("ioredis");
+  const { redisConnection } = await import("@/lib/queue");
+  lockRedis ??= new IORedis(redisConnection());
+  const key = `ryurik:mail-sync-lock:${accountId}`;
+  const token = `${process.pid}-${Date.now()}`;
+  if ((await lockRedis.set(key, token, "EX", 900, "NX")) !== "OK") return { skipped: "locked" };
+  try {
+    return await fn();
+  } finally {
+    if ((await lockRedis.get(key)) === token) await lockRedis.del(key);
+  }
+}
+
 export async function syncAccount(accountId: string) {
+  return withAccountLock(accountId, () => syncAccountUnlocked(accountId));
+}
+
+async function syncAccountUnlocked(accountId: string) {
   const [account] = await db.select().from(mailAccount).where(eq(mailAccount.id, accountId));
   if (!account || !account.isActive) return { skipped: true };
   const c = imapClient(account);

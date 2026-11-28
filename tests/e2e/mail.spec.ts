@@ -94,3 +94,43 @@ test("mail: connect mailbox, receive, auto-link to client, attachment to documen
   await expect(page.getByRole("dialog").getByLabel("Тема")).toHaveValue("Счёт на оплату");
   await expect(page.getByRole("dialog").getByLabel("Текст")).toHaveValue(/для Ромашка Тест/);
 });
+
+test("personal mailbox is private: a manager can't see it in lists, by direct link or in Входящие", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await login(page);
+  // Make the GreenMail box personal to the admin.
+  await page.goto("/settings/mail");
+  await page.getByRole("button", { name: `Действия: ${MAILBOX}` }).click();
+  await page.getByRole("menuitem", { name: "Изменить" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox", { name: "Чей ящик" }).click();
+  await page.getByRole("option", { name: /Личный: Админ Тестов/ }).click();
+  await dialog.getByRole("button", { name: "Сохранить" }).click();
+  await expect(page.getByTestId(`mail-${MAILBOX}`)).toContainText("личный: Админ Тестов", { timeout: 20_000 });
+  await page.goto("/mail?box=all");
+  await page.getByTestId("thread-Запрос цены на пармезан").click();
+  await expect(page).toHaveURL(/\/mail\/[0-9a-f-]{36}/);
+  const threadUrl = page.url();
+
+  // Create a manager and look as them.
+  const email = `mgr-mail-${Date.now()}@ryurik.local`;
+  await page.goto("/settings/users");
+  await page.getByRole("button", { name: "Добавить" }).click();
+  await page.getByLabel("Имя").fill("Менеджер Почты");
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Создать" }).click();
+  const password = (await page.getByTestId("secret-password").textContent())!.trim();
+  const ctx = await browser.newContext({ locale: "ru-RU" });
+  const m = await ctx.newPage();
+  await login(m, email, password);
+  await m.goto("/mail?box=all");
+  await expect(m.getByTestId("thread-Запрос цены на пармезан")).toHaveCount(0);
+  await m.goto(threadUrl);
+  await expect(m.getByRole("heading", { name: "Не найдено" })).toBeVisible();
+  await expect(m.getByText("Пришлите цену на 200 кг.")).toHaveCount(0);
+  await m.goto("/inbox?view=done");
+  await expect(m.getByTestId("inbox-Запрос цены на пармезан")).toHaveCount(0);
+  await m.goto("/inbox");
+  await expect(m.getByTestId("inbox-Запрос цены на пармезан")).toHaveCount(0);
+  await ctx.close();
+});

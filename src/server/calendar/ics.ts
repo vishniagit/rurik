@@ -10,7 +10,26 @@ function unescape(v: string) {
   return v.replace(/\\n/gi, "\n").replace(/\\([,;\\])/g, "$1");
 }
 
-/** DTSTART value → Date. Handles UTC (Z), floating/TZID (treated as Moscow), and DATE (all-day). */
+/** UTC offset (minutes) of an IANA zone at a given wall-clock time; null if the zone is unknown. */
+function zoneOffsetMinutes(tz: string, wall: Date): number | null {
+  try {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(wall).map((p) => [p.type, p.value]));
+    const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+    return Math.round((asUtc - wall.getTime()) / 60000);
+  } catch {
+    return null;
+  }
+}
+
+const WINDOWS_TZ: Record<string, string> = {
+  "Russian Standard Time": "Europe/Moscow", "Ekaterinburg Standard Time": "Asia/Yekaterinburg", "N. Central Asia Standard Time": "Asia/Novosibirsk",
+  "North Asia Standard Time": "Asia/Krasnoyarsk", "North Asia East Standard Time": "Asia/Irkutsk", "Yakutsk Standard Time": "Asia/Yakutsk",
+  "Vladivostok Standard Time": "Asia/Vladivostok", "Kaliningrad Standard Time": "Europe/Kaliningrad", "Samara Standard Time": "Europe/Samara",
+  "W. Europe Standard Time": "Europe/Berlin", "GMT Standard Time": "Europe/London", "Eastern Standard Time": "America/New_York", "UTC": "UTC",
+};
+
+/** DTSTART value → Date. Handles UTC (Z), TZID (IANA or Windows names), floating (Moscow), and DATE (all-day). */
 function parseDate(value: string, params: string): { date: Date; allDay: boolean } {
   if (/VALUE=DATE(?!-)/i.test(params) || /^\d{8}$/.test(value)) {
     const [y, m, d] = [value.slice(0, 4), value.slice(4, 6), value.slice(6, 8)];
@@ -19,7 +38,16 @@ function parseDate(value: string, params: string): { date: Date; allDay: boolean
   const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z)?$/.exec(value);
   if (!m) return { date: new Date(NaN), allDay: false };
   const iso = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] ?? "00"}`;
-  return { date: new Date(m[7] ? `${iso}Z` : `${iso}+03:00`), allDay: false };
+  if (m[7]) return { date: new Date(`${iso}Z`), allDay: false };
+  const tzid = /TZID=("?)([^;:"]+)\1/i.exec(params)?.[2];
+  const zone = tzid ? WINDOWS_TZ[tzid] ?? tzid : "Europe/Moscow";
+  const wallUtc = new Date(`${iso}Z`);
+  let off = zoneOffsetMinutes(zone, wallUtc);
+  if (off === null) off = 180;
+  // Second pass corrects for DST transitions between the guess and the real instant.
+  const first = new Date(wallUtc.getTime() - off * 60000);
+  const off2 = zoneOffsetMinutes(zone, first) ?? off;
+  return { date: new Date(wallUtc.getTime() - off2 * 60000), allDay: false };
 }
 
 export function parseIcs(text: string): IcsEvent[] {
@@ -72,7 +100,8 @@ export function buildIcs(name: string, events: { id: string; title: string; desc
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Ryurik//CRM//RU", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `X-WR-CALNAME:${icsEscape(name)}`, "X-WR-TIMEZONE:Europe/Moscow"];
   for (const e of events) {
     lines.push("BEGIN:VEVENT", `UID:${e.id}@ryurik`, `DTSTAMP:${icsDate(e.updatedAt)}`);
-    if (e.allDay) lines.push(`DTSTART;VALUE=DATE:${icsDay(e.startAt)}`, `DTEND;VALUE=DATE:${icsDay(new Date(Math.max(e.endAt.getTime(), e.startAt.getTime() + 86_400_000)))}`);
+    // DTEND is exclusive: our all-day events end at 23:59 of the last day, so add a minute to reach the next day.
+    if (e.allDay) lines.push(`DTSTART;VALUE=DATE:${icsDay(e.startAt)}`, `DTEND;VALUE=DATE:${icsDay(new Date(Math.max(e.endAt.getTime() + 60_000, e.startAt.getTime() + 86_400_000)))}`);
     else lines.push(`DTSTART:${icsDate(e.startAt)}`, `DTEND:${icsDate(e.endAt)}`);
     lines.push(`SUMMARY:${icsEscape(e.title)}`);
     if (e.location) lines.push(`LOCATION:${icsEscape(e.location)}`);

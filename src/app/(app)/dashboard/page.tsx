@@ -17,7 +17,7 @@ function greeting() {
 
 export default async function DashboardPage() {
   const me = await requireUser();
-  const [d, counts] = await Promise.all([dashboardData(me.id), navCounts(me.id)]);
+  const [d, counts] = await Promise.all([dashboardData(me.id), navCounts(me.id, me.role)]);
   const open = d.pipeline.filter((s) => s.kind === "open");
   const openSum = open.reduce((a, s) => a + Number(s.sum), 0);
   const maxSum = Math.max(1, ...open.map((s) => Number(s.sum)));

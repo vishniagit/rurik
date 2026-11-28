@@ -10,7 +10,7 @@ import { navCounts } from "@/server/dashboard";
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
   const sidebarOpen = (await cookies()).get("sidebar_state")?.value !== "false";
-  const counts = await navCounts(user.id);
+  const counts = await navCounts(user.id, user.role);
 
   return (
     <SidebarProvider defaultOpen={sidebarOpen}>

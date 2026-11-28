@@ -16,9 +16,10 @@ import { TextField } from "@/components/crm/fields";
 import { TaskFormDialog } from "@/components/crm/task-form";
 import { TaskItem, type TaskRow } from "@/components/crm/task-item";
 import { DocThumb, formatSize } from "@/components/documents/doc-icon";
+import { TimeAgo } from "@/components/app/time-ago";
 import { DropZone, UploadButtons } from "@/components/documents/uploader";
 import { ACTIVITY_LABELS, formatMoney } from "@/lib/crm/constants";
-import { formatAgo, formatDate, formatDateTime, formatDue } from "@/lib/format";
+import { formatDate, formatDateTime, formatDue } from "@/lib/format";
 import { addNote, deleteDeal, moveDeal } from "@/server/crm-actions";
 import { saveEvent } from "@/server/calendar/actions";
 
@@ -138,7 +139,7 @@ export function DealView({ deal, stages, users, clients, tasks, events, docs, no
             <CardHeader><CardTitle className="flex items-center gap-2 text-sm"><Mail className="size-4" />Переписка с клиентом</CardTitle></CardHeader>
             <CardContent className="grid gap-2 text-sm">
               {threads.length ? threads.map((t) => (
-                <Link key={t.id} href={`/mail/${t.id}`} className="grid hover:opacity-80"><span className="truncate font-medium">{t.subject || "(без темы)"}</span><span className="truncate text-xs text-muted-foreground">{t.lastFrom} · {formatAgo(t.lastMessageAt)}</span></Link>
+                <Link key={t.id} href={`/mail/${t.id}`} className="grid hover:opacity-80"><span className="truncate font-medium">{t.subject || "(без темы)"}</span><span className="truncate text-xs text-muted-foreground">{t.lastFrom} · <TimeAgo date={t.lastMessageAt} /></span></Link>
               )) : <p className="text-muted-foreground">Писем нет</p>}
             </CardContent>
           </Card>
@@ -146,7 +147,7 @@ export function DealView({ deal, stages, users, clients, tasks, events, docs, no
             <CardHeader><CardTitle className="text-sm">История</CardTitle></CardHeader>
             <CardContent className="grid gap-2 text-sm">
               {timeline.map((a) => (
-                <div key={a.id}><span className="text-muted-foreground">{ACTIVITY_LABELS[a.type] ?? a.type}:</span> {a.summary}<div className="text-xs text-muted-foreground">{a.actorName ?? "Система"} · {formatAgo(a.createdAt)}</div></div>
+                <div key={a.id}><span className="text-muted-foreground">{ACTIVITY_LABELS[a.type] ?? a.type}:</span> {a.summary}<div className="text-xs text-muted-foreground">{a.actorName ?? "Система"} · <TimeAgo date={a.createdAt} /></div></div>
               ))}
               <p className="text-xs text-muted-foreground">Создана {formatDate(deal.createdAt)}</p>
             </CardContent>

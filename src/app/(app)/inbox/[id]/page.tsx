@@ -19,7 +19,8 @@ export default async function InboxItemPage({ params, searchParams }: PageProps<
   const me = await requireUser();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const [d, item, clients, accounts] = await Promise.all([inboxListData(await searchParams), getInboxItem(id), clientOptions(), mailAccountsForUser(me.id)]);
+  const d = await inboxListData(await searchParams);
+  const [item, clients, accounts] = await Promise.all([getInboxItem(id, d.accountIds), clientOptions(), mailAccountsForUser(me.id)]);
   if (!item) notFound();
   const [msg] = item.source === "email" && item.sourceRef
     ? await db.select({ threadId: mailMessage.threadId, fromAddr: mailMessage.fromAddr, subject: mailMessage.subject, accountId: mailMessage.accountId }).from(mailMessage).where(eq(mailMessage.id, item.sourceRef))

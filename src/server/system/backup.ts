@@ -50,13 +50,18 @@ export async function runBackup() {
       let err = "";
       p.stdout.pipe(out);
       p.stderr.on("data", (c) => (err += c));
+      p.on("error", (e) => reject(new Error(`pg_dump: ${e.message}`)));
       p.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`pg_dump: ${err.slice(0, 300) || code}`))));
     });
     if (cfg.includeFiles && existsSync(FILES_DIR)) {
       const prev = (await listBackups()).find((b) => b.name !== name && b.hasFiles && b.complete);
       await run("rsync", ["-a", "--delete", ...(prev ? [`--link-dest=${join(BACKUP_DIR, prev.name, "files")}`] : []), `${FILES_DIR}/`, join(dir, "files") + "/"], { timeout: 3_600_000 });
     }
-    if (existsSync(join(process.cwd(), ".env"))) await copyFile(join(process.cwd(), ".env"), join(dir, "env.backup"));
+    // Keys live in ONE separate file next to the backups (not inside each copy), so a copied backup folder alone can't decrypt secrets.
+    if (existsSync(join(process.cwd(), ".env"))) {
+      await mkdir(join(BACKUP_DIR, "keys"), { recursive: true, mode: 0o700 });
+      await copyFile(join(process.cwd(), ".env"), join(BACKUP_DIR, "keys", "env.backup"));
+    }
     await writeFile(join(dir, "COMPLETE"), new Date().toISOString());
     // Retention.
     const cutoff = Date.now() - cfg.keepDays * 86_400_000;

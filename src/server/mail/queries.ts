@@ -1,12 +1,13 @@
 import "server-only";
-import { and, asc, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { client, mailAccount, mailMessage, mailThread, user } from "@/db/schema";
 
-export type ThreadFilters = { account?: string; box?: "inbox" | "sent" | "all" | "unread"; q?: string; clientId?: string };
+export type ThreadFilters = { account?: string; box?: "inbox" | "sent" | "all" | "unread"; q?: string; clientId?: string; accountIds: string[] };
 
 export async function listThreads(f: ThreadFilters, limit = 200) {
-  const where: SQL[] = [eq(mailThread.archived, false)];
+  if (!f.accountIds.length) return [];
+  const where: SQL[] = [eq(mailThread.archived, false), inArray(mailThread.accountId, f.accountIds)];
   if (f.account) where.push(eq(mailThread.accountId, f.account));
   if (f.clientId) where.push(eq(mailThread.clientId, f.clientId));
   if (f.box === "unread") where.push(sql`${mailThread.unreadCount} > 0`);
@@ -33,13 +34,14 @@ export async function listThreads(f: ThreadFilters, limit = 200) {
     .limit(limit);
 }
 
-export async function getThread(id: string) {
+export async function getThread(id: string, accountIds: string[]) {
+  if (!accountIds.length) return null;
   const [t] = await db
     .select({ thread: mailThread, clientName: client.name, accountEmail: mailAccount.email })
     .from(mailThread)
     .innerJoin(mailAccount, eq(mailAccount.id, mailThread.accountId))
     .leftJoin(client, eq(client.id, mailThread.clientId))
-    .where(eq(mailThread.id, id));
+    .where(and(eq(mailThread.id, id), inArray(mailThread.accountId, accountIds)));
   if (!t) return null;
   const messages = await db
     .select({ m: mailMessage, senderName: user.name })
@@ -58,7 +60,8 @@ export async function mailAccountsForUser(userId: string) {
     .orderBy(asc(mailAccount.email));
 }
 
-export async function unreadCount() {
-  const [r] = await db.select({ n: sql<number>`coalesce(sum(${mailThread.unreadCount}), 0)::int` }).from(mailThread).where(eq(mailThread.archived, false));
+export async function unreadCount(accountIds: string[]) {
+  if (!accountIds.length) return 0;
+  const [r] = await db.select({ n: sql<number>`coalesce(sum(${mailThread.unreadCount}), 0)::int` }).from(mailThread).where(and(eq(mailThread.archived, false), inArray(mailThread.accountId, accountIds)));
   return r?.n ?? 0;
 }

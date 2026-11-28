@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ClientStatusBadge, Tag } from "@/components/crm/badges";
 import { ClientFormDialog } from "@/components/crm/client-form";
 import { CLIENT_STATUSES, plural, type ClientStatus } from "@/lib/crm/constants";
-import { formatAgo } from "@/lib/format";
+import { TimeAgo } from "@/components/app/time-ago";
 import { cn } from "@/lib/utils";
 
 type Row = {
@@ -125,7 +125,7 @@ export function ClientsView({ rows, users, sources, tags, filters }: {
                       <span className={r.openTasks ? "" : "text-muted-foreground"}>{r.openTasks}</span>
                     </TableCell>
                     <TableCell className="hidden text-sm text-muted-foreground xl:table-cell">{r.ownerName ?? "—"}</TableCell>
-                    <TableCell className="text-right text-sm whitespace-nowrap text-muted-foreground">{formatAgo(r.lastActivityAt ?? r.createdAt)}</TableCell>
+                    <TableCell className="text-right text-sm whitespace-nowrap text-muted-foreground"><TimeAgo date={r.lastActivityAt ?? r.createdAt} /></TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -141,7 +141,7 @@ export function ClientsView({ rows, users, sources, tags, filters }: {
                     <ClientStatusBadge status={r.status} />
                   </div>
                   <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                    {[r.phone, r.openDeals ? `${r.openDeals} ${plural(r.openDeals, "сделка", "сделки", "сделок")}` : null, formatAgo(r.lastActivityAt ?? r.createdAt)].filter(Boolean).join(" · ")}
+                    {[r.phone, r.openDeals ? `${r.openDeals} ${plural(r.openDeals, "сделка", "сделки", "сделок")}` : null].filter(Boolean).join(" · ")}{r.phone || r.openDeals ? " · " : ""}<TimeAgo date={r.lastActivityAt ?? r.createdAt} />
                   </div>
                 </div>
               </Link>

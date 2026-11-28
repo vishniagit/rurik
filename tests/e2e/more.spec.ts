@@ -56,6 +56,7 @@ test("contacts directory, reports page, AI client brief", async ({ page }) => {
   await page.getByRole("dialog").getByLabel("Имя").fill("Ольга Снабженцева");
   await page.getByRole("dialog").getByLabel("Телефон").fill("+7 916 111-22-33");
   await page.getByRole("dialog").getByRole("button", { name: "Сохранить" }).click();
+  await expect(page.getByText("Контакт добавлен")).toBeVisible();
   await page.goto("/clients/contacts?q=Снабж");
   await expect(page.getByRole("cell", { name: /Ольга Снабженцева/ })).toBeVisible();
   await page.getByRole("link", { name: "Контактный Клиент" }).click();

@@ -29,3 +29,31 @@ describe("ics", () => {
     expect(e.start.toISOString()).toBe("2026-12-03T12:00:00.000Z");
   });
 });
+
+describe("ics time zones and recurrence math", () => {
+  it("converts TZID=Asia/Yekaterinburg and Windows zone names correctly", () => {
+    const [e] = parseIcs(["BEGIN:VEVENT", "DTSTART;TZID=Asia/Yekaterinburg:20261201T100000", "SUMMARY:x", "END:VEVENT"].join("\r\n"));
+    expect(e.start.toISOString()).toBe("2026-12-01T05:00:00.000Z");
+    const [w] = parseIcs(["BEGIN:VEVENT", 'DTSTART;TZID="Russian Standard Time":20261201T100000', "SUMMARY:x", "END:VEVENT"].join("\r\n"));
+    expect(w.start.toISOString()).toBe("2026-12-01T07:00:00.000Z");
+  });
+  it("multi-day all-day event keeps its last day in the feed", () => {
+    const ics = buildIcs("x", [{ id: "a", title: "Выставка", description: null, location: null, allDay: true,
+      startAt: new Date("2026-11-30T21:00:00Z"), endAt: new Date("2026-12-03T20:59:00Z"), updatedAt: new Date() }]);
+    expect(ics).toContain("DTSTART;VALUE=DATE:20261201");
+    expect(ics).toContain("DTEND;VALUE=DATE:20261204");
+  });
+  it("monthly recurrence clamps to the month end", async () => {
+    const { nextOccurrence } = await import("@/lib/validation/crm");
+    const jan31 = new Date("2027-01-31T09:00:00Z"); // 12:00 MSK
+    expect(nextOccurrence(jan31, "monthly").toISOString()).toBe("2027-02-28T09:00:00.000Z");
+    expect(nextOccurrence(new Date("2026-12-04T09:00:00Z"), "weekdays").toISOString()).toBe("2026-12-07T09:00:00.000Z"); // Fri → Mon
+  });
+  it("csv export neutralises formulas but keeps phone numbers", async () => {
+    const { toCsv } = await import("@/lib/csv");
+    const out = toCsv([['=HYPERLINK("http://evil","x")', "+7 900 123-45-67", "@cmd"]]);
+    expect(out).toContain(`"'=HYPERLINK(""http://evil"",""x"")"`);
+    expect(out).toContain(";+7 900 123-45-67;");
+    expect(out).toContain("'@cmd");
+  });
+});

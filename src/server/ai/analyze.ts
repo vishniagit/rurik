@@ -75,6 +75,7 @@ async function attachmentBlocks(documentIds: string[]) {
 export async function analyzeInboxItem(itemId: string) {
   const [item] = await db.select().from(inboxItem).where(eq(inboxItem.id, itemId));
   if (!item) return { skipped: "missing" };
+  if (item.status === "done" || item.status === "dismissed") return { skipped: "already processed" };
   const ai = await getSetting("ai");
   if (!ai.value.enabled || !ai.secret.apiKey) {
     await db.update(inboxItem).set({ status: "new", aiError: ai.secret.apiKey ? null : "AI не настроен: добавьте ключ в Настройки → Подключения" }).where(eq(inboxItem.id, itemId));
@@ -110,6 +111,8 @@ export async function analyzeInboxItem(itemId: string) {
     }
     const suggestion = sanitize(res.parsed_output, directory.map((d) => d.id));
     const tokens = (res.usage.input_tokens ?? 0) + (res.usage.output_tokens ?? 0);
+    const stillOpen = await db.select({ s: inboxItem.status }).from(inboxItem).where(eq(inboxItem.id, itemId));
+    if (stillOpen[0]?.s === "done" || stillOpen[0]?.s === "dismissed") return { skipped: "processed while analyzing" };
     await db.update(inboxItem).set({
       status: "suggested", ai: suggestion as unknown as Record<string, unknown>, aiModel: res.model, aiTokens: tokens,
       clientId: suggestion.client.match === "existing" ? suggestion.client.clientId : item.clientId,
@@ -117,7 +120,7 @@ export async function analyzeInboxItem(itemId: string) {
 
     const confident = suggestion.client.match === "existing" && suggestion.client.confidence >= ai.value.autoApplyConfidence;
     if (ai.value.autoApply && confident && suggestion.category !== "spam") {
-      await applySuggestion(itemId, suggestion, { userId: item.userId, actionIndexes: suggestion.actions.map((_, i) => i), auto: true });
+      await applySuggestion(itemId, suggestion, { userId: item.userId, actionIndexes: suggestion.actions.map((_, i) => i), auto: true }).catch(() => undefined);
     }
     await afterAnalysis(itemId).catch((e) => console.error("afterAnalysis failed", e));
     return { status: "suggested", tokens, category: suggestion.category };

@@ -27,6 +27,8 @@ export async function addManualItem(text: string, documentIds: string[] = []): P
 
 export async function reanalyzeItem(id: string): Promise<R> {
   await requireUser();
+  const [it] = await db.select({ status: inboxItem.status }).from(inboxItem).where(eq(inboxItem.id, id));
+  if (!it || it.status === "done") return { ok: false, error: "Элемент уже разобран" };
   await db.update(inboxItem).set({ status: "analyzing", aiError: null }).where(eq(inboxItem.id, id));
   const queued = await queueAnalysis(id);
   if (!queued) {
@@ -100,8 +102,12 @@ export async function acceptConfident(ids: string[]): Promise<R> {
   for (const r of rows) {
     const s = r.ai as AiSuggestion | null;
     if (r.status !== "suggested" || !s || s.client.match !== "existing" || s.client.confidence < 0.8) continue;
-    await applySuggestion(r.id, s, { userId: me.id, actionIndexes: s.actions.map((_, i) => i) });
-    n++;
+    try {
+      await applySuggestion(r.id, s, { userId: me.id, actionIndexes: s.actions.map((_, i) => i) });
+      n++;
+    } catch {
+      /* already processed elsewhere */
+    }
   }
   rv();
   return { ok: true, message: n ? `Принято: ${n}` : "Нет уверенных предложений" };

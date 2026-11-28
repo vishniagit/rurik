@@ -78,6 +78,13 @@
       "when": 1795901086599,
       "tag": "0010_task_recurrence",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795901952421,
+      "tag": "0011_docversion_unique",
+      "breakpoints": true
     }
   ]
 }

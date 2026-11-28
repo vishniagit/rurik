@@ -3,9 +3,11 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
 import { activeUsers, clientOptions, getDeal, listStages } from "@/server/crm";
 import { DealView } from "./deal-view";
+import { visibleAccountIds } from "@/server/mail/access";
 
 export async function generateMetadata({ params }: PageProps<"/deals/[id]">): Promise<Metadata> {
   const { id } = await params;
+  await requireUser();
   const d = /^[0-9a-f-]{36}$/.test(id) ? await getDeal(id) : null;
   return { title: d?.deal.title ?? "Сделка" };
 }
@@ -14,7 +16,7 @@ export default async function DealPage({ params }: PageProps<"/deals/[id]">) {
   const me = await requireUser();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const d = await getDeal(id);
+  const d = await getDeal(id, await visibleAccountIds(me));
   if (!d) notFound();
   const [stages, users, clients] = await Promise.all([listStages(), activeUsers(), clientOptions()]);
   const iso = (x: Date | null) => x?.toISOString() ?? null;

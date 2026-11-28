@@ -11,11 +11,13 @@ import { getSetting, setSetting } from "@/lib/settings/store";
 import { audit, logActivity } from "@/server/activity";
 import { refreshThread } from "./sync";
 import { sendMail } from "./send";
+import { canSeeMessage, canSeeThread } from "./access";
 
 type R = { ok: boolean; error?: string; message?: string; fieldErrors?: Record<string, string>; threadId?: string };
 
 export async function markThreadRead(threadId: string, read = true): Promise<R> {
-  await requireUser();
+  const me = await requireUser();
+  if (!(await canSeeThread(me, threadId))) return { ok: false, error: "Нет доступа к этой переписке" };
   await db.update(mailMessage).set({ isRead: read }).where(and(eq(mailMessage.threadId, threadId), eq(mailMessage.direction, "in")));
   await refreshThread(threadId);
   revalidatePath("/mail", "layout");
@@ -24,6 +26,7 @@ export async function markThreadRead(threadId: string, read = true): Promise<R> 
 
 export async function setThreadClient(threadId: string, clientId: string | null): Promise<R> {
   const me = await requireUser();
+  if (!(await canSeeThread(me, threadId))) return { ok: false, error: "Нет доступа к этой переписке" };
   await db.update(mailThread).set({ clientId }).where(eq(mailThread.id, threadId));
   await db.update(mailMessage).set({ clientId }).where(eq(mailMessage.threadId, threadId));
   if (clientId) {
@@ -36,7 +39,8 @@ export async function setThreadClient(threadId: string, clientId: string | null)
 }
 
 export async function archiveThread(threadId: string, archived = true): Promise<R> {
-  await requireUser();
+  const me = await requireUser();
+  if (!(await canSeeThread(me, threadId))) return { ok: false, error: "Нет доступа к этой переписке" };
   await db.update(mailThread).set({ archived }).where(eq(mailThread.id, threadId));
   revalidatePath("/mail", "layout");
   return { ok: true, message: archived ? "Переписка в архиве" : "Возвращено во входящие" };
@@ -64,6 +68,7 @@ export async function sendMessage(form: FormData): Promise<R> {
   const d = parsed.data;
   const [acc] = await db.select({ owner: mailAccount.ownerUserId }).from(mailAccount).where(eq(mailAccount.id, d.accountId));
   if (!acc || (acc.owner && acc.owner !== me.id && me.role !== "admin")) return { ok: false, error: "Нет доступа к этому ящику" };
+  if (d.replyTo && !(await canSeeMessage(me, d.replyTo))) return { ok: false, error: "Нет доступа к исходному письму" };
   try {
     const r = await sendMail({
       accountId: d.accountId, to: d.to.map((address) => ({ address })), cc: d.cc.map((address) => ({ address })), subject: d.subject, text: d.text,

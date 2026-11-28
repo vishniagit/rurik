@@ -22,11 +22,12 @@ import { TextField } from "@/components/crm/fields";
 import { TaskFormDialog } from "@/components/crm/task-form";
 import { TaskItem, type TaskRow } from "@/components/crm/task-item";
 import { UserAvatar } from "@/components/app/user-avatar";
+import { TimeAgo } from "@/components/app/time-ago";
 import { DocThumb, formatSize } from "@/components/documents/doc-icon";
 import { DropZone, UploadButtons } from "@/components/documents/uploader";
 import { ComposeDialog } from "@/components/mail/compose";
 import { ACTIVITY_LABELS, CLIENT_KINDS, CLIENT_STATUSES, formatMoney, type ClientStatus } from "@/lib/crm/constants";
-import { formatAgo, formatDate, formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { addNote, deleteClient, deleteContact, deleteNote, mergeClients, saveContact, setClientStatus, toggleNotePin } from "@/server/crm-actions";
 import { summarizeClient } from "@/server/ai/client-summary";
@@ -174,7 +175,7 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
                 <div className="flex items-center gap-2">
                   {t.unreadCount ? <span className="size-2 rounded-full bg-primary" aria-label="Не прочитано" /> : null}
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">{t.subject || "(без темы)"}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{formatAgo(t.lastMessageAt)}</span>
+                  <TimeAgo date={t.lastMessageAt} className="shrink-0 text-xs text-muted-foreground" />
                 </div>
                 <span className="truncate text-xs text-muted-foreground">{t.lastFrom}: {t.lastSnippet}</span>
               </Link>
@@ -360,7 +361,7 @@ function Timeline({ events, notes, clientId, me }: { events: Ev[]; notes: Note[]
               {n ? <NoteCard n={n} clientId={clientId} me={me} /> : (
                 <>
                   <div className="text-sm"><span className="text-muted-foreground">{ACTIVITY_LABELS[e.type] ?? e.type}:</span> {e.summary}</div>
-                  <div className="text-xs text-muted-foreground">{e.actorName ?? "Система"} · <time title={formatDateTime(e.createdAt)}>{formatAgo(e.createdAt)}</time></div>
+                  <div className="text-xs text-muted-foreground">{e.actorName ?? "Система"} · <TimeAgo date={e.createdAt} /></div>
                 </>
               )}
             </div>

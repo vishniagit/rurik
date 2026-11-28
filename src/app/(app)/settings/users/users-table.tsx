@@ -67,7 +67,7 @@ export function UsersTable({ users, meId }: { users: UserRow[]; meId: string }) 
           </TableHeader>
           <TableBody>
             {users.map((u) => (
-              <TableRow key={u.id} data-testid={`user-row-${u.email}`} className={u.active ? undefined : "opacity-60"}>
+              <TableRow key={u.id} data-testid={`user-row-${u.email}`} className={u.active ? undefined : "bg-muted/40"}>
                 <TableCell>
                   <div className="flex min-w-0 items-center gap-3">
                     <UserAvatar name={u.name} className="size-8" />

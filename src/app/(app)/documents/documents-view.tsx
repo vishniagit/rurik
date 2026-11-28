@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DocThumb, formatSize } from "@/components/documents/doc-icon";
 import { DropZone, UploadButtons } from "@/components/documents/uploader";
 import { plural } from "@/lib/crm/constants";
-import { formatAgo } from "@/lib/format";
+import { TimeAgo } from "@/components/app/time-ago";
 import { cn } from "@/lib/utils";
 import { createFolder, deleteFolder, renameFolder } from "@/server/documents/actions";
 
@@ -115,7 +115,7 @@ export function DocumentsView({ docs, folders, clients, filters }: {
                   <span className="line-clamp-2 text-sm leading-snug font-medium break-words">{d.title}</span>
                   {d.snippet ? <span className="line-clamp-2 text-xs text-muted-foreground">…{d.snippet}…</span> : null}
                   <span className="truncate text-xs text-muted-foreground">
-                    {[formatSize(d.size), d.pages ? `${d.pages} стр.` : null, d.version > 1 ? `v${d.version}` : null, formatAgo(d.createdAt)].filter(Boolean).join(" · ")}
+                    {[formatSize(d.size), d.pages ? `${d.pages} стр.` : null, d.version > 1 ? `v${d.version}` : null].filter(Boolean).join(" · ")} · <TimeAgo date={d.createdAt} />
                   </span>
                   {d.clientName ? <span className="truncate text-xs text-primary">{d.clientName}</span> : null}
                   {d.textStatus === "pending" ? <span className="text-xs text-muted-foreground">распознаётся…</span> : null}

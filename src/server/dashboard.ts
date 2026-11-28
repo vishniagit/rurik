@@ -8,10 +8,13 @@ const dayEnd = sql`(date_trunc('day', now() at time zone 'Europe/Moscow') + inte
 const monthStart = sql`date_trunc('month', now() at time zone 'Europe/Moscow') at time zone 'Europe/Moscow'`;
 
 /** Counters shown as badges in the navigation. */
-export async function navCounts(userId: string) {
+export async function navCounts(userId: string, role: "admin" | "manager" = "manager") {
+  const { visibleAccountIds } = await import("@/server/mail/access");
+  const { visibleInboxWhere } = await import("@/server/inbox/queries");
+  const ids = await visibleAccountIds({ id: userId, role });
   const [[inbox], [mail], [tasks]] = await Promise.all([
-    db.select({ n: sql<number>`count(*)::int` }).from(inboxItem).where(inArray(inboxItem.status, ["new", "suggested", "error"])),
-    db.select({ n: sql<number>`coalesce(sum(${mailThread.unreadCount}), 0)::int` }).from(mailThread).where(eq(mailThread.archived, false)),
+    db.select({ n: sql<number>`count(*)::int` }).from(inboxItem).where(and(inArray(inboxItem.status, ["new", "suggested", "error"]), visibleInboxWhere(ids))),
+    ids.length ? db.select({ n: sql<number>`coalesce(sum(${mailThread.unreadCount}), 0)::int` }).from(mailThread).where(and(eq(mailThread.archived, false), inArray(mailThread.accountId, ids))) : Promise.resolve([{ n: 0 }]),
     db.select({ n: sql<number>`count(*)::int` }).from(task).where(and(eq(task.status, "open"), eq(task.assigneeId, userId), lt(task.dueAt, dayEnd as unknown as Date))),
   ]);
   return { "/inbox": inbox?.n ?? 0, "/mail": mail?.n ?? 0, "/tasks": tasks?.n ?? 0 } as Record<string, number>;

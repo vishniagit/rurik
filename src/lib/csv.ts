@@ -29,7 +29,8 @@ export function parseCsv(text: string): string[][] {
 
 export function toCsv(rows: (string | number | null | undefined)[][], sep = ";") {
   const esc = (v: string | number | null | undefined) => {
-    const s = v == null ? "" : String(v);
+    let s = v == null ? "" : String(v);
+    if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?\d[\d\s().-]*$/.test(s)) s = `'${s}`; // neutralise spreadsheet formulas, keep phones/numbers
     return /[";\n\r,]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return "﻿" + rows.map((r) => r.map(esc).join(sep)).join("\r\n") + "\r\n";

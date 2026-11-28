@@ -10,6 +10,7 @@ import {
 } from "@/lib/validation/crm";
 import { toFieldErrors, type FieldErrors } from "@/lib/validation/users";
 import { audit, logActivity } from "@/server/activity";
+import { escHtml } from "@/lib/html";
 
 export type CrmResult<T = undefined> = { ok: boolean; error?: string; fieldErrors?: FieldErrors; message?: string; data?: T };
 
@@ -129,10 +130,12 @@ export async function saveDeal(id: string | null, form: FormData): Promise<CrmRe
   const d = parsed.data;
   const [stage] = await db.select().from(pipelineStage).where(eq(pipelineStage.id, d.stageId));
   if (!stage) return { ok: false, fieldErrors: { stageId: "Этап не найден" } };
+  const [prevDeal] = id ? await db.select({ closedAt: deal.closedAt }).from(deal).where(eq(deal.id, id)) : [];
   const values = {
     title: d.title, clientId: d.clientId, stageId: d.stageId, amount: d.amount === undefined ? null : String(d.amount),
     expectedCloseDate: d.expectedCloseDate ?? null, ownerId: d.ownerId ?? me.id, description: d.description ?? null,
-    closedAt: stage.kind === "open" ? null : new Date(),
+    // Keep the original close date when editing an already closed deal (reports group revenue by it).
+    closedAt: stage.kind === "open" ? null : prevDeal?.closedAt ?? new Date(),
   };
   let dealId = id;
   if (id) {
@@ -199,7 +202,7 @@ export async function saveTask(id: string | null, form: FormData): Promise<CrmRe
     const [t] = await db.insert(task).values({ ...values, createdBy: me.id }).returning({ id: task.id });
     if (values.assigneeId && values.assigneeId !== me.id) {
       const { notifyUsers } = await import("@/server/notify");
-      await notifyUsers([values.assigneeId], "assigned", `📝 ${me.name} поручил(а) вам задачу: <b>${d.title.replace(/[&<>]/g, "")}</b>`, "/tasks").catch(() => undefined);
+      await notifyUsers([values.assigneeId], "assigned", `📝 ${escHtml(me.name)} поручил(а) вам задачу: <b>${escHtml(d.title)}</b>`, "/tasks").catch(() => undefined);
     }
     if (values.clientId) await logActivity({ clientId: values.clientId, dealId: values.dealId, type: "task_created", summary: d.title, refType: "task", refId: t.id, actorId: me.id });
   }
@@ -209,11 +212,14 @@ export async function saveTask(id: string | null, form: FormData): Promise<CrmRe
 
 export async function toggleTask(id: string, done: boolean): Promise<CrmResult> {
   const me = await requireUser();
-  const [t] = await db.update(task).set({ status: done ? "done" : "open", completedAt: done ? new Date() : null }).where(eq(task.id, id)).returning();
+  const [t] = await db.update(task).set({ status: done ? "done" : "open", completedAt: done ? new Date() : null })
+    .where(and(eq(task.id, id), eq(task.status, done ? "open" : "done"))).returning();
+  if (!t) return { ok: true };
   if (t?.clientId && done) await logActivity({ clientId: t.clientId, dealId: t.dealId, type: "task_done", summary: t.title, refType: "task", refId: t.id, actorId: me.id });
   if (t && done && t.recurrence && t.dueAt) {
     // Recurring: create the next occurrence (once — the finished one no longer repeats).
-    await db.update(task).set({ recurrence: null }).where(eq(task.id, t.id));
+    const [claimed] = await db.update(task).set({ recurrence: null }).where(and(eq(task.id, t.id), sql`${task.recurrence} is not null`)).returning({ id: task.id });
+    if (!claimed) return { ok: true };
     let next = nextOccurrence(t.dueAt, t.recurrence);
     while (next.getTime() < Date.now() - 86_400_000) next = nextOccurrence(next, t.recurrence);
     await db.insert(task).values({
@@ -300,19 +306,20 @@ export async function removeDictionaryItem(id: string): Promise<CrmResult> {
 
 // ---------------- Global search (command palette) ----------------
 export async function globalSearch(q: string) {
-  await requireUser();
+  const me = await requireUser();
   if (q.trim().length < 2) return { clients: [], deals: [], tasks: [], docs: [], mail: [] };
   const { searchEverything } = await import("@/server/crm");
-  return searchEverything(q);
+  const { visibleAccountIds } = await import("@/server/mail/access");
+  return searchEverything(q, await visibleAccountIds(me));
 }
 
 // ---------------- Merge duplicate clients ----------------
 export async function mergeClients(sourceId: string, targetId: string): Promise<CrmResult> {
-  const me = await requireUser();
+  const me = await requireRole("admin");
   if (sourceId === targetId) return { ok: false, error: "Выберите другого клиента" };
   const { calendarEvent, document, inboxItem, mailMessage, mailThread } = await import("@/db/schema");
-  const [src] = await db.select().from(client).where(eq(client.id, sourceId));
-  const [dst] = await db.select().from(client).where(eq(client.id, targetId));
+  const [src] = await db.select().from(client).where(and(eq(client.id, sourceId), isNull(client.deletedAt)));
+  const [dst] = await db.select().from(client).where(and(eq(client.id, targetId), isNull(client.deletedAt)));
   if (!src || !dst) return { ok: false, error: "Клиент не найден" };
   await db.transaction(async (tx) => {
     for (const t of [contact, deal, task, note, document, mailThread, mailMessage, calendarEvent, inboxItem] as const) {

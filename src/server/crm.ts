@@ -156,7 +156,7 @@ export async function allTags() {
 }
 
 /** Global search for the command palette: clients, deals, tasks, documents (incl. text inside), mail. */
-export async function searchEverything(q: string) {
+export async function searchEverything(q: string, accountIds: string[] = []) {
   const { document, mailThread } = await import("@/db/schema");
   const like = `%${escapeLike(q.trim())}%`;
   const tsq = sql`websearch_to_tsquery('russian', ${q.trim()})`;
@@ -171,12 +171,12 @@ export async function searchEverything(q: string) {
       .where(and(isNull(document.deletedAt), or(ilike(document.title, like), sql`to_tsvector('russian', coalesce(${document.title}, '') || ' ' || coalesce(${document.textContent}, '')) @@ ${tsq}`)))
       .orderBy(desc(document.createdAt)).limit(5),
     db.select({ id: mailThread.id, subject: mailThread.subject, lastFrom: mailThread.lastFrom }).from(mailThread)
-      .where(or(ilike(mailThread.subject, like), ilike(mailThread.lastFrom, like))).orderBy(desc(mailThread.lastMessageAt)).limit(5),
+      .where(and(accountIds.length ? inArray(mailThread.accountId, accountIds) : sql`false`, or(ilike(mailThread.subject, like), ilike(mailThread.lastFrom, like)))).orderBy(desc(mailThread.lastMessageAt)).limit(5),
   ]);
   return { clients, deals, tasks, docs, mail };
 }
 
-export async function getDeal(id: string) {
+export async function getDeal(id: string, accountIds: string[] = []) {
   const { calendarEvent, document, mailThread } = await import("@/db/schema");
   const [d] = await db
     .select({ deal, clientName: client.name, stageName: pipelineStage.name, stageColor: pipelineStage.color, stageKind: pipelineStage.kind, ownerName: user.name })
@@ -194,7 +194,7 @@ export async function getDeal(id: string) {
     db.select({ note, authorName: user.name }).from(note).leftJoin(user, eq(user.id, note.createdBy)).where(eq(note.dealId, id)).orderBy(desc(note.createdAt)),
     db.select({ activity, actorName: user.name }).from(activity).leftJoin(user, eq(user.id, activity.actorId)).where(eq(activity.dealId, id)).orderBy(desc(activity.createdAt)).limit(100),
     db.select({ id: mailThread.id, subject: mailThread.subject, lastMessageAt: mailThread.lastMessageAt, lastFrom: mailThread.lastFrom })
-      .from(mailThread).where(eq(mailThread.clientId, d.deal.clientId)).orderBy(desc(mailThread.lastMessageAt)).limit(10),
+      .from(mailThread).where(and(eq(mailThread.clientId, d.deal.clientId), accountIds.length ? inArray(mailThread.accountId, accountIds) : sql`false`)).orderBy(desc(mailThread.lastMessageAt)).limit(10),
   ]);
   return { ...d, tasks, events, docs, notes, timeline, threads };
 }

@@ -81,7 +81,7 @@ test("deals board: create a deal and drag it to the next stage", async ({ page }
   await dialog.getByLabel("Сумма, ₽").fill("150 000");
   await dialog.getByRole("button", { name: "Создать" }).click();
 
-  const card = page.getByRole("button", { name: "Сделка: Поставка весна" });
+  const card = page.getByTestId("deal-Поставка весна");
   await expect(page.getByRole("region", { name: "Новая" }).getByText("Поставка весна")).toBeVisible();
   const target = page.getByRole("region", { name: "Переговоры" });
   const from = await card.boundingBox();

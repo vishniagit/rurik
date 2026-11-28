@@ -24,6 +24,8 @@ export async function sendMail(input: SendInput) {
   if (!account) throw new Error("Ящик не найден");
   let parent: typeof mailMessage.$inferSelect | undefined;
   if (input.replyToMessageId) [parent] = await db.select().from(mailMessage).where(eq(mailMessage.id, input.replyToMessageId));
+  // A reply from another mailbox starts its own thread instead of writing into a foreign one.
+  if (parent && parent.accountId !== account.id) parent = { ...parent, threadId: undefined as unknown as string };
 
   const body = account.signature ? `${input.text}\n\n-- \n${account.signature}` : input.text;
   const docs = input.documentIds?.length
@@ -71,7 +73,7 @@ export async function sendMail(input: SendInput) {
   }
 
   const clientId = input.clientId ?? parent?.clientId ?? (await findClientByEmails([...input.to, ...input.cc].map((a) => a.address), [account.email.split("@")[1]]));
-  let threadId = parent?.threadId;
+  let threadId: string | undefined = parent?.threadId || undefined;
   if (!threadId) {
     const [t] = await db.insert(mailThread).values({ accountId: account.id, subject: normalizeSubject(input.subject) || "(без темы)", lastMessageAt: new Date(), clientId }).returning({ id: mailThread.id });
     threadId = t.id;

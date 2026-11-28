@@ -138,7 +138,7 @@ function DealCard({ d, onOpen }: { d: Deal; onOpen: () => void }) {
   return (
     <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} {...attributes} {...listeners}
       onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter") onOpen(); else listeners?.onKeyDown?.(e); }}
-      className={cn("touch-manipulation outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl", isDragging && "opacity-40")} aria-label={`Сделка: ${d.title}`}>
+      className={cn("touch-manipulation outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl", isDragging && "opacity-40")} data-testid={`deal-${d.title}`}>
       <DealCardView d={d} />
     </div>
   );
@@ -148,8 +148,7 @@ function DealCardView({ d, dragging }: { d: Deal; dragging?: boolean }) {
   return (
     <div className={cn("cursor-grab rounded-xl border bg-card p-3 shadow-xs transition-shadow hover:shadow-sm active:cursor-grabbing", dragging && "rotate-2 shadow-lg")}>
       <div className="text-sm leading-snug font-medium">{d.title}</div>
-      <Link href={`/clients/${d.clientId}`} onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
-        className="mt-0.5 block truncate text-xs text-muted-foreground hover:text-foreground hover:underline">{d.clientName}</Link>
+      <div className="mt-0.5 truncate text-xs text-muted-foreground">{d.clientName}</div>
       <div className="mt-2 flex items-center justify-between gap-2 text-xs">
         <span className="font-semibold tabular">{d.amount ? formatMoney(d.amount, d.currency) : <span className="font-normal text-muted-foreground">без суммы</span>}</span>
         {d.expectedCloseDate ? <span className="inline-flex items-center gap-1 text-muted-foreground"><CalendarDays className="size-3" />{formatDate(d.expectedCloseDate)}</span> : null}

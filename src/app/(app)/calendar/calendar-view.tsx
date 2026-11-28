@@ -35,6 +35,8 @@ const COLORS: Record<string, string> = {
   red: "oklch(0.6 0.19 20)", violet: "oklch(0.6 0.17 295)", slate: "oklch(0.55 0.02 265)",
 };
 const evColor = (e: Ev) => COLORS[e.color ?? "auto"] ?? COLORS.auto;
+/** Tinted fill + coloured edge + normal ink: readable in light and dark themes. */
+const evStyle = (e: Ev) => ({ background: `color-mix(in oklch, ${evColor(e)} 22%, var(--card))`, borderLeft: `3px solid ${evColor(e)}` });
 
 export function CalendarView({ view, who, anchor, events, tasks, users, clients, meId, settings }: {
   view: CalView; who: string; anchor: string; from: string; to: string; events: Ev[]; tasks: Tk[]; meId: string;
@@ -179,7 +181,7 @@ function TimeGrid({ days, anchor, events, tasks, settings, onNew, onOpen }: {
             <div key={d.toISOString()} className="min-w-0 border-l px-1.5 py-1.5">
               <div className={cn("text-xs", isToday(d) ? "font-semibold text-primary" : "text-muted-foreground")}>{format(d, days === 7 ? "EEEEEE, d" : "EEEE, d MMMM", { locale: ru })}</div>
               <div className="mt-1 grid gap-0.5">
-                {evs.map((e) => <button key={e.id} type="button" onClick={() => onOpen(e)} className="truncate rounded px-1 text-left text-[11px] text-white" style={{ background: evColor(e) }}>{e.title}</button>)}
+                {evs.map((e) => <button key={e.id} type="button" onClick={() => onOpen(e)} className="truncate rounded px-1 text-left text-[11px] text-foreground" style={evStyle(e)}>{e.title}</button>)}
                 {tks.map((t) => (
                   <Link key={t.id} href={t.clientId ? `/clients/${t.clientId}` : "/tasks"} className="flex min-w-0 items-center gap-1 rounded bg-background px-1 text-[11px] text-muted-foreground ring-1 ring-border">
                     <CircleCheck className="size-3 shrink-0" /><span className="truncate">{t.dueHasTime ? `${hm(t.dueAt)} ` : ""}{t.title}</span>
@@ -207,10 +209,10 @@ function TimeGrid({ days, anchor, events, tasks, settings, onNew, onOpen }: {
                   const height = Math.max(22, ((en.getTime() - s.getTime()) / 3_600_000) * HOUR - 2);
                   return (
                     <button key={e.id} type="button" onClick={() => onOpen(e)} data-testid={`event-${e.title}`}
-                      className="absolute inset-x-1 overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[11px] leading-tight text-white shadow-sm"
-                      style={{ top, height, background: evColor(e) }}>
+                      className="absolute inset-x-1 overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[11px] leading-tight text-foreground shadow-sm"
+                      style={{ top, height, ...evStyle(e) }}>
                       <div className="truncate font-medium">{e.title}</div>
-                      <div className="truncate opacity-90">{hm(e.startAt)}–{hm(e.endAt)}{e.clientName ? ` · ${e.clientName}` : ""}</div>
+                      <div className="truncate">{hm(e.startAt)}–{hm(e.endAt)}{e.clientName ? ` · ${e.clientName}` : ""}</div>
                     </button>
                   );
                 })}

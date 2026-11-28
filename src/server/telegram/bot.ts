@@ -1,7 +1,7 @@
 import { createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Bot, GrammyError, InlineKeyboard, type Context } from "grammy";
@@ -47,7 +47,7 @@ async function downloadToTemp(token: string, fileId: string, proxy: string | nul
   const res = await httpFetch(`${API_ROOT}/file/bot${token}/${info.file_path}`, {}, { proxyUrl: proxy, timeoutMs: 120_000 });
   if (!res.ok || !res.body) throw new Error(`Не удалось скачать файл (${res.status})`);
   const dir = await mkdtemp(join(tmpdir(), "ryurik-tg-"));
-  const path = join(dir, name);
+  const path = join(dir, basename(name).replace(/[/\\\0]/g, "_").slice(0, 120) || "file");
   await pipeline(Readable.fromWeb(res.body as import("node:stream/web").ReadableStream), createWriteStream(path));
   return { path, dir };
 }
@@ -155,6 +155,7 @@ function buildBot(token: string, proxy: string | null) {
   });
 
   b.command("start", async (ctx) => {
+    if (ctx.chat.type !== "private") return void ctx.reply("Подключать Telegram можно только в личном чате с ботом.");
     const code = ctx.match?.trim();
     if (code) {
       const [row] = await db.select().from(telegramLinkCode).where(eq(telegramLinkCode.code, code));
@@ -205,11 +206,13 @@ function buildBot(token: string, proxy: string | null) {
     if (!item || !["suggested", "new", "error"].includes(item.status)) return void ctx.answerCallbackQuery({ text: "Уже разобрано" });
     if (cmd === "acc" && item.ai) {
       const s = item.ai as AiSuggestion;
-      const r = await applySuggestion(itemId, s, { userId: u.userId, actionIndexes: s.actions.map((_, i) => i) });
+      const r = await applySuggestion(itemId, s, { userId: u.userId, actionIndexes: s.actions.map((_, i) => i) }).catch(() => null);
+      if (!r) return void ctx.answerCallbackQuery({ text: "Уже разобрано" });
       await ctx.answerCallbackQuery({ text: "Готово" });
       await ctx.editMessageText(`✅ Принято${r.created.length ? `: ${r.created.join(", ")}` : ""}`).catch(() => undefined);
     } else if (cmd === "dis") {
-      await db.update(inboxItem).set({ status: "dismissed", processedBy: u.userId, processedAt: new Date() }).where(eq(inboxItem.id, itemId));
+      await db.update(inboxItem).set({ status: "dismissed", processedBy: u.userId, processedAt: new Date() })
+        .where(and(eq(inboxItem.id, itemId), sql`${inboxItem.status} <> 'done'`));
       await ctx.answerCallbackQuery({ text: "Отклонено" });
       await ctx.editMessageText("❌ Отклонено").catch(() => undefined);
     } else await ctx.answerCallbackQuery();

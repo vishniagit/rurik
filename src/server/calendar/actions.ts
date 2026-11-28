@@ -14,6 +14,7 @@ import { audit, logActivity } from "@/server/activity";
 import { notifyUsers } from "@/server/notify";
 import { storagePath } from "@/server/documents/storage";
 import { parseIcs } from "./ics";
+import { escHtml } from "@/lib/html";
 
 type R = { ok: boolean; error?: string; message?: string; fieldErrors?: Record<string, string>; url?: string };
 const rv = (clientId?: string | null) => { revalidatePath("/calendar"); revalidatePath("/deals", "layout"); if (clientId) revalidatePath(`/clients/${clientId}`); };
@@ -52,7 +53,7 @@ export async function saveEvent(id: string | null, form: FormData): Promise<R> {
     await db.insert(calendarEvent).values({ ...values, createdBy: me.id });
     const when = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", ...(d.allDay ? {} : { hour: "2-digit", minute: "2-digit" }) }).format(startAt);
     if (values.clientId) await logActivity({ clientId: values.clientId, dealId: values.dealId, type: "event", summary: `${d.title} — ${when}`, actorId: me.id });
-    await notifyUsers(attendees.filter((a) => a !== me.id), "assigned", `📅 ${me.name} пригласил(а) вас: <b>${d.title.replace(/[&<>]/g, "")}</b> — ${when}`, "/calendar");
+    await notifyUsers(attendees.filter((a) => a !== me.id), "assigned", `📅 ${escHtml(me.name)} пригласил(а) вас: <b>${escHtml(d.title)}</b> — ${when}`, "/calendar");
   }
   rv(values.clientId);
   return { ok: true, message: id ? "Событие сохранено" : "Событие создано" };
@@ -89,9 +90,12 @@ export async function importIcsDocument(documentId: string, clientId?: string | 
   const remind = (await getSetting("calendar")).value.defaultRemindMinutes;
   for (const ev of events) {
     if (ev.uid) {
-      const [dup] = await db.select({ id: calendarEvent.id }).from(calendarEvent).where(eq(calendarEvent.externalUid, ev.uid));
+      const [dup] = await db.select({ id: calendarEvent.id, attendeeIds: calendarEvent.attendeeIds, clientId: calendarEvent.clientId }).from(calendarEvent).where(eq(calendarEvent.externalUid, ev.uid));
       if (dup) {
-        await db.update(calendarEvent).set({ title: ev.summary, startAt: ev.start, endAt: ev.end, allDay: ev.allDay, location: ev.location, description: ev.description }).where(eq(calendarEvent.id, dup.id));
+        await db.update(calendarEvent).set({
+          title: ev.summary, startAt: ev.start, endAt: ev.end, allDay: ev.allDay, location: ev.location, description: ev.description,
+          attendeeIds: [...new Set([...dup.attendeeIds, me.id])], clientId: dup.clientId ?? clientId ?? null,
+        }).where(eq(calendarEvent.id, dup.id));
         continue;
       }
     }

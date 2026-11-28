@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth/session";
 import { activeUsers, clientOptions, dictionary, getClient, listStages } from "@/server/crm";
 import { listDocuments } from "@/server/documents/queries";
 import { listThreads, mailAccountsForUser } from "@/server/mail/queries";
+import { visibleAccountIds } from "@/server/mail/access";
 import { ClientCard } from "./client-card";
 
 export async function generateMetadata({ params }: PageProps<"/clients/[id]">): Promise<Metadata> {
@@ -20,7 +21,7 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
   if (!c) notFound();
   const [users, stages, sources, clients, docs, threads, accounts] = await Promise.all([
     activeUsers(), listStages(), dictionary("client_source"), clientOptions(), listDocuments({ clientId: id }),
-    listThreads({ clientId: id, box: "all" }, 50), mailAccountsForUser(me.id),
+    listThreads({ clientId: id, box: "all", accountIds: await visibleAccountIds(me) }, 50), mailAccountsForUser(me.id),
   ]);
   const iso = (d: Date | null) => d?.toISOString() ?? null;
   return (

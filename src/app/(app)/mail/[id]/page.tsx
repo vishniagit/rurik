@@ -1,21 +1,25 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getThread } from "@/server/mail/queries";
+import { requireUser } from "@/lib/auth/session";
+import { visibleAccountIds } from "@/server/mail/access";
 import { mailListData } from "../data";
 import { MailShell } from "../mail-shell";
 import { ThreadView } from "./thread-view";
 import { clientContext } from "@/server/mail/context";
 
 export async function generateMetadata({ params }: PageProps<"/mail/[id]">): Promise<Metadata> {
+  const me = await requireUser();
   const { id } = await params;
-  const t = /^[0-9a-f-]{36}$/.test(id) ? await getThread(id) : null;
+  const t = /^[0-9a-f-]{36}$/.test(id) ? await getThread(id, await visibleAccountIds(me)) : null;
   return { title: t?.subject || "Письмо" };
 }
 
 export default async function ThreadPage({ params, searchParams }: PageProps<"/mail/[id]">) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const [d, t] = await Promise.all([mailListData(await searchParams), getThread(id)]);
+  const d = await mailListData(await searchParams);
+  const t = await getThread(id, d.accountIds);
   if (!t) notFound();
   const ctx = t.clientId ? await clientContext(t.clientId) : null;
   return (

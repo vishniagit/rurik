@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, index, integer, pgTable, text, timestamp, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { bigint, index, integer, pgTable, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { user } from "./auth";
 import { client, deal } from "./crm";
 
@@ -59,5 +59,5 @@ export const documentVersion = pgTable(
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: ts("created_at").defaultNow().notNull(),
   },
-  (t) => [index("document_version_doc_idx").on(t.documentId, t.version)],
+  (t) => [uniqueIndex("document_version_doc_idx").on(t.documentId, t.version)],
 );
