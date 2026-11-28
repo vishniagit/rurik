@@ -1,0 +1,86 @@
+"use client";
+
+import Link from "next/link";
+import { useState, useTransition } from "react";
+import { Bot, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { formatDateTime } from "@/lib/format";
+import { saveTelegramSettings } from "@/server/telegram/actions";
+
+type S = { intakeEnabled: boolean; transcribeVoice: boolean; whisperModel: "base" | "small" | "medium" };
+const MODEL_LABEL = { base: "Быстрая (base) — качество ниже", small: "Сбалансированная (small) — рекомендуется", medium: "Точная (medium) — медленнее" };
+
+export function TelegramSettingsForm({ settings, bot, whisperBinary, models, linked }: {
+  settings: S; bot: string | null; whisperBinary: boolean; models: { id: S["whisperModel"]; installed: boolean }[];
+  linked: { name: string; username: string | null; linkedAt: string }[];
+}) {
+  const [v, setV] = useState(settings);
+  const [pending, start] = useTransition();
+  return (
+    <div className="grid gap-4">
+      {!bot ? (
+        <div className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">Сначала добавьте токен бота в <Link href="/settings/integrations" className="font-medium underline">Подключения</Link>.</div>
+      ) : null}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Bot className="size-5" />Бот {bot ? `@${bot}` : ""}</CardTitle>
+          <CardDescription>Что бот принимает от сотрудников</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <FieldGroup>
+            <Field orientation="horizontal">
+              <Switch id="tg-intake" checked={v.intakeEnabled} onCheckedChange={(x) => setV({ ...v, intakeEnabled: x })} />
+              <div>
+                <FieldLabel htmlFor="tg-intake">Принимать сообщения, фото и файлы во «Входящие»</FieldLabel>
+                <FieldDescription>Сотрудник пишет боту о клиенте — Рюрик разбирает и раскладывает по карточкам.</FieldDescription>
+              </div>
+            </Field>
+            <Field orientation="horizontal">
+              <Switch id="tg-voice" checked={v.transcribeVoice} onCheckedChange={(x) => setV({ ...v, transcribeVoice: x })} />
+              <div>
+                <FieldLabel htmlFor="tg-voice">Расшифровывать голосовые сообщения</FieldLabel>
+                <FieldDescription>
+                  Речь распознаётся прямо на CompDeb (whisper.cpp), никуда не отправляется.
+                  {whisperBinary ? "" : " Модуль распознавания не установлен."}
+                </FieldDescription>
+              </div>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="tg-model">Модель распознавания</FieldLabel>
+              <Select value={v.whisperModel} onValueChange={(x) => setV({ ...v, whisperModel: x as S["whisperModel"] })}>
+                <SelectTrigger id="tg-model" className="max-w-sm"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {models.map((m) => <SelectItem key={m.id} value={m.id} disabled={!m.installed}>{MODEL_LABEL[m.id]}{m.installed ? "" : " — не загружена"}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </Field>
+          </FieldGroup>
+        </CardContent>
+        <CardFooter className="mt-5 border-t pt-5">
+          <Button disabled={pending} onClick={() => start(async () => { const r = await saveTelegramSettings(v); (r.ok ? toast.success : toast.error)(r.message ?? r.error ?? ""); })}>
+            {pending ? <Loader2 className="animate-spin" /> : null}Сохранить
+          </Button>
+        </CardFooter>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Подключённые сотрудники</CardTitle>
+          <CardDescription>Каждый подключает себя сам в Профиле</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-1 text-sm">
+          {linked.length === 0 ? <p className="text-muted-foreground">Пока никто не подключил Telegram.</p> : linked.map((l) => (
+            <div key={l.name + l.linkedAt} className="flex items-center justify-between gap-2 py-1">
+              <span>{l.name}{l.username ? <span className="text-muted-foreground"> · @{l.username}</span> : null}</span>
+              <span className="text-xs text-muted-foreground">{formatDateTime(l.linkedAt)}</span>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

@@ -8,7 +8,8 @@ export default async function globalSetup() {
   const sql = postgres(TEST_DB, { max: 1 });
   await sql`TRUNCATE "user", session, account, verification, push_subscription, app_setting, mail_account,
     client, contact, deal, task, note, activity, audit_log, folder, document, document_version,
-    mail_thread, mail_message, mail_sync_state, inbox_item, ai_feedback, calendar_event CASCADE`;
+    mail_thread, mail_message, mail_sync_state, inbox_item, ai_feedback, calendar_event,
+    telegram_account, telegram_link_code, telegram_item_message CASCADE`;
   // Fresh GreenMail (test mail server) for mail specs.
   execFileSync("docker", ["compose", "-f", "compose.dev.yaml", "--env-file", ".env", "--profile", "test", "up", "-d", "--force-recreate", "greenmail"], { stdio: "ignore" });
   rmSync(TEST_FILES, { recursive: true, force: true });

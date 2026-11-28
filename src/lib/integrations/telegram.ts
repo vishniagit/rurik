@@ -5,7 +5,8 @@ type GetMe = { ok: boolean; result?: { username: string; first_name: string }; d
 
 export async function checkTelegram(token: string, proxyUrl?: string | null) {
   try {
-    const res = await httpFetch(`https://api.telegram.org/bot${token}/getMe`, {}, { proxyUrl });
+    const root = process.env.TELEGRAM_API_ROOT ?? "https://api.telegram.org";
+    const res = await httpFetch(`${root}/bot${token}/getMe`, {}, { proxyUrl });
     const body = (await res.json()) as GetMe;
     if (body.ok && body.result) {
       return { ok: true, username: body.result.username, name: body.result.first_name, message: `Бот @${body.result.username} на связи.` };

@@ -9,6 +9,7 @@ import { getSetting } from "@/lib/settings/store";
 import { anthropicClient } from "@/lib/integrations/anthropic";
 import { storagePath } from "@/server/documents/storage";
 import { applySuggestion } from "@/server/inbox/apply";
+import { afterAnalysis } from "@/server/inbox/notify";
 
 const MAX_BODY = 20_000;
 const MAX_DOC_TEXT = 8_000;
@@ -118,10 +119,12 @@ export async function analyzeInboxItem(itemId: string) {
     if (ai.value.autoApply && confident && suggestion.category !== "spam") {
       await applySuggestion(itemId, suggestion, { userId: item.userId, actionIndexes: suggestion.actions.map((_, i) => i), auto: true });
     }
+    await afterAnalysis(itemId).catch((e) => console.error("afterAnalysis failed", e));
     return { status: "suggested", tokens, category: suggestion.category };
   } catch (e) {
     const message = (e as Error).message.slice(0, 500);
     await db.update(inboxItem).set({ status: "error", aiError: message }).where(eq(inboxItem.id, itemId));
+    await afterAnalysis(itemId).catch(() => undefined);
     throw e;
   }
 }

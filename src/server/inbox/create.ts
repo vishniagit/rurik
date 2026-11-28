@@ -19,7 +19,11 @@ export async function createInboxItem(input: {
     source: input.source, sourceRef: input.sourceRef ?? null, title: input.title.slice(0, 300) || "(без темы)", body: input.body.slice(0, 100_000),
     fromLabel: input.fromLabel ?? null, documentIds: input.documentIds ?? [], userId: input.userId ?? null, clientId: input.clientId ?? null,
   }).returning({ id: inboxItem.id });
-  if (input.analyze !== false) await queueAnalysis(row.id);
+  const queued = input.analyze !== false ? await queueAnalysis(row.id) : false;
+  if (!queued) {
+    const { afterAnalysis } = await import("./notify");
+    await afterAnalysis(row.id).catch(() => undefined);
+  }
   return row.id;
 }
 

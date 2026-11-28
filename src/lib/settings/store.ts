@@ -14,7 +14,10 @@ export type SettingsMap = {
     secret: { apiKey?: string };
   };
   telegram: {
-    value: { botUsername?: string; botName?: string; proxyUrl?: string; lastCheck?: CheckStatus };
+    value: {
+      botUsername?: string; botName?: string; proxyUrl?: string; lastCheck?: CheckStatus;
+      intakeEnabled: boolean; transcribeVoice: boolean; whisperModel: "base" | "small" | "medium";
+    };
     secret: { token?: string };
   };
   mail: {
@@ -34,7 +37,7 @@ export type SettingKey = keyof SettingsMap;
 
 const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
   ai: { model: "claude-opus-5-5", enabled: true, autoApply: false, autoApplyConfidence: 0.9, instructions: "", analyzeEmails: true, monthlyBudgetUsd: 0 },
-  telegram: {},
+  telegram: { intakeEnabled: true, transcribeVoice: true, whisperModel: "small" },
   domain: { targetIp: "10.77.0.14" },
   documents: { maxUploadMb: 200, ocrEnabled: true, ocrLangs: "rus+eng" },
   mail: { syncIntervalMin: 2, loadRemoteImages: false, autoLinkClients: true },

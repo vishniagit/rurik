@@ -4,6 +4,11 @@ import { requireUser } from "@/lib/auth/session";
 import { ROLE_LABELS } from "@/lib/auth/permissions";
 import { cookies } from "next/headers";
 import { APPEARANCE_COOKIE, parseAppearance } from "@/lib/appearance";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { telegramAccount } from "@/db/schema";
+import { getSetting } from "@/lib/settings/store";
+import { TelegramProfile } from "@/components/settings/telegram-profile";
 import { AppearancePicker, NameForm, PasswordForm, ThemePicker } from "./profile-forms";
 
 export const metadata: Metadata = { title: "Профиль" };
@@ -11,6 +16,7 @@ export const metadata: Metadata = { title: "Профиль" };
 export default async function ProfilePage() {
   const user = await requireUser();
   const look = parseAppearance((await cookies()).get(APPEARANCE_COOKIE)?.value);
+  const [tg, [acc]] = await Promise.all([getSetting("telegram"), db.select().from(telegramAccount).where(eq(telegramAccount.userId, user.id))]);
   return (
     <div className="grid gap-4">
       <Card>
@@ -45,11 +51,12 @@ export default async function ProfilePage() {
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>Уведомления</CardTitle>
-          <CardDescription>
-            Push-уведомления на это устройство появятся на этапе 7 — для них нужен HTTPS-адрес приложения.
-          </CardDescription>
+          <CardTitle>Telegram</CardTitle>
+          <CardDescription>Уведомления и приём информации о клиентах через бота</CardDescription>
         </CardHeader>
+        <CardContent>
+          <TelegramProfile botUsername={tg.secret.token ? tg.value.botUsername ?? null : null} linked={acc ? { username: acc.username } : null} prefs={acc?.prefs ?? null} />
+        </CardContent>
       </Card>
     </div>
   );

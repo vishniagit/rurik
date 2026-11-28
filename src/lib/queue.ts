@@ -8,6 +8,7 @@ export type JobMap = {
   "mail.send": { outboxId: string };
   "inbox.analyze": { itemId: string };
   "telegram.notify": { userId: string; text: string; url?: string };
+  "telegram.inboxResult": { itemId: string };
   "reminders.tick": Record<string, never>;
   "backup.run": Record<string, never>;
 };

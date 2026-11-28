@@ -13,6 +13,8 @@ export const TEST_FILES = "/srv/ryurik/files-e2e";
 const TEST_ENV = {
   ...env, DATABASE_URL: TEST_DB, RYURIK_E2E: "1", RYURIK_QUEUE: "ryurik-e2e", FILES_DIR: TEST_FILES,
   ANTHROPIC_BASE_URL: "http://127.0.0.1:3199",
+  TELEGRAM_API_ROOT: "http://127.0.0.1:3198",
+  TELEGRAM_SYNC_MS: "2000",
 };
 const PORT = 3100;
 
@@ -34,6 +36,12 @@ export default defineConfig({
     { name: "mobile", use: { ...devices["Pixel 7"], viewport: { width: 390, height: 844 } }, testMatch: /mobile\.spec/ },
   ],
   webServer: [
+    {
+      command: "node tests/e2e/fake-telegram.mjs",
+      wait: { stdout: /fake telegram listening/ },
+      timeout: 20_000,
+      reuseExistingServer: false,
+    },
     {
       command: "node tests/e2e/fake-anthropic.mjs",
       wait: { stdout: /fake anthropic listening/ },

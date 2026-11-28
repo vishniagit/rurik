@@ -196,6 +196,10 @@ export async function saveTask(id: string | null, form: FormData): Promise<CrmRe
   if (id) await db.update(task).set(values).where(eq(task.id, id));
   else {
     const [t] = await db.insert(task).values({ ...values, createdBy: me.id }).returning({ id: task.id });
+    if (values.assigneeId && values.assigneeId !== me.id) {
+      const { notifyUsers } = await import("@/server/notify");
+      await notifyUsers([values.assigneeId], "assigned", `📝 ${me.name} поручил(а) вам задачу: <b>${d.title.replace(/[&<>]/g, "")}</b>`, "/tasks").catch(() => undefined);
+    }
     if (values.clientId) await logActivity({ clientId: values.clientId, dealId: values.dealId, type: "task_created", summary: d.title, refType: "task", refId: t.id, actorId: me.id });
   }
   revalidateCrm(values.clientId);
