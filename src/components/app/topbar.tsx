@@ -6,6 +6,7 @@ import { LogoMark } from "@/components/brand/logo";
 import { findNavItem } from "@/config/nav";
 import type { CurrentUser } from "@/lib/auth/session";
 import { CommandMenu } from "./command-menu";
+import { NotificationBell } from "./notification-bell";
 import { UserMenu } from "./user-menu";
 
 export function Topbar({ user }: { user: CurrentUser }) {
@@ -19,6 +20,7 @@ export function Topbar({ user }: { user: CurrentUser }) {
       <span className="hidden min-w-0 truncate border-l pl-3 text-sm font-medium lg:block">{current?.title ?? "Рюрик"}</span>
       <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2">
         <CommandMenu />
+        <NotificationBell />
         <div className="lg:hidden">
           <UserMenu user={user} variant="topbar" />
         </div>

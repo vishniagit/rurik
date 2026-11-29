@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { Building2, FileText, Handshake, ListChecks, LogOut, Mail, Monitor, Moon, Search, Sun, Wallet } from "lucide-react";
+import { Building2, FileText, Handshake, ListChecks, LogOut, Mail, Monitor, Moon, Search, Sun, Wallet, ListPlus } from "lucide-react";
 import { KIND_SHORT } from "@/lib/billing/calc";
-import { globalSearch } from "@/server/crm-actions";
+import { globalSearch, quickTask } from "@/server/crm-actions";
+import { toast } from "sonner";
 import {
   Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator,
 } from "@/components/ui/command";
@@ -20,12 +21,14 @@ export function CommandMenu() {
   const { setTheme } = useTheme();
   const signOut = useSignOut();
   const [query, setQuery] = useState("");
+  const [foundFor, setFoundFor] = useState("");
   const [found, setFound] = useState<Awaited<ReturnType<typeof globalSearch>>>({ clients: [], deals: [], tasks: [], docs: [], mail: [], billing: [] });
 
   useEffect(() => {
     const q = query.trim();
     const t = setTimeout(async () => {
       setFound(q.length < 2 ? { clients: [], deals: [], tasks: [], docs: [], mail: [], billing: [] } : await globalSearch(q));
+      setFoundFor(q);
     }, 200);
     return () => clearTimeout(t);
   }, [query]);
@@ -147,6 +150,14 @@ export function CommandMenu() {
           <CommandGroup heading="Аккаунт">
             <CommandItem value="выйти выход logout" onSelect={() => run(signOut)}><LogOut />Выйти</CommandItem>
           </CommandGroup>
+          {query.trim().length >= 3 && foundFor === query.trim() ? (
+            <CommandGroup heading="Быстрые действия" forceMount>
+              <CommandItem value="quick-task-new" forceMount onSelect={() => run(() => { void quickTask(query).then((r) => (r.ok ? toast.success(r.message ?? "Задача создана") : toast.error(r.error ?? ""))).then(() => router.refresh()); })}>
+                <ListPlus />
+                <span className="truncate">Создать задачу: «{query.trim()}»</span>
+              </CommandItem>
+            </CommandGroup>
+          ) : null}
         </CommandList>
         </Command>
       </CommandDialog>

@@ -15,7 +15,7 @@ type Handler = (data: never, job: Job) => Promise<unknown>;
 export const handlers: Partial<Record<JobName, Handler>> = {
   "mail.sync": ((d: JobMap["mail.sync"]) => (d.accountId ? syncAccount(d.accountId) : syncAll())) as Handler,
   "inbox.analyze": ((d: JobMap["inbox.analyze"]) => analyzeInboxItem(d.itemId)) as Handler,
-  "telegram.notify": ((d: JobMap["telegram.notify"]) => sendNotification(d.userId, d.text, d.url)) as Handler,
+  "telegram.notify": ((d: JobMap["telegram.notify"]) => sendNotification(d.userId, d.text, d.url, d.buttons)) as Handler,
   "telegram.inboxResult": ((d: JobMap["telegram.inboxResult"]) => reportInboxResult(d.itemId)) as Handler,
   "reminders.tick": (() => remindersTick()) as Handler,
   "backup.run": (() => runBackup()) as Handler,

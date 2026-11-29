@@ -6,15 +6,16 @@ import { PageHeader } from "@/components/app/page-header";
 import { requireUser } from "@/lib/auth/session";
 import { formatMoney, plural } from "@/lib/crm/constants";
 import { formatAgo } from "@/lib/format";
-import { reportsData } from "@/server/reports";
+import { reportsData, moneyReport } from "@/server/reports";
+import { ownerScope } from "@/server/scope";
 
 export const metadata: Metadata = { title: "Отчёты" };
 const monthLabel = (m: string) => new Intl.DateTimeFormat("ru-RU", { month: "short", timeZone: "UTC" }).format(new Date(`${m}-15T00:00:00Z`)).replace(".", "");
 const SOURCE = { email: "Почта", telegram: "Telegram", manual: "Вручную", document: "Документы" } as Record<string, string>;
 
 export default async function ReportsPage() {
-  await requireUser();
-  const r = await reportsData(6);
+  const me = await requireUser();
+  const [r, money] = await Promise.all([reportsData(6), moneyReport(6, await ownerScope(me))]);
   const total = r.revenue.reduce((a, x) => a + x.sum, 0);
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
@@ -33,6 +34,14 @@ export default async function ReportsPage() {
         <Card>
           <CardHeader><CardTitle className="text-base">Выручка по выигранным сделкам</CardTitle><CardDescription>По месяцам закрытия, ₽</CardDescription></CardHeader>
           <CardContent><ColumnChart title="Выручка по месяцам" data={r.revenue.map((x) => ({ label: monthLabel(x.m), value: x.sum, display: formatMoney(x.sum), hint: `${x.n} ${plural(x.n, "сделка", "сделки", "сделок")}` }))} /></CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle className="text-base">Поступления денег</CardTitle><CardDescription>Оплаты по месяцам, ₽ (под столбцом — сколько выставлено счетов)</CardDescription></CardHeader>
+          <CardContent><ColumnChart title="Поступления по месяцам" data={money.months.map((x) => ({ label: monthLabel(x.m), value: x.paid, display: formatMoney(x.paid), hint: `выставлено ${formatMoney(x.invoiced)}` }))} /></CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle className="text-base">Воронка сейчас</CardTitle><CardDescription>Сделки в работе по этапам</CardDescription></CardHeader>
+          <CardContent><BarList title="Воронка по этапам" data={money.funnel.map((x) => ({ label: x.name, value: x.sum, display: `${x.n} · ${formatMoney(x.sum)}` }))} /></CardContent>
         </Card>
         <Card>
           <CardHeader><CardTitle className="text-base">Доля выигранных сделок</CardTitle><CardDescription>Выиграно из закрытых за месяц, %</CardDescription></CardHeader>

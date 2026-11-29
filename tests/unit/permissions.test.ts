@@ -4,8 +4,8 @@ import { loginErrorMessage } from "@/lib/auth/messages";
 import { findNavItem, NAV_MAIN } from "@/config/nav";
 
 describe("roles", () => {
-  it("knows exactly admin and manager", () => {
-    expect(Object.keys(roles).sort()).toEqual(["admin", "manager"]);
+  it("knows exactly admin, manager and observer", () => {
+    expect(Object.keys(roles).sort()).toEqual(["admin", "manager", "observer"]);
     expect(isRole("admin")).toBe(true);
     expect(isRole("owner")).toBe(false);
     expect(ROLE_LABELS.manager).toBe("Менеджер");

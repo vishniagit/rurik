@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { client, contact, deal, note, pipelineStage, task } from "@/db/schema";
 import { requireRole, requireUser, requireWriter } from "@/lib/auth/session";
 import {
-  clientFormSchema, contactFormSchema, dealFormSchema, moscowToUtc, nextOccurrence, noteFormSchema, stageFormSchema, taskFormSchema,
+  clientFormSchema, contactFormSchema, dealFormSchema, moscowToUtc, noteFormSchema, stageFormSchema, taskFormSchema,
 } from "@/lib/validation/crm";
 import { toFieldErrors, type FieldErrors } from "@/lib/validation/users";
 import { audit, logActivity } from "@/server/activity";
@@ -244,23 +244,23 @@ export async function saveTask(id: string | null, form: FormData): Promise<CrmRe
 export async function toggleTask(id: string, done: boolean): Promise<CrmResult> {
   const me = await requireWriter();
   if (!(await taskInScope(me, id))) return { ok: false, error: "Нет доступа к этому клиенту" };
-  const [t] = await db.update(task).set({ status: done ? "done" : "open", completedAt: done ? new Date() : null })
-    .where(and(eq(task.id, id), eq(task.status, done ? "open" : "done"))).returning();
-  if (!t) return { ok: true };
-  if (t?.clientId && done) await logActivity({ clientId: t.clientId, dealId: t.dealId, type: "task_done", summary: t.title, refType: "task", refId: t.id, actorId: me.id });
-  if (t && done && t.recurrence && t.dueAt) {
-    // Recurring: create the next occurrence (once — the finished one no longer repeats).
-    const [claimed] = await db.update(task).set({ recurrence: null }).where(and(eq(task.id, t.id), sql`${task.recurrence} is not null`)).returning({ id: task.id });
-    if (!claimed) return { ok: true };
-    let next = nextOccurrence(t.dueAt, t.recurrence);
-    while (next.getTime() < Date.now() - 86_400_000) next = nextOccurrence(next, t.recurrence);
-    await db.insert(task).values({
-      title: t.title, description: t.description, dueAt: next, dueHasTime: t.dueHasTime, priority: t.priority, recurrence: t.recurrence,
-      assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, createdBy: t.createdBy,
-    });
-  }
+  const { setTaskDone } = await import("@/server/tasks");
+  const t = await setTaskDone(id, done, me.id);
   revalidateCrm(t?.clientId);
   return { ok: true };
+}
+
+/** «Создать задачу» from the command palette: date and client are taken from the phrase. */
+export async function quickTask(text: string): Promise<CrmResult> {
+  const me = await requireWriter();
+  const clean = text.trim();
+  if (clean.length < 2 || clean.length > 300) return { ok: false, error: "Напишите, что сделать" };
+  const { createTaskFromText } = await import("@/server/tasks");
+  const { ownerScope } = await import("@/server/scope");
+  const r = await createTaskFromText(me.id, clean, { scopeOwner: await ownerScope(me) });
+  revalidateCrm(r.task.clientId);
+  const when = r.parsed.date ? ` на ${r.parsed.date.split("-").reverse().join(".")}${r.parsed.time ? ` в ${r.parsed.time}` : ""}` : "";
+  return { ok: true, message: `Задача создана${when}${r.clientName ? ` · ${r.clientName}` : ""}` };
 }
 
 export async function deleteTask(id: string): Promise<CrmResult> {

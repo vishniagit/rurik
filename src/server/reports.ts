@@ -4,6 +4,33 @@ import { db } from "@/db";
 
 const M = (col: string) => sql.raw(`to_char(date_trunc('month', ${col} at time zone 'Europe/Moscow'), 'YYYY-MM')`);
 
+/** The last `months` months as YYYY-MM, by Moscow time. */
+function monthKeys(months: number) {
+  const [y, m] = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(new Date()).split("-").map(Number);
+  return Array.from({ length: months }, (_, i) => new Date(Date.UTC(y, m - 1 - (months - 1 - i), 15)).toISOString().slice(0, 7));
+}
+
+/** Money actually received (payments) and invoiced, by month, plus the open-deal funnel. */
+export async function moneyReport(months = 6, scopeOwner: string | null = null) {
+  const own = (col: string) => (scopeOwner ? sql`and ${sql.raw(col)} in (select id from client where owner_id = ${scopeOwner})` : sql``);
+  const since = sql`(date_trunc('month', now() at time zone 'Europe/Moscow') - make_interval(months => ${months - 1}))::date`;
+  const [paid, invoiced, funnel] = await Promise.all([
+    db.execute<{ m: string; sum: string }>(sql`select to_char(p.date, 'YYYY-MM') m, sum(p.amount)::text sum from payment p where p.date >= ${since} ${own("p.client_id")} group by 1`),
+    db.execute<{ m: string; sum: string }>(sql`select to_char(b.date, 'YYYY-MM') m, sum(b.total)::text sum from billing_doc b
+      where b.kind = 'invoice' and b.deleted_at is null and b.status <> 'cancelled' and b.date >= ${since} ${own("b.client_id")} group by 1`),
+    db.execute<{ name: string; n: number; sum: string }>(sql`select s.name, count(d.id)::int n, coalesce(sum(d.amount), 0)::text sum
+      from pipeline_stage s left join deal d on d.stage_id = s.id and d.deleted_at is null ${scopeOwner ? sql`and (d.owner_id = ${scopeOwner} or d.client_id in (select id from client where owner_id = ${scopeOwner}))` : sql``}
+      where s.kind = 'open' group by s.id, s.name, s.position order by s.position`),
+  ]);
+  const keys = monthKeys(months);
+  const p = new Map(paid.map((r) => [r.m, Number(r.sum)]));
+  const inv = new Map(invoiced.map((r) => [r.m, Number(r.sum)]));
+  return {
+    months: keys.map((m) => ({ m, paid: p.get(m) ?? 0, invoiced: inv.get(m) ?? 0 })),
+    funnel: funnel.map((f) => ({ name: f.name, n: f.n, sum: Number(f.sum) })),
+  };
+}
+
 export async function reportsData(months = 6) {
   const since = sql`date_trunc('month', now() at time zone 'Europe/Moscow') - make_interval(months => ${months - 1})`;
   const [revenue, winrate, perUser, sources, dormant, cycle] = await Promise.all([
@@ -34,12 +61,7 @@ export async function reportsData(months = 6) {
       from deal d join pipeline_stage s on s.id = d.stage_id where s.kind = 'won' and d.closed_at is not null and d.deleted_at is null`),
   ]);
   // Fill missing months with zeros so the x-axis is continuous.
-  const keys: string[] = [];
-  const now = new Date();
-  for (let i = months - 1; i >= 0; i--) {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 15));
-    keys.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`);
-  }
+  const keys = monthKeys(months);
   const rev = new Map(revenue.map((r) => [r.m, r]));
   const wr = new Map(winrate.map((r) => [r.m, r]));
   return {

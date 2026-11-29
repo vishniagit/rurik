@@ -7,7 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { Bot, GrammyError, InlineKeyboard, type Context } from "grammy";
 import type { Message } from "grammy/types";
 import { HttpsProxyAgent } from "https-proxy-agent";
-import { and, asc, eq, gt, ilike, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { calendarEvent, client, inboxItem, task, telegramAccount, telegramItemMessage, telegramLinkCode, user } from "@/db/schema";
 import { ACTION_LABELS, CATEGORY_LABELS, type AiSuggestion } from "@/lib/ai/schema";
@@ -18,6 +18,7 @@ import { applySuggestion } from "@/server/inbox/apply";
 import { createInboxItem } from "@/server/inbox/create";
 import { appLink } from "@/server/notify";
 import { transcribe } from "./transcribe";
+import { EXTRA_COMMANDS, registerExtra } from "./extra";
 
 let bot: Bot | null = null;
 let currentToken: string | null = null;
@@ -111,12 +112,18 @@ export async function reportInboxResult(itemId: string) {
   return { ok: true };
 }
 
-export async function sendNotification(userId: string, text: string, url?: string) {
+export async function sendNotification(userId: string, text: string, url?: string, buttons?: { text: string; data: string }[]) {
   if (!bot) return { skipped: "no bot" };
   const [acc] = await db.select({ chatId: telegramAccount.chatId }).from(telegramAccount).where(eq(telegramAccount.userId, userId));
   if (!acc) return { skipped: "not linked" };
-  const kb = url && /^https:\/\//.test(url) ? new InlineKeyboard().url("Открыть в Рюрике", url) : undefined;
-  await bot.api.sendMessage(acc.chatId, text + (url && !kb ? `\n${url}` : ""), { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } });
+  const link = url && /^https:\/\//.test(url) ? url : null;
+  let kb: InlineKeyboard | undefined;
+  if (buttons?.length || link) {
+    kb = new InlineKeyboard();
+    for (const b of buttons ?? []) kb.text(b.text, b.data);
+    if (link) kb.row().url("Открыть в Рюрике", link);
+  }
+  await bot.api.sendMessage(acc.chatId, text + (url && !link ? `\n${url}` : ""), { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } });
   return { ok: true };
 }
 
@@ -201,7 +208,7 @@ function buildBot(token: string, proxy: string | null) {
         .onConflictDoUpdate({ target: telegramAccount.userId, set: { chatId: ctx.chat.id, username: ctx.from?.username, firstName: ctx.from?.first_name, linkedAt: new Date() } });
       await db.delete(telegramLinkCode).where(eq(telegramLinkCode.userId, row.userId));
       const [u] = await db.select({ name: user.name }).from(user).where(eq(user.id, row.userId));
-      return void ctx.reply(`Готово, ${u?.name ?? ""}! Telegram подключён к Рюрику.\n\nПрисылайте сюда текст, голосовые, фото и файлы о клиентах — я разберу и разложу по карточкам. Команды: /today — дела на сегодня, /find — найти клиента, /help — помощь.`);
+      return void ctx.reply(`Готово, ${u?.name ?? ""}! Telegram подключён к Рюрику.\n\nПрисылайте сюда текст, голосовые, фото и файлы о клиентах — я разберу и разложу по карточкам. Команды: /task — поставить задачу, /today — дела на сегодня, /help — все возможности.`);
     }
     const linked = await linkedUser(ctx.chat.id);
     return void ctx.reply(linked ? "Вы уже подключены. /help — что я умею." : "Это бот Рюрика. Чтобы подключиться, откройте Рюрик → Настройки → Профиль → «Подключить Telegram».");
@@ -210,8 +217,10 @@ function buildBot(token: string, proxy: string | null) {
   b.command("help", (ctx) => ctx.reply([
     "Что я умею:",
     "• Пришлите текст, голосовое, фото, документ или перешлите сообщение — я создам запись во «Входящих» и предложу клиента и действия.",
-    "• /today — задачи и события на сегодня",
-    "• /find название — найти клиента",
+    "• /task позвонить Ромашке завтра в 15:00 — поставить задачу (дата и клиент берутся из текста)",
+    "• /today — дела на сегодня, /week — на неделю",
+    "• /client название — карточка клиента с кнопками «Задача» и «Заметка»",
+    "• /debts — кто сколько должен, /chats — сообщения клиентов без ответа",
     "• ? вопрос (или /ask вопрос) — спросить помощника: «? кто должен больше всех», «? что с Ромашкой»",
     "• Уведомления о письмах, задачах и встречах настраиваются в профиле Рюрика.",
   ].join("\n")));
@@ -230,14 +239,7 @@ function buildBot(token: string, proxy: string | null) {
   const me = (ctx: Context) => (ctx as Context & { ryurik: { userId: string; name: string; role: string | null } }).ryurik;
 
   b.command("today", async (ctx) => ctx.reply(await todayText(me(ctx).userId), { parse_mode: "HTML" }));
-  b.command("find", async (ctx) => {
-    const q = ctx.match?.trim();
-    if (!q) return void ctx.reply("Напишите так: /find Ромашка");
-    const rows = await db.select({ id: client.id, name: client.name, phone: client.phone }).from(client)
-      .where(and(isNull(client.deletedAt), ilike(client.name, `%${q}%`))).limit(8);
-    if (!rows.length) return void ctx.reply("Не нашёл таких клиентов.");
-    await ctx.reply(rows.map((r) => `• <b>${esc(r.name)}</b>${r.phone ? ` ${esc(r.phone)}` : ""}${linkOk() ? `\n  ${appLink(`/clients/${r.id}`)}` : ""}`).join("\n"), { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
-  });
+  registerExtra(b, me);
 
   const askViaQueue = async (ctx: Context, question: string) => {
     if (!question) return void ctx.reply("Напишите вопрос после знака «?», например: ? какие счета просрочены");
@@ -349,7 +351,7 @@ export async function syncTelegramBot() {
   bot = buildBot(token, proxy);
   await bot.api.setMyCommands([
     { command: "today", description: "Задачи и события на сегодня" },
-    { command: "find", description: "Найти клиента" },
+    ...EXTRA_COMMANDS,
     { command: "ask", description: "Спросить помощника по базе" },
     { command: "help", description: "Что умеет бот" },
   ]).catch((e) => console.error("setMyCommands failed", e.message));

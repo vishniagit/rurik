@@ -1,6 +1,6 @@
 import { and, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { calendarEvent, client, task, telegramAccount } from "@/db/schema";
+import { calendarEvent, client, task, telegramAccount, user } from "@/db/schema";
 import { notifyUsers } from "@/server/notify";
 
 const fmt = (d: Date) => new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", hour: "2-digit", minute: "2-digit" }).format(d);
@@ -18,7 +18,8 @@ export async function remindersTick() {
     .where(and(eq(task.status, "open"), eq(task.dueHasTime, true), isNull(task.remindedAt), lte(task.dueAt, new Date(now.getTime() + 10 * 60_000)), gt(task.dueAt, new Date(now.getTime() - 60 * 60_000))));
   for (const t of dueTasks) {
     await db.update(task).set({ remindedAt: now }).where(eq(task.id, t.id));
-    sent += await notifyUsers([t.assigneeId], "taskReminders", `⏰ <b>${esc(t.title)}</b> — в ${fmt(t.dueAt!)}${t.clientName ? `\nКлиент: ${esc(t.clientName)}` : ""}`, t.clientId ? `/clients/${t.clientId}` : "/tasks");
+    sent += await notifyUsers([t.assigneeId], "taskReminders", `⏰ <b>${esc(t.title)}</b> — в ${fmt(t.dueAt!)}${t.clientName ? `\nКлиент: ${esc(t.clientName)}` : ""}`, t.clientId ? `/clients/${t.clientId}` : "/tasks",
+      [{ text: "✅ Выполнено", data: `td:${t.id}` }, { text: "⏰ +1 час", data: `th:${t.id}` }, { text: "📅 Завтра", data: `tt:${t.id}` }]);
   }
 
   // Events: remind remindMinutes before start.
@@ -37,10 +38,13 @@ export async function remindersTick() {
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(now);
   const accounts = await db.select().from(telegramAccount);
   const { todayText } = await import("@/server/telegram/bot");
+  const { digestExtras } = await import("@/server/telegram/extra");
   for (const a of accounts) {
     if (!a.prefs.digest || a.prefs.digestHour !== hour || a.lastDigestOn === today) continue;
     await db.update(telegramAccount).set({ lastDigestOn: today }).where(eq(telegramAccount.userId, a.userId));
-    sent += await notifyUsers([a.userId], "digest", `☀️ <b>Доброе утро! План на сегодня</b>\n${await todayText(a.userId)}`, "/tasks");
+    const [u] = await db.select({ role: user.role }).from(user).where(eq(user.id, a.userId));
+    const extras = await digestExtras(a.userId, u?.role ?? "manager").catch(() => "");
+    sent += await notifyUsers([a.userId], "digest", `☀️ <b>Доброе утро! План на сегодня</b>\n${await todayText(a.userId)}${extras ? `\n\n${extras}` : ""}`, "/tasks");
   }
   return { sent };
 }

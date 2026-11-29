@@ -58,8 +58,9 @@ export async function getBillingDoc(id: string, scopeOwner: string | null = null
   return { ...row, payments, related, base: base[0] ?? null };
 }
 
-export async function listPayments(f: { unlinked?: boolean; q?: string }, limit = 300) {
+export async function listPayments(f: { unlinked?: boolean; q?: string; scopeOwner?: string | null }, limit = 300) {
   const where: SQL[] = [];
+  if (f.scopeOwner) where.push(sql`${payment.clientId} in (select id from client where owner_id = ${f.scopeOwner})`);
   if (f.unlinked) where.push(isNull(payment.invoiceId));
   if (f.q?.trim()) where.push(or(ilike(payment.payerName, `%${f.q.trim()}%`), ilike(payment.purpose, `%${f.q.trim()}%`), ilike(payment.payerInn, `%${f.q.trim()}%`))!);
   return db.select({
@@ -69,10 +70,10 @@ export async function listPayments(f: { unlinked?: boolean; q?: string }, limit 
     .where(where.length ? and(...where) : undefined).orderBy(desc(payment.date), desc(payment.createdAt)).limit(limit);
 }
 
-export async function openInvoices(clientId?: string | null) {
+export async function openInvoices(clientId?: string | null, scopeOwner: string | null = null) {
   return db.select({ id: billingDoc.id, number: billingDoc.number, date: billingDoc.date, total: billingDoc.total, paidTotal: billingDoc.paidTotal, clientName: client.name })
     .from(billingDoc).innerJoin(client, eq(client.id, billingDoc.clientId))
-    .where(and(eq(billingDoc.kind, "invoice"), isNull(billingDoc.deletedAt), inArray(billingDoc.status, ["draft", "sent", "partial"]), clientId ? eq(billingDoc.clientId, clientId) : undefined))
+    .where(and(eq(billingDoc.kind, "invoice"), isNull(billingDoc.deletedAt), inArray(billingDoc.status, ["draft", "sent", "partial"]), clientId ? eq(billingDoc.clientId, clientId) : undefined, scopeOwner ? eq(client.ownerId, scopeOwner) : undefined))
     .orderBy(desc(billingDoc.date)).limit(200);
 }
 

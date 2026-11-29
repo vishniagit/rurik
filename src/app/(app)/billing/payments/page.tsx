@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { requireUser } from "@/lib/auth/session";
 import { lastImports, listPayments, openInvoices } from "@/server/billing/queries";
 import { PaymentsView } from "./view";
+import { ownerScope } from "@/server/scope";
 
 export const metadata: Metadata = { title: "Оплаты" };
 
@@ -10,7 +11,8 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/billing
   const sp = await searchParams;
   const unlinked = sp.unlinked === "1";
   const q = typeof sp.q === "string" ? sp.q : undefined;
-  const [rows, invoices, imports] = await Promise.all([listPayments({ unlinked, q }), openInvoices(), lastImports()]);
+  const scopeOwner = await ownerScope(me);
+  const [rows, invoices, imports] = await Promise.all([listPayments({ unlinked, q, scopeOwner }), openInvoices(null, scopeOwner), lastImports()]);
   return (
     <PaymentsView
       isAdmin={me.role === "admin"} unlinked={unlinked} q={q ?? ""}

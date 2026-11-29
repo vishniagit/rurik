@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, CalendarDays, CircleCheck, Inbox, Mail, TrendingUp, Users } from "lucide-react";
+import { ArrowRight, Banknote, CalendarDays, CircleCheck, FileSignature, Inbox, Mail, MessagesSquare, TrendingUp, Users, Wallet } from "lucide-react";
+import { billingSummary } from "@/server/billing/queries";
+import { listContracts } from "@/server/documents/contracts";
+import { ownerScope } from "@/server/scope";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StageDot } from "@/components/crm/badges";
 import { requireUser } from "@/lib/auth/session";
@@ -15,9 +18,20 @@ function greeting() {
   return h < 5 ? "Доброй ночи" : h < 12 ? "Доброе утро" : h < 18 ? "Добрый день" : "Добрый вечер";
 }
 
+function Tile({ href, icon: Icon, label, value, hint, bad }: { href: string; icon: React.ElementType; label: string; value: React.ReactNode; hint: string; bad?: boolean }) {
+  return (
+    <Link href={href} className="rounded-2xl border bg-card p-4 transition-shadow hover:shadow-md">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground"><Icon className="size-4" />{label}</div>
+      <div className="mt-2 text-2xl font-semibold tracking-tight tabular">{value}</div>
+      <div className={bad ? "text-xs font-medium text-destructive" : "text-xs text-muted-foreground"}>{hint}</div>
+    </Link>
+  );
+}
+
 export default async function DashboardPage() {
   const me = await requireUser();
-  const [d, counts] = await Promise.all([dashboardData(me.id), navCounts(me.id, me.role)]);
+  const scope = await ownerScope(me);
+  const [d, counts, finance, contracts] = await Promise.all([dashboardData(me.id), navCounts(me.id, me.role), billingSummary(scope), listContracts("expiring")]);
   const open = d.pipeline.filter((s) => s.kind === "open");
   const openSum = open.reduce((a, s) => a + Number(s.sum), 0);
   const maxSum = Math.max(1, ...open.map((s) => Number(s.sum)));
@@ -47,6 +61,14 @@ export default async function DashboardPage() {
           </Link>
         ))}
       </div>
+      {finance.unpaid || finance.paidThisMonth || contracts.length || counts["/chats"] ? (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Tile href="/billing?state=unpaid&kind=invoice" icon={Wallet} label="Ждём оплату" value={formatMoney(finance.unpaid)} hint={finance.overdue ? `просрочено ${formatMoney(finance.overdue)}` : "без просрочек"} bad={!!finance.overdue} />
+          <Tile href="/billing/payments" icon={Banknote} label="Поступило в месяце" value={formatMoney(finance.paidThisMonth)} hint="по оплатам" />
+          <Tile href="/documents/contracts?f=expiring" icon={FileSignature} label="Договоры истекают" value={contracts.length} hint="в ближайшие 30 дней" bad={contracts.length > 0} />
+          <Tile href="/chats" icon={MessagesSquare} label="Клиенты в чатах" value={counts["/chats"] ?? 0} hint="ждут ответа" />
+        </div>
+      ) : null}
       <div className="grid items-start gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="text-base">Мои дела на сегодня</CardTitle>
