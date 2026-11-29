@@ -6,6 +6,8 @@ import { listDocuments } from "@/server/documents/queries";
 import { listThreads, mailAccountsForUser } from "@/server/mail/queries";
 import { visibleAccountIds } from "@/server/mail/access";
 import { ClientCard } from "./client-card";
+import { getSetting } from "@/lib/settings/store";
+import { ClientFinance } from "@/components/billing/client-finance";
 
 export async function generateMetadata({ params }: PageProps<"/clients/[id]">): Promise<Metadata> {
   const { id } = await params;
@@ -19,7 +21,8 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const c = await getClient(id);
   if (!c) notFound();
-  const [users, stages, sources, clients, docs, threads, accounts] = await Promise.all([
+  const [dd, users, stages, sources, clients, docs, threads, accounts] = await Promise.all([
+    getSetting("dadata"),
     activeUsers(), listStages(), dictionary("client_source"), clientOptions(), listDocuments({ clientId: id }),
     listThreads({ clientId: id, box: "all", accountIds: await visibleAccountIds(me) }, 50), mailAccountsForUser(me.id),
   ]);
@@ -27,6 +30,9 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
   return (
     <ClientCard
       me={{ id: me.id, role: me.role }}
+      canLookup={!!dd.secret.apiKey}
+      registry={{ director: c.director, directorPost: c.directorPost, okved: c.okved, status: c.registryStatus, checkedAt: iso(c.registryCheckedAt) }}
+      finance={<ClientFinance clientId={c.id} />}
       users={users}
       stages={stages.map((s) => ({ id: s.id, name: s.name, color: s.color }))}
       sources={sources.map((s) => s.value)}

@@ -2,13 +2,15 @@
 
 import { useTransition } from "react";
 import { useFormAction } from "@/hooks/use-form-action";
-import { Bot, ExternalLink, Globe, Loader2, Lock, Sparkles, Trash2 } from "lucide-react";
+import { Bot, Building2, ExternalLink, Globe, Loader2, Lock, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { removeDadata, saveDadata } from "@/server/dadata-actions";
 import { StatusBadge, StatusLine, Steps, type Status } from "@/components/app/status-badge";
 import {
   checkDomainHttps, removeAiKey, removeTelegram, saveAi, saveDomain, saveTelegram, switchToHttps, type IntegrationResult,
@@ -239,6 +241,46 @@ export function DomainCard({ domain, targetIp, maskedToken, status, applied, htt
           <Button type="submit" disabled={pending || busy}>{pending ? <Loader2 className="animate-spin" /> : null}Сохранить и настроить</Button>
           {applied ? <Button type="button" variant="outline" disabled={busy} onClick={runCheck}>Проверить HTTPS</Button> : null}
           {applied && !httpsActive ? <Button type="button" variant="outline" disabled={busy} onClick={runSwitch}>Перейти на HTTPS</Button> : null}
+        </CardFooter>
+      </form>
+    </Card>
+  );
+}
+
+// ---------------- DaData ----------------
+export function DadataCard({ maskedKey, autoEnrich, status }: { maskedKey: string | null; autoEnrich: boolean; status: Status }) {
+  const [state, action, pending] = useResult(saveDadata as unknown as (prev: unknown, form: FormData) => Promise<IntegrationResult>);
+  const err = state?.fieldErrors;
+  const shown = state?.status ?? status;
+  return (
+    <Card>
+      <CardHead icon={Building2} title="Реквизиты по ИНН (DaData)" configured={!!maskedKey} status={shown}
+        description="По ИНН заполняет название, КПП, ОГРН, адрес и директора; раз в месяц проверяет, не ликвидирован ли клиент." />
+      <form onSubmit={action}>
+        <CardContent className="grid gap-5">
+          <Steps>
+            <li>Зарегистрируйтесь на <a href="https://dadata.ru/profile/#info" target="_blank" rel="noreferrer">dadata.ru</a> — бесплатного тарифа хватает (10 000 запросов в день).</li>
+            <li>В личном кабинете скопируйте <b>API-ключ</b> (не «секретный ключ»).</li>
+            <li>Вставьте ключ ниже и нажмите «Сохранить и проверить».</li>
+          </Steps>
+          <FieldGroup>
+            <Field>
+              <SecretInput id="dd-key" name="apiKey" label="Ключ DaData" masked={maskedKey} placeholder="40 символов" invalid={!!err?.apiKey} />
+              {err?.apiKey ? <FieldError>{err.apiKey}</FieldError> : null}
+            </Field>
+            <Field orientation="horizontal">
+              <Switch id="dd-auto" name="autoEnrich" defaultChecked={autoEnrich} />
+              <div>
+                <FieldLabel htmlFor="dd-auto">Дополнять новых клиентов автоматически</FieldLabel>
+                <FieldDescription>Когда клиента создаёт разбор входящих и в письме есть ИНН.</FieldDescription>
+              </div>
+            </Field>
+          </FieldGroup>
+          <StatusLine status={shown} />
+        </CardContent>
+        <CardFooter className="mt-5 flex flex-wrap gap-2 border-t pt-5">
+          <Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : null}Сохранить и проверить</Button>
+          {maskedKey ? <RemoveButton label="Удалить ключ" onRemove={removeDadata as unknown as () => Promise<IntegrationResult>} /> : null}
         </CardFooter>
       </form>
     </Card>

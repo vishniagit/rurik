@@ -1,7 +1,25 @@
 /* Рюрик service worker: caches the app shell and static assets, serves /offline when the network is down.
-   Data (API, server actions, RSC payloads) is never cached. Bump VERSION to invalidate. */
-const VERSION = "v1";
+   Recently opened key pages (сводка, задачи, календарь, карточки клиентов и сделок) are kept for offline reading;
+   API, server actions and RSC payloads are never cached. The page cache is wiped on sign-out. Bump VERSION to invalidate. */
+const VERSION = "v3";
 const STATIC_CACHE = `ryurik-static-${VERSION}`;
+const PAGES_CACHE = "ryurik-pages";
+const PAGES_MAX = 40;
+const PAGES_MAX_AGE = 7 * 86_400_000;
+const OFFLINE_PAGES = [/^\/dashboard$/, /^\/tasks$/, /^\/calendar$/, /^\/clients\/[0-9a-f-]{36}$/, /^\/deals\/[0-9a-f-]{36}$/, /^\/billing$/, /^\/billing\/[0-9a-f-]{36}$/];
+
+async function rememberPage(request, response) {
+  const cache = await caches.open(PAGES_CACHE);
+  const headers = new Headers(response.headers);
+  headers.set("x-ryurik-cached-at", String(Date.now()));
+  await cache.put(request, new Response(await response.blob(), { status: response.status, statusText: response.statusText, headers }));
+  const keys = await cache.keys();
+  for (const k of keys.slice(0, Math.max(0, keys.length - PAGES_MAX))) await cache.delete(k);
+}
+
+self.addEventListener("message", (event) => {
+  if (event.data === "ryurik:signout") event.waitUntil(caches.delete(PAGES_CACHE));
+});
 const PRECACHE = ["/offline", "/icons/icon.svg", "/icons/icon-192.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -12,7 +30,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => !k.endsWith(VERSION)).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== PAGES_CACHE && !k.endsWith(VERSION)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -42,10 +60,22 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Full page navigations: network first, fall back to /offline. Pages are not stored (they hold user data).
+  // Full page navigations: network first. Key pages are remembered for offline reading; otherwise fall back to /offline.
   if (request.mode === "navigate") {
+    const keep = OFFLINE_PAGES.some((re) => re.test(url.pathname)) && !url.search;
     event.respondWith(
-      fetch(request).catch(async () => (await caches.match("/offline", { cacheName: STATIC_CACHE })) || Response.error()),
+      fetch(request)
+        .then((res) => {
+          // Signed out, session revoked or expired: saved copies of the previous session's pages go away.
+          if (res.redirected && new URL(res.url).pathname === "/login") event.waitUntil(caches.delete(PAGES_CACHE));
+          else if (keep && res.ok && res.type === "basic" && !res.redirected) event.waitUntil(rememberPage(request, res.clone()));
+          return res;
+        })
+        .catch(async () => {
+          const saved = keep ? await caches.match(request, { cacheName: PAGES_CACHE }) : undefined;
+          const fresh = saved && Date.now() - Number(saved.headers.get("x-ryurik-cached-at") || 0) < PAGES_MAX_AGE;
+          return (fresh && saved) || (await caches.match("/offline", { cacheName: STATIC_CACHE })) || Response.error();
+        }),
     );
   }
 });

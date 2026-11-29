@@ -7,6 +7,7 @@ import { CLIENT_STATUSES } from "@/lib/crm/constants";
 import { saveClient } from "@/server/crm-actions";
 import { FormDialog } from "./form-dialog";
 import { SelectField, TextField } from "./fields";
+import { InnLookupButton } from "./inn-lookup";
 
 export type ClientInitial = {
   id: string; kind: "company" | "person"; name: string; legalName: string | null; inn: string | null; kpp: string | null; ogrn: string | null;
@@ -14,9 +15,9 @@ export type ClientInitial = {
   status: keyof typeof CLIENT_STATUSES; source: string | null; tags: string[]; emailDomains: string[]; ownerId: string | null;
 };
 
-export function ClientFormDialog({ open, onOpenChange, initial, users, sources }: {
+export function ClientFormDialog({ open, onOpenChange, initial, users, sources, canLookup = false }: {
   open: boolean; onOpenChange: (o: boolean) => void; initial?: ClientInitial | null;
-  users: { id: string; name: string }[]; sources: string[];
+  users: { id: string; name: string }[]; sources: string[]; canLookup?: boolean;
 }) {
   const router = useRouter();
   const [kind, setKind] = useState<"company" | "person">(initial?.kind ?? "company");
@@ -42,7 +43,10 @@ export function ClientFormDialog({ open, onOpenChange, initial, users, sources }
           </div>
           <TextField className="sm:col-span-2" name="name" label={company ? "Название" : "Имя"} defaultValue={initial?.name} error={e.name} required autoFocus />
           {company ? <TextField className="sm:col-span-2" name="legalName" label="Юридическое название" defaultValue={initial?.legalName ?? ""} placeholder="ООО «…»" error={e.legalName} /> : null}
-          <TextField name="inn" label="ИНН" defaultValue={initial?.inn ?? ""} inputMode="numeric" error={e.inn} />
+          <div className="grid gap-2">
+            <TextField name="inn" label="ИНН" defaultValue={initial?.inn ?? ""} inputMode="numeric" error={e.inn} />
+            {canLookup ? <InnLookupButton /> : null}
+          </div>
           {company ? <TextField name="kpp" label="КПП" defaultValue={initial?.kpp ?? ""} inputMode="numeric" error={e.kpp} /> : <div className="hidden sm:block" />}
           {company ? <TextField name="ogrn" label="ОГРН" defaultValue={initial?.ogrn ?? ""} inputMode="numeric" error={e.ogrn} /> : null}
           <TextField name="phone" label="Телефон" type="tel" defaultValue={initial?.phone ?? ""} error={e.phone} />

@@ -11,6 +11,11 @@ export type JobMap = {
   "telegram.inboxResult": { itemId: string };
   "reminders.tick": Record<string, never>;
   "backup.run": { manual?: boolean };
+  "automations.event": { event: import("@/server/automations/emit").AutomationEvent; payload: import("@/server/automations/emit").EventPayload };
+  "automations.tick": Record<string, never>;
+  "billing.daily": Record<string, never>;
+  "registry.refresh": Record<string, never>;
+  "assistant.telegram": { userId: string; chatId: number; text: string; replyTo?: number };
 };
 export type JobName = keyof JobMap;
 

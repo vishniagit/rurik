@@ -10,6 +10,7 @@ export type SettingsMap = {
     value: {
       model: string; proxyUrl?: string; lastCheck?: CheckStatus;
       enabled: boolean; autoApply: boolean; autoApplyConfidence: number; instructions: string; analyzeEmails: boolean; monthlyBudgetUsd: number;
+      maskPii: boolean; assistantEnabled: boolean;
     };
     secret: { apiKey?: string };
   };
@@ -22,6 +23,52 @@ export type SettingsMap = {
   };
   backup: {
     value: { enabled: boolean; hour: number; keepDays: number; includeFiles: boolean; lastRun?: CheckStatus };
+    secret: Record<string, never>;
+  };
+  offsite: {
+    value: {
+      enabled: boolean; type: "sftp" | "s3" | "local";
+      host: string; port: number; user: string; path: string;
+      s3Endpoint: string; s3Bucket: string; s3Prefix: string; localPath: string;
+      keepDaily: number; keepWeekly: number; keepMonthly: number;
+      lastRun?: CheckStatus; lastCheck?: CheckStatus; snapshots?: number; repoSize?: number;
+      /** Repository string that was created/opened with the stored password. */
+      initializedRepo?: string;
+    };
+    secret: { resticPassword?: string; s3AccessKey?: string; s3SecretKey?: string };
+  };
+  alerts: {
+    value: {
+      enabled: boolean; telegram: boolean; push: boolean;
+      diskMinPct: number; mailLagHours: number; workerDownMin: number; backupMaxAgeHours: number; failedJobsMax: number;
+      lastCheckAt?: string;
+    };
+    secret: Record<string, never>;
+  };
+  security: {
+    value: { require2fa: boolean };
+    secret: Record<string, never>;
+  };
+  dadata: {
+    value: { autoEnrich: boolean; lastCheck?: CheckStatus };
+    secret: { apiKey?: string };
+  };
+  company: {
+    value: {
+      name: string; legalName: string; inn: string; kpp: string; ogrn: string; address: string;
+      bankName: string; bic: string; corrAccount: string; account: string;
+      director: string; directorPost: string; accountant: string; phone: string; email: string; website: string;
+      vatMode: "none" | "vat"; vatRate: number; hasLogo?: boolean; hasStamp?: boolean; hasSign?: boolean;
+    };
+    secret: Record<string, never>;
+  };
+  billing: {
+    value: {
+      prefixes: { quote: string; invoice: string; act: string; contract: string };
+      dueDays: number; quoteValidDays: number; overdueRemindDays: number;
+      customTemplates: { quote?: string; invoice?: string; act?: string; contract?: string };
+      invoiceNote: string;
+    };
     secret: Record<string, never>;
   };
   push: {
@@ -52,11 +99,28 @@ export type SettingsMap = {
 export type SettingKey = keyof SettingsMap;
 
 const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
-  ai: { model: "claude-opus-5-5", enabled: true, autoApply: false, autoApplyConfidence: 0.9, instructions: "", analyzeEmails: true, monthlyBudgetUsd: 0 },
+  ai: { model: "claude-opus-5-5", enabled: true, autoApply: false, autoApplyConfidence: 0.9, instructions: "", analyzeEmails: true, monthlyBudgetUsd: 0, maskPii: false, assistantEnabled: true },
   telegram: { intakeEnabled: true, transcribeVoice: true, whisperModel: "small", whisperDevice: "cpu" },
   domain: { targetIp: "10.77.0.14" },
   documents: { maxUploadMb: 200, ocrEnabled: true, ocrLangs: "rus+eng" },
   backup: { enabled: true, hour: 3, keepDays: 14, includeFiles: true },
+  offsite: {
+    enabled: false, type: "sftp", host: "10.77.0.1", port: 22, user: "ryurik-bk", path: "/srv/ryurik-backup/restic",
+    s3Endpoint: "https://storage.yandexcloud.net", s3Bucket: "", s3Prefix: "ryurik", localPath: "",
+    keepDaily: 7, keepWeekly: 4, keepMonthly: 6,
+  },
+  alerts: { enabled: true, telegram: true, push: true, diskMinPct: 10, mailLagHours: 2, workerDownMin: 5, backupMaxAgeHours: 30, failedJobsMax: 20 },
+  security: { require2fa: false },
+  dadata: { autoEnrich: true },
+  company: {
+    name: "", legalName: "", inn: "", kpp: "", ogrn: "", address: "", bankName: "", bic: "", corrAccount: "", account: "",
+    director: "", directorPost: "Генеральный директор", accountant: "", phone: "", email: "", website: "", vatMode: "none", vatRate: 22,
+  },
+  billing: {
+    prefixes: { quote: "КП-", invoice: "", act: "", contract: "Д-" },
+    dueDays: 5, quoteValidDays: 14, overdueRemindDays: 1, customTemplates: {},
+    invoiceNote: "Оплата данного счёта означает согласие с условиями поставки товара (оказания услуг).",
+  },
   push: {},
   templates: { items: [
     { id: "kp", name: "Коммерческое предложение", subject: "Коммерческое предложение", body: "Добрый день, {контакт}!\n\nНаправляем коммерческое предложение для {клиент}. Цены действуют до конца месяца.\nБудем рады ответить на вопросы." },

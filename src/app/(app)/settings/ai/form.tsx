@@ -12,7 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { clearAiFeedback, saveAiBehaviour } from "@/server/inbox/actions";
 
-type S = { enabled: boolean; analyzeEmails: boolean; autoApply: boolean; autoApplyConfidence: number; instructions: string; monthlyBudgetUsd: number; model: string };
+type S = { enabled: boolean; analyzeEmails: boolean; autoApply: boolean; maskPii: boolean; assistantEnabled: boolean; autoApplyConfidence: number; instructions: string; monthlyBudgetUsd: number; model: string };
 
 export function AiBehaviourForm({ settings, hasKey, usage, feedbackCount }: { settings: S; hasKey: boolean; usage: { items: number; tokens: number }; feedbackCount: number }) {
   const [v, setV] = useState(settings);
@@ -31,7 +31,7 @@ export function AiBehaviourForm({ settings, hasKey, usage, feedbackCount }: { se
         <form onSubmit={(e) => {
           e.preventDefault();
           const fd = new FormData(e.currentTarget);
-          for (const k of ["enabled", "analyzeEmails", "autoApply"] as const) fd.set(k, String(v[k]));
+          for (const k of ["enabled", "analyzeEmails", "autoApply", "maskPii", "assistantEnabled"] as const) fd.set(k, String(v[k]));
           start(async () => {
             const r = await saveAiBehaviour(fd);
             setErrors(r.fieldErrors ?? {});
@@ -60,6 +60,20 @@ export function AiBehaviourForm({ settings, hasKey, usage, feedbackCount }: { se
                 <div>
                   <FieldLabel htmlFor="ai-auto">Применять уверенные разборы без подтверждения</FieldLabel>
                   <FieldDescription>Только если клиент найден в базе с уверенностью не ниже порога. Остальное ждёт вас во «Входящих».</FieldDescription>
+                </div>
+              </Field>
+              <Field orientation="horizontal">
+                <Switch id="ai-mask" checked={v.maskPii} onCheckedChange={(x) => setV({ ...v, maskPii: x })} disabled={!v.enabled} />
+                <div>
+                  <FieldLabel htmlFor="ai-mask">Скрывать персональные данные от Claude (152-ФЗ)</FieldLabel>
+                  <FieldDescription>Телефоны, паспорта, номера карт и СНИЛС заменяются метками перед отправкой и возвращаются в ответе. Сканы без распознанного текста при этом не отправляются.</FieldDescription>
+                </div>
+              </Field>
+              <Field orientation="horizontal">
+                <Switch id="ai-assistant" checked={v.assistantEnabled} onCheckedChange={(x) => setV({ ...v, assistantEnabled: x })} disabled={!v.enabled} />
+                <div>
+                  <FieldLabel htmlFor="ai-assistant">Помощник по базе</FieldLabel>
+                  <FieldDescription>Раздел «Помощник» и вопросы боту через «?». Видит только то, что доступно сотруднику; ничего не меняет без подтверждения.</FieldDescription>
                 </div>
               </Field>
               <Field>

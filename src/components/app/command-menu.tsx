@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { Building2, FileText, Handshake, ListChecks, LogOut, Mail, Monitor, Moon, Search, Sun } from "lucide-react";
+import { Building2, FileText, Handshake, ListChecks, LogOut, Mail, Monitor, Moon, Search, Sun, Wallet } from "lucide-react";
+import { KIND_SHORT } from "@/lib/billing/calc";
 import { globalSearch } from "@/server/crm-actions";
 import {
   Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator,
@@ -19,12 +20,12 @@ export function CommandMenu() {
   const { setTheme } = useTheme();
   const signOut = useSignOut();
   const [query, setQuery] = useState("");
-  const [found, setFound] = useState<Awaited<ReturnType<typeof globalSearch>>>({ clients: [], deals: [], tasks: [], docs: [], mail: [] });
+  const [found, setFound] = useState<Awaited<ReturnType<typeof globalSearch>>>({ clients: [], deals: [], tasks: [], docs: [], mail: [], billing: [] });
 
   useEffect(() => {
     const q = query.trim();
     const t = setTimeout(async () => {
-      setFound(q.length < 2 ? { clients: [], deals: [], tasks: [], docs: [], mail: [] } : await globalSearch(q));
+      setFound(q.length < 2 ? { clients: [], deals: [], tasks: [], docs: [], mail: [], billing: [] } : await globalSearch(q));
     }, 200);
     return () => clearTimeout(t);
   }, [query]);
@@ -80,6 +81,17 @@ export function CommandMenu() {
                   <Handshake />
                   <span className="truncate">{d.title}</span>
                   <span className="ml-auto truncate text-xs text-muted-foreground">{d.clientName}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+          {found.billing?.length ? (
+            <CommandGroup heading="Финансы">
+              {found.billing.map((b) => (
+                <CommandItem key={b.id} value={`bill ${b.id} ${query}`} onSelect={() => run(() => router.push(`/billing/${b.id}`))}>
+                  <Wallet />
+                  <span className="truncate">{KIND_SHORT[b.kind]} № {b.number}</span>
+                  <span className="ml-auto truncate text-xs text-muted-foreground">{b.clientName}</span>
                 </CommandItem>
               ))}
             </CommandGroup>

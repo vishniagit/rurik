@@ -40,6 +40,7 @@ export async function saveClient(id: string | null, form: FormData): Promise<Crm
     ownerId: d.ownerId ?? null,
   };
   let clientId = id;
+  const [before] = id ? await db.select({ inn: client.inn }).from(client).where(eq(client.id, id)) : [];
   if (id) {
     await db.update(client).set(values).where(eq(client.id, id));
     await logActivity({ clientId: id, type: "client_updated", summary: "Карточка клиента изменена", actorId: me.id });
@@ -47,6 +48,16 @@ export async function saveClient(id: string | null, form: FormData): Promise<Crm
     const [row] = await db.insert(client).values({ ...values, ownerId: values.ownerId ?? me.id, createdBy: me.id }).returning({ id: client.id });
     clientId = row.id;
     await logActivity({ clientId, type: "client_created", summary: d.name, actorId: me.id });
+    const { emitEvent } = await import("@/server/automations/emit");
+    await emitEvent("client.created", { clientId: clientId! });
+  }
+  if (d.inn && (!id || before?.inn !== d.inn)) {
+    const { getSetting } = await import("@/lib/settings/store");
+    if ((await getSetting("dadata")).value.autoEnrich) {
+      const { enrichClientInternal } = await import("@/server/registry");
+      // A changed ИНН means another company: its registry data replaces the old one instead of mixing.
+      await enrichClientInternal(clientId!, me.id, { overwrite: !!id }).catch(() => undefined);
+    }
   }
   revalidateCrm(clientId);
   return { ok: true, message: id ? "Сохранено" : "Клиент создан", data: { id: clientId! } };
@@ -143,6 +154,8 @@ export async function saveDeal(id: string | null, form: FormData): Promise<CrmRe
     await db.update(deal).set(values).where(eq(deal.id, id));
     if (prev && prev.stageId !== d.stageId) {
       await logActivity({ clientId: d.clientId, dealId: id, type: "deal_stage", summary: `«${d.title}» → ${stage.name}`, actorId: me.id });
+      const { emitEvent } = await import("@/server/automations/emit");
+      await emitEvent("deal.stage_changed", { dealId: id, clientId: d.clientId, stageId: d.stageId });
     }
   } else {
     const [{ m }] = await db.select({ m: max(deal.position) }).from(deal).where(eq(deal.stageId, d.stageId));
@@ -157,6 +170,7 @@ export async function saveDeal(id: string | null, form: FormData): Promise<CrmRe
 /** Kanban drop: put the deal at `index` within `stageId`, renumbering that column. */
 export async function moveDeal(dealId: string, stageId: string, index: number): Promise<CrmResult> {
   const me = await requireUser();
+  let changed: { clientId: string } | null = null;
   await db.transaction(async (tx) => {
     const [d] = await tx.select().from(deal).where(eq(deal.id, dealId));
     if (!d) return;
@@ -171,8 +185,13 @@ export async function moveDeal(dealId: string, stageId: string, index: number): 
     }
     if (d.stageId !== stageId) {
       await logActivity({ clientId: d.clientId, dealId, type: "deal_stage", summary: `«${d.title}» → ${stage.name}`, actorId: me.id }, tx);
+      changed = { clientId: d.clientId };
     }
   });
+  if (changed) {
+    const { emitEvent } = await import("@/server/automations/emit");
+    await emitEvent("deal.stage_changed", { dealId, clientId: (changed as { clientId: string }).clientId, stageId });
+  }
   revalidatePath("/deals");
   return { ok: true };
 }
@@ -307,8 +326,8 @@ export async function removeDictionaryItem(id: string): Promise<CrmResult> {
 // ---------------- Global search (command palette) ----------------
 export async function globalSearch(q: string) {
   const me = await requireUser();
-  if (q.trim().length < 2) return { clients: [], deals: [], tasks: [], docs: [], mail: [] };
   const { searchEverything } = await import("@/server/crm");
+  if (q.trim().length < 2) return { clients: [], deals: [], tasks: [], docs: [], mail: [], billing: [] } as Awaited<ReturnType<typeof searchEverything>>;
   const { visibleAccountIds } = await import("@/server/mail/access");
   return searchEverything(q, await visibleAccountIds(me));
 }

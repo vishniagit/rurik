@@ -72,7 +72,10 @@ export async function runBackup() {
     }
     const size = await dirSize(dir);
     await setSetting("backup", { lastRun: checkStatus(true, `Копия ${name} создана`) }, {}, null);
-    return { name, size };
+    // Off-site copy: its own status, so a remote failure never marks the local backup as failed.
+    const { offsiteBackup } = await import("./offsite");
+    const offsite = await offsiteBackup(dir, BACKUP_DIR, cfg.includeFiles).catch((e: Error) => ({ error: e.message }));
+    return { name, size, offsite };
   } catch (e) {
     await setSetting("backup", { lastRun: checkStatus(false, (e as Error).message.slice(0, 300)) }, {}, null);
     throw e;

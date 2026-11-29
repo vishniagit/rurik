@@ -14,6 +14,9 @@ const TEST_ENV = {
   ...env, DATABASE_URL: TEST_DB, RYURIK_E2E: "1", RYURIK_QUEUE: "ryurik-e2e", FILES_DIR: TEST_FILES,
   ANTHROPIC_BASE_URL: "http://127.0.0.1:3199",
   TELEGRAM_API_ROOT: "http://127.0.0.1:3198",
+  DADATA_API_ROOT: "http://127.0.0.1:3199/dadata",
+  KEYS_DIR: "/srv/ryurik/backups-e2e/keys-ssh",
+  RESTIC_CACHE_DIR: "/srv/ryurik/backups-e2e/restic-cache",
   TELEGRAM_SYNC_MS: "2000",
   BACKUP_DIR: "/srv/ryurik/backups-e2e",
 };

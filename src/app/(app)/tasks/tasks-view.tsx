@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { CheckCheck, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -22,7 +22,8 @@ export function TasksView({ rows, view, who, counts, users, clients }: {
   users: { id: string; name: string }[]; clients: { id: string; name: string }[];
 }) {
   const router = useRouter();
-  const [editing, setEditing] = useState<TaskRow | "new" | null>(null);
+  const params = useSearchParams();
+  const [editing, setEditing] = useState<TaskRow | "new" | null>(params.get("new") === "1" ? "new" : null);
   const [pending, start] = useTransition();
   const quick = useRef<HTMLInputElement>(null);
   const go = (v: string, w = who) => {

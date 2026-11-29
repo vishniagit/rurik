@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import {
   ArrowLeft, Bot, Building2, CalendarDays, CheckCircle2, Globe, Handshake, ListChecks, Mail, MapPin, MessageSquareText, MoreHorizontal,
-  Pencil, Phone, Pin, PinOff, Plus, Send, Sparkles, Star, Trash2, UserRound, FileText, Activity as ActivityIcon,
+  Pencil, Phone, Pin, PinOff, Plus, RefreshCw, Send, Sparkles, Star, Trash2, UserRound, FileText, Activity as ActivityIcon,
 } from "lucide-react";
+import { PARTY_STATUS_LABELS } from "@/lib/crm/registry";
+import { refreshClientRegistry } from "@/server/dadata-actions";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -45,8 +47,12 @@ const EVENT_ICONS: Record<string, React.ElementType> = {
   contact_added: UserRound, email_in: Mail, email_out: Send, document_added: FileText, telegram: Bot, event: CalendarDays, ai: Sparkles,
 };
 
-export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline, users, stages, sources, clients, documents, threads, mailAccounts }: {
+export type Registry = { director: string | null; directorPost: string | null; okved: string | null; status: string | null; checkedAt: string | null };
+
+export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline, users, stages, sources, clients, documents, threads, mailAccounts, registry, canLookup, finance }: {
   me: { id: string; role: "admin" | "manager" };
+  registry: Registry; canLookup: boolean;
+  finance: React.ReactNode;
   client: ClientInitial & { ownerName: string | null; createdAt: string };
   contacts: Contact[]; deals: Deal[]; tasks: TaskRow[]; notes: Note[]; timeline: Ev[];
   users: Opt[]; stages: { id: string; name: string; color: string }[]; sources: string[]; clients: Opt[];
@@ -80,6 +86,11 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{client.name}</h1>
+              {registry.status && registry.status !== "ACTIVE" ? (
+                <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive" data-testid="registry-status">
+                  {PARTY_STATUS_LABELS[registry.status] ?? registry.status}
+                </span>
+              ) : null}
               <DropdownMenu>
                 <DropdownMenuTrigger aria-label={`${CLIENT_STATUSES[client.status].label} — изменить статус`} className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <ClientStatusBadge status={client.status} />
@@ -202,6 +213,7 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
         </Tabs>
 
         <aside className="grid content-start gap-4">
+          {finance}
           <Card className="gap-3">
             <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="flex items-center gap-2 text-sm"><Sparkles className="size-4 text-primary" />AI-сводка</CardTitle>
               <Button variant="ghost" size="sm" disabled={briefing} onClick={() => startBrief(async () => { const r = await summarizeClient(client.id); if (r.ok) setBrief(r.text ?? ""); else toast.error(r.error); })}>
@@ -213,7 +225,15 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
           </Card>
           <Card>
             <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="text-sm">Реквизиты и связь</CardTitle>
-              <Button variant="ghost" size="icon-sm" onClick={() => setEditing(true)} aria-label="Изменить реквизиты"><Pencil /></Button></CardHeader>
+              <div className="flex">
+                {canLookup && client.inn ? (
+                  <Button variant="ghost" size="icon-sm" aria-label="Обновить реквизиты из реестра" title="Обновить из реестра (DaData)"
+                    onClick={() => start(async () => { const r = await refreshClientRegistry(client.id); (r.ok ? toast.success : toast.error)(r.message ?? r.error ?? ""); router.refresh(); })}>
+                    <RefreshCw />
+                  </Button>
+                ) : null}
+                <Button variant="ghost" size="icon-sm" onClick={() => setEditing(true)} aria-label="Изменить реквизиты"><Pencil /></Button>
+              </div></CardHeader>
             <CardContent className="grid gap-2.5 text-sm">
               {client.phone ? <InfoRow icon={Phone}><a href={`tel:${client.phone}`} className="hover:underline tabular">{client.phone}</a></InfoRow> : null}
               {client.email ? <InfoRow icon={Mail}><a href={`mailto:${client.email}`} className="break-all hover:underline">{client.email}</a></InfoRow> : null}
@@ -224,8 +244,11 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
                   {client.inn ? <><dt className="text-muted-foreground">ИНН</dt><dd>{client.inn}</dd></> : null}
                   {client.kpp ? <><dt className="text-muted-foreground">КПП</dt><dd>{client.kpp}</dd></> : null}
                   {client.ogrn ? <><dt className="text-muted-foreground">ОГРН</dt><dd>{client.ogrn}</dd></> : null}
+                  {registry.okved ? <><dt className="text-muted-foreground">ОКВЭД</dt><dd>{registry.okved}</dd></> : null}
+                  {registry.status ? <><dt className="text-muted-foreground">Реестр</dt><dd>{PARTY_STATUS_LABELS[registry.status] ?? registry.status}{registry.checkedAt ? `, ${formatDate(registry.checkedAt)}` : ""}</dd></> : null}
                 </dl>
               ) : null}
+              {registry.director ? <InfoRow icon={UserRound}>{registry.director}{registry.directorPost ? <span className="text-muted-foreground"> — {registry.directorPost.toLowerCase()}</span> : null}</InfoRow> : null}
               {client.source ? <p className="text-xs text-muted-foreground">Источник: {client.source}</p> : null}
               {client.description ? <p className="whitespace-pre-wrap text-muted-foreground">{client.description}</p> : null}
               {!client.phone && !client.email && !client.inn && !client.address ? <p className="text-muted-foreground">Реквизиты не заполнены</p> : null}
@@ -255,7 +278,7 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
         </aside>
       </div>
 
-      <ClientFormDialog open={editing} onOpenChange={setEditing} initial={client} users={users} sources={sources} />
+      <ClientFormDialog open={editing} onOpenChange={setEditing} initial={client} users={users} sources={sources} canLookup={canLookup} />
       <DealFormDialog open={!!dealDialog} onOpenChange={(o) => !o && setDealDialog(null)} initial={dealDialog === "new" ? null : dealDialog}
         clients={clients} stages={stages} users={users} defaultClientId={client.id} />
       <TaskFormDialog open={!!taskDialog} onOpenChange={(o) => !o && setTaskDialog(null)} initial={taskDialog === "new" ? null : taskDialog}

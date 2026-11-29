@@ -117,6 +117,8 @@ const aiSettingsSchema = z.object({
   enabled: z.preprocess((v) => v === "true", z.boolean()),
   analyzeEmails: z.preprocess((v) => v === "true", z.boolean()),
   autoApply: z.preprocess((v) => v === "true", z.boolean()),
+  maskPii: z.preprocess((v) => v === "true", z.boolean()),
+  assistantEnabled: z.preprocess((v) => v === "true", z.boolean()),
   autoApplyConfidence: z.preprocess((v) => (v === undefined || v === "" ? 0.9 : v), z.coerce.number().min(0.5, "От 0,5").max(1, "До 1")),
   instructions: z.preprocess((v) => v ?? "", z.string().max(5000, "До 5000 символов")),
   monthlyBudgetUsd: z.preprocess((v) => (v === undefined || v === "" ? 0 : v), z.coerce.number().min(0).max(100000)),

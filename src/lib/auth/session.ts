@@ -4,6 +4,9 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from ".";
 import { isRole, type Role } from "./permissions";
+import { mustEnroll2fa } from "./policy";
+
+export { mustEnroll2fa };
 
 export type CurrentUser = {
   id: string;
@@ -12,6 +15,7 @@ export type CurrentUser = {
   image: string | null;
   role: Role;
   timezone: string;
+  twoFactorEnabled: boolean;
 };
 
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
@@ -25,10 +29,30 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     image: session.user.image ?? null,
     role,
     timezone: (session.user as { timezone?: string }).timezone ?? "Europe/Moscow",
+    twoFactorEnabled: !!(session.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled,
   };
 });
 
+const SECURITY_PAGE = "/settings/security";
+
+
+/**
+ * Signed-in user, or redirect. While mandatory 2FA is pending, only the *render* of the security page passes;
+ * every server action (they carry a Next-Action header) is refused — enrolment actions use requireUserForEnrollment().
+ */
 export async function requireUser(): Promise<CurrentUser> {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  if (await mustEnroll2fa(user)) {
+    const h = await headers();
+    const isPageRender = !h.get("next-action") && (h.get("x-ryurik-path") ?? "") === SECURITY_PAGE;
+    if (!isPageRender) redirect(`${SECURITY_PAGE}?required=1`);
+  }
+  return user;
+}
+
+/** For the few actions a user needs to enrol in 2FA (security page): signed in is enough. */
+export async function requireUserForEnrollment(): Promise<CurrentUser> {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   return user;

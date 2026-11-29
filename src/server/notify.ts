@@ -19,12 +19,12 @@ export async function notifyUsers(userIds: (string | null | undefined)[], pref: 
   const [title, ...rest] = plain.split("\n");
   for (const id of ids) {
     const prefs = accounts.find((a) => a.userId === id)?.prefs;
-    if (prefs && !prefs[pref]) continue;
+    if (prefs && prefs[pref] === false) continue;
     await sendPush(id, { title: title.slice(0, 120), body: rest.join("\n").slice(0, 300), url: path, tag: pref }).catch(() => undefined);
   }
   let n = 0;
   for (const a of accounts) {
-    if (!a.prefs[pref]) continue;
+    if (a.prefs[pref] === false) continue;
     await enqueue("telegram.notify", { userId: a.userId, text, url: path ? appLink(path) : undefined }).catch(() => undefined);
     n++;
   }

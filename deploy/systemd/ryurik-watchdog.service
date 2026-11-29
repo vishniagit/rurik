@@ -1,0 +1,9 @@
+[Unit]
+Description=Рюрик watchdog (alerts to admins in Telegram / push)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/ryurik
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node --conditions=react-server --import tsx src/worker/watchdog.ts
+TimeoutStartSec=150

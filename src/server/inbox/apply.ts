@@ -29,7 +29,8 @@ export async function applySuggestion(
         ? { mode: "new", name: s.client.name, inn: s.client.inn, email: s.client.email, phone: s.client.phone }
         : { mode: "none" });
 
-  return db.transaction(async (tx) => {
+  let createdClientId: string | null = null;
+  const result = await db.transaction(async (tx) => {
     // Claim the item atomically: a second «Принять» (double click, web + Telegram) becomes a no-op.
     const claimed = await tx.update(inboxItem).set({ status: "done" })
       .where(and(eq(inboxItem.id, itemId), inArray(inboxItem.status, ["new", "suggested", "error", "analyzing"]))).returning({ id: inboxItem.id });
@@ -47,6 +48,7 @@ export async function applySuggestion(
           ownerId: opts.userId, createdBy: opts.userId,
         }).returning({ id: client.id });
         clientId = c.id;
+        createdClientId = c.id;
         await logActivity({ clientId, type: "client_created", summary: `${choice.name} (из разбора входящих)`, actorId: opts.userId }, tx);
       }
     }
@@ -122,4 +124,14 @@ export async function applySuggestion(
     }).where(eq(inboxItem.id, itemId));
     return { clientId, created };
   });
+  if (createdClientId) {
+    const { getSetting } = await import("@/lib/settings/store");
+    if ((await getSetting("dadata")).value.autoEnrich) {
+      const { enrichClientInternal } = await import("@/server/registry");
+      await enrichClientInternal(createdClientId, opts.userId).catch(() => undefined);
+    }
+    const { emitEvent } = await import("@/server/automations/emit");
+    await emitEvent("client.created", { clientId: createdClientId });
+  }
+  return result;
 }

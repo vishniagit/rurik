@@ -85,6 +85,20 @@
       "when": 1795901952421,
       "tag": "0011_docversion_unique",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795934544016,
+      "tag": "0012_two_factor",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795936086962,
+      "tag": "0013_wave2_billing_automation",
+      "breakpoints": true
     }
   ]
 }

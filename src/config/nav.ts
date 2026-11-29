@@ -1,5 +1,5 @@
 import {
-  LayoutDashboard, ChartColumn, Inbox, Users, Handshake, ListChecks, Mail, FolderOpen, CalendarDays, Settings,
+  LayoutDashboard, ChartColumn, Inbox, Users, Handshake, ListChecks, Mail, FolderOpen, CalendarDays, Settings, Wallet, MessageCircleQuestion,
   type LucideIcon,
 } from "lucide-react";
 
@@ -18,11 +18,13 @@ export const NAV_MAIN: NavItem[] = [
   { title: "Входящие", href: "/inbox", icon: Inbox, mobile: true, description: "Новые письма, сообщения из Telegram и файлы, которые нужно разобрать", keywords: ["разбор", "новое"] },
   { title: "Клиенты", href: "/clients", icon: Users, mobile: true, description: "Компании и люди, с которыми работает команда", keywords: ["crm", "контакты", "карточка"] },
   { title: "Сделки", href: "/deals", icon: Handshake, description: "Воронка продаж и статусы работы с клиентами", keywords: ["воронка", "продажи"] },
+  { title: "Финансы", href: "/billing", icon: Wallet, description: "Счета, КП, акты, договоры, оплаты и долги клиентов", keywords: ["счета", "оплаты", "акты", "кп", "договор", "долги", "дебиторка", "товары", "услуги"] },
   { title: "Задачи", href: "/tasks", icon: ListChecks, mobile: true, description: "Мои задачи и задачи команды со сроками", keywords: ["дела", "todo"] },
   { title: "Почта", href: "/mail", icon: Mail, description: "Подключённые почтовые ящики и переписка с клиентами", keywords: ["email", "письма"] },
   { title: "Документы", href: "/documents", icon: FolderOpen, description: "Договоры, счета, сканы и любые файлы", keywords: ["файлы", "договоры"] },
   { title: "Отчёты", href: "/reports", icon: ChartColumn, description: "Продажи, работа команды и источники обращений", keywords: ["аналитика", "статистика", "выручка"] },
   { title: "Календарь", href: "/calendar", icon: CalendarDays, mobile: true, description: "Встречи, звонки и напоминания", keywords: ["события", "встречи"] },
+  { title: "Помощник", href: "/assistant", icon: MessageCircleQuestion, description: "Вопросы к базе на обычном языке: клиенты, сделки, счета, документы", keywords: ["ai", "claude", "спросить", "чат"] },
 ];
 
 export const NAV_SETTINGS: NavItem = {

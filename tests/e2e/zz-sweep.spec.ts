@@ -6,11 +6,13 @@ const PAGES = [
   "/dashboard", "/inbox", "/clients", "/clients/contacts", "/deals", "/tasks", "/mail", "/documents", "/reports", "/calendar?view=week", "/calendar?view=month",
   "/settings", "/settings/users", "/settings/integrations", "/settings/ai", "/settings/mail", "/settings/telegram", "/settings/pipeline",
   "/settings/calendar", "/settings/templates", "/settings/documents", "/settings/import", "/settings/backups", "/settings/audit", "/settings/system",
+  "/billing", "/billing/payments", "/billing/debts", "/billing/products", "/assistant", "/settings/security", "/settings/company",
+  "/settings/automations", "/settings/alerts",
 ];
 
 for (const scheme of ["dark", "light"] as const) {
   test(`sweep ${scheme}: every page renders, no serious a11y issues, no horizontal scroll`, async ({ page }, info) => {
-    test.setTimeout(240_000);
+    test.setTimeout(400_000);
     await page.emulateMedia({ colorScheme: scheme });
     await login(page);
     await page.evaluate((s) => localStorage.setItem("theme", s), scheme);

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Bot, CheckCheck, FileText, Loader2, Mail, Paperclip, PenLine, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -50,6 +50,8 @@ export function InboxShell({ items, view, aiReady, selectedId, children }: {
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]);
   const [uploading, setUploading] = useState(false);
   const text = useRef<HTMLTextAreaElement>(null);
+  const compose = params.get("compose") === "1";
+  useEffect(() => { if (compose) text.current?.focus(); }, [compose]);
   const confident = items.filter((i) => i.status === "suggested" && i.ai?.client?.match === "existing" && (i.ai.client.confidence ?? 0) >= 0.8);
 
   const submit = () => start(async () => {

@@ -149,6 +149,42 @@ async function todayText(userId: string) {
 
 export { todayText };
 
+/** Telegram → assistant (runs as a queue job so a long answer never blocks the bot). */
+export async function answerAssistant(d: { userId: string; chatId: number; text: string; replyTo?: number }) {
+  if (!bot) return { skipped: "no bot" };
+  const [u] = await db.select({ id: user.id, name: user.name, role: user.role, banned: user.banned }).from(user).where(eq(user.id, d.userId));
+  if (!u || u.banned) return { skipped: "user" };
+  const { askAssistant, AssistantError } = await import("@/server/assistant/core");
+  const { assistantChat } = await import("@/db/schema");
+  const { desc: d2, gt: g2, like } = await import("drizzle-orm");
+  // Follow-up questions within two hours continue the same conversation.
+  const [recent] = await db.select({ id: assistantChat.id }).from(assistantChat)
+    .where(and(eq(assistantChat.userId, u.id), like(assistantChat.title, "Telegram:%"), g2(assistantChat.updatedAt, new Date(Date.now() - 2 * 3_600_000))))
+    .orderBy(d2(assistantChat.updatedAt)).limit(1);
+  try {
+    const r = await askAssistant({ me: { id: u.id, name: u.name, role: u.role === "admin" ? "admin" : "manager" }, chatId: recent?.id ?? null, message: d.text });
+    if (!recent) await db.update(assistantChat).set({ title: `Telegram: ${d.text.slice(0, 70)}` }).where(eq(assistantChat.id, r.chatId));
+    const plain = r.answer.length > 3500 ? `${r.answer.slice(0, 3500)}…` : r.answer;
+    const attr = (v: string) => esc(v).replace(/"/g, "&quot;");
+    const html = esc(plain)
+      .replace(/\*\*([^*<>]+)\*\*/g, "<b>$1</b>")
+      .replace(/\[([^\]]+)\]\((\/[a-z][^)\s"]*)\)/g, (_m, t: string, path: string) => (linkOk() ? `<a href="${attr(appLink(path))}">${t}</a>` : t));
+    const extra = r.proposals.length ? `\n\n💡 Предложений: ${r.proposals.length} — подтвердите в Рюрике → Помощник` : "";
+    const reply = d.replyTo ? { message_id: d.replyTo, allow_sending_without_reply: true } : undefined;
+    try {
+      await bot.api.sendMessage(d.chatId, html + extra, { parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_parameters: reply });
+    } catch {
+      // Telegram rejected the markup — the answer is still worth delivering as plain text.
+      await bot.api.sendMessage(d.chatId, (plain + extra).slice(0, 4000), { link_preview_options: { is_disabled: true }, reply_parameters: reply });
+    }
+    return { ok: true };
+  } catch (e) {
+    const msg = e instanceof AssistantError ? e.message : "Не получилось ответить, попробуйте позже.";
+    await bot.api.sendMessage(d.chatId, msg).catch(() => undefined);
+    return { error: (e as Error).message };
+  }
+}
+
 function buildBot(token: string, proxy: string | null) {
   const b = new Bot(token, {
     client: { apiRoot: API_ROOT, ...(proxy ? { baseFetchConfig: { agent: new HttpsProxyAgent(proxy), compress: true } } : {}) },
@@ -176,6 +212,7 @@ function buildBot(token: string, proxy: string | null) {
     "• Пришлите текст, голосовое, фото, документ или перешлите сообщение — я создам запись во «Входящих» и предложу клиента и действия.",
     "• /today — задачи и события на сегодня",
     "• /find название — найти клиента",
+    "• ? вопрос (или /ask вопрос) — спросить помощника: «? кто должен больше всех», «? что с Ромашкой»",
     "• Уведомления о письмах, задачах и встречах настраиваются в профиле Рюрика.",
   ].join("\n")));
 
@@ -184,6 +221,9 @@ function buildBot(token: string, proxy: string | null) {
     if (ctx.message?.text?.startsWith("/start")) return next();
     const u = await linkedUser(ctx.chat.id);
     if (!u) return void ctx.reply("Сначала подключите Telegram: Рюрик → Настройки → Профиль → «Подключить Telegram».");
+    const [tf] = await db.select({ twoFactorEnabled: user.twoFactorEnabled }).from(user).where(eq(user.id, u.userId));
+    const { mustEnroll2fa } = await import("@/lib/auth/policy");
+    if (await mustEnroll2fa(tf ?? {})) return void ctx.reply("Администратор требует двухфакторный вход. Включите его в Рюрике: Настройки → Безопасность.");
     (ctx as Context & { ryurik?: typeof u }).ryurik = u;
     return next();
   });
@@ -198,6 +238,15 @@ function buildBot(token: string, proxy: string | null) {
     if (!rows.length) return void ctx.reply("Не нашёл таких клиентов.");
     await ctx.reply(rows.map((r) => `• <b>${esc(r.name)}</b>${r.phone ? ` ${esc(r.phone)}` : ""}${linkOk() ? `\n  ${appLink(`/clients/${r.id}`)}` : ""}`).join("\n"), { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
   });
+
+  const askViaQueue = async (ctx: Context, question: string) => {
+    if (!question) return void ctx.reply("Напишите вопрос после знака «?», например: ? какие счета просрочены");
+    await ctx.replyWithChatAction("typing").catch(() => undefined);
+    const { enqueue } = await import("@/lib/queue");
+    await enqueue("assistant.telegram", { userId: me(ctx).userId, chatId: ctx.chat!.id, text: question, replyTo: ctx.message?.message_id }, { attempts: 1 });
+  };
+  b.command("ask", (ctx) => askViaQueue(ctx, ctx.match?.trim() ?? ""));
+  b.hears(/^\s*[?？]\s*([\s\S]*)$/, (ctx) => askViaQueue(ctx, (ctx.match as RegExpMatchArray)[1]?.trim() ?? ""));
 
   b.on("callback_query:data", async (ctx) => {
     const [cmd, itemId] = ctx.callbackQuery.data.split(":");
@@ -299,6 +348,7 @@ export async function syncTelegramBot() {
   await bot.api.setMyCommands([
     { command: "today", description: "Задачи и события на сегодня" },
     { command: "find", description: "Найти клиента" },
+    { command: "ask", description: "Спросить помощника по базе" },
     { command: "help", description: "Что умеет бот" },
   ]).catch((e) => console.error("setMyCommands failed", e.message));
   void bot.start({ drop_pending_updates: false, allowed_updates: ["message", "callback_query"], onStart: (i) => console.log(`telegram: @${i.username} polling`) })

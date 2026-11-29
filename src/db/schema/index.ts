@@ -7,3 +7,6 @@ export * from "./mail";
 export * from "./inbox";
 export * from "./telegram";
 export * from "./calendar-feed";
+export * from "./billing";
+export * from "./automation";
+export * from "./assistant";

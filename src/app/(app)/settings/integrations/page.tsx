@@ -3,13 +3,13 @@ import { requireRole } from "@/lib/auth/session";
 import { getSetting } from "@/lib/settings/store";
 import { maskSecret } from "@/lib/secrets";
 import { AI_MODELS } from "@/lib/integrations/anthropic";
-import { AiCard, DomainCard, TelegramCard } from "./integration-cards";
+import { AiCard, DadataCard, DomainCard, TelegramCard } from "./integration-cards";
 
 export const metadata: Metadata = { title: "Подключения" };
 
 export default async function IntegrationsPage() {
   await requireRole("admin");
-  const [ai, tg, domain] = await Promise.all([getSetting("ai"), getSetting("telegram"), getSetting("domain")]);
+  const [ai, tg, domain, dd] = await Promise.all([getSetting("ai"), getSetting("telegram"), getSetting("domain"), getSetting("dadata")]);
   const appUrl = process.env.APP_URL ?? "";
 
   return (
@@ -27,6 +27,7 @@ export default async function IntegrationsPage() {
         botUsername={tg.value.botUsername ?? null}
         status={tg.value.lastCheck}
       />
+      <DadataCard maskedKey={maskSecret(dd.secret.apiKey)} autoEnrich={dd.value.autoEnrich} status={dd.value.lastCheck} />
       <DomainCard
         domain={domain.value.domain ?? ""}
         targetIp={domain.value.targetIp ?? "10.77.0.14"}

@@ -32,7 +32,7 @@ export async function unlinkTelegram(): Promise<R> {
 
 const prefsSchema = z.object({
   newEmail: z.boolean(), inbox: z.boolean(), assigned: z.boolean(), taskReminders: z.boolean(), eventReminders: z.boolean(), digest: z.boolean(),
-  digestHour: z.number().int().min(5).max(12),
+  digestHour: z.number().int().min(5).max(12), money: z.boolean().optional(), automations: z.boolean().optional(),
 });
 
 export async function saveTelegramPrefs(prefs: unknown): Promise<R> {

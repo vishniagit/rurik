@@ -157,10 +157,11 @@ export async function allTags() {
 
 /** Global search for the command palette: clients, deals, tasks, documents (incl. text inside), mail. */
 export async function searchEverything(q: string, accountIds: string[] = []) {
-  const { document, mailThread } = await import("@/db/schema");
+  const { document, mailThread, billingDoc } = await import("@/db/schema");
   const like = `%${escapeLike(q.trim())}%`;
   const tsq = sql`websearch_to_tsquery('russian', ${q.trim()})`;
-  const [clients, deals, tasks, docs, mail] = await Promise.all([
+  const numberQ = q.trim().replace(/^(сч[её]т|кп|акт|договор|№)\s*/i, "").replace(/^№\s*/, "");
+  const [clients, deals, tasks, docs, mail, billing] = await Promise.all([
     db.select({ id: client.id, name: client.name, inn: client.inn }).from(client)
       .where(and(isNull(client.deletedAt), or(ilike(client.name, like), ilike(client.inn, like), ilike(client.email, like), ilike(client.legalName, like))))
       .orderBy(desc(sql`similarity(${client.name}, ${q})`)).limit(6),
@@ -172,8 +173,12 @@ export async function searchEverything(q: string, accountIds: string[] = []) {
       .orderBy(desc(document.createdAt)).limit(5),
     db.select({ id: mailThread.id, subject: mailThread.subject, lastFrom: mailThread.lastFrom }).from(mailThread)
       .where(and(accountIds.length ? inArray(mailThread.accountId, accountIds) : sql`false`, or(ilike(mailThread.subject, like), ilike(mailThread.lastFrom, like)))).orderBy(desc(mailThread.lastMessageAt)).limit(5),
+    db.select({ id: billingDoc.id, kind: billingDoc.kind, number: billingDoc.number, date: billingDoc.date, total: billingDoc.total, clientName: client.name })
+      .from(billingDoc).innerJoin(client, eq(client.id, billingDoc.clientId))
+      .where(and(isNull(billingDoc.deletedAt), or(ilike(billingDoc.number, numberQ ? `%${escapeLike(numberQ)}%` : like), ilike(client.name, like))))
+      .orderBy(desc(billingDoc.date)).limit(5),
   ]);
-  return { clients, deals, tasks, docs, mail };
+  return { clients, deals, tasks, docs, mail, billing: billing.map((b) => ({ ...b, link: `/billing/${b.id}` })) };
 }
 
 export async function getDeal(id: string, accountIds: string[] = []) {

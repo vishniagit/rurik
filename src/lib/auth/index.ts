@@ -1,7 +1,7 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
-import { admin } from "better-auth/plugins";
+import { admin, twoFactor } from "better-auth/plugins";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { ac, roles } from "./permissions";
@@ -52,6 +52,11 @@ export const auth = betterAuth({
       defaultRole: "manager",
       adminRoles: ["admin"],
       bannedUserMessage: "Учётная запись отключена. Обратитесь к администратору.",
+    }),
+    twoFactor({
+      issuer: "Рюрик",
+      totpOptions: { digits: 6, period: 30 },
+      backupCodeOptions: { amount: 10, length: 10 },
     }),
     nextCookies(),
   ],

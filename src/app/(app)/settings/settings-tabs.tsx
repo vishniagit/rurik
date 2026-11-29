@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 const GROUPS: { title: string; admin?: boolean; items: { href: string; label: string }[] }[] = [
-  { title: "Личное", items: [{ href: "/settings", label: "Профиль" }] },
+  { title: "Личное", items: [{ href: "/settings", label: "Профиль" }, { href: "/settings/security", label: "Безопасность" }] },
   { title: "Команда", admin: true, items: [{ href: "/settings/users", label: "Пользователи" }] },
   {
     title: "Подключения", admin: true,
@@ -17,13 +17,17 @@ const GROUPS: { title: string; admin?: boolean; items: { href: string; label: st
   {
     title: "Работа", admin: true,
     items: [
+      { href: "/settings/company", label: "Реквизиты и документы" }, { href: "/settings/automations", label: "Автоматизации" },
       { href: "/settings/pipeline", label: "Воронка" }, { href: "/settings/calendar", label: "Календарь" }, { href: "/settings/templates", label: "Шаблоны писем" },
       { href: "/settings/documents", label: "Документы" }, { href: "/settings/import", label: "Импорт и экспорт" },
     ],
   },
   {
     title: "Система", admin: true,
-    items: [{ href: "/settings/backups", label: "Резервные копии" }, { href: "/settings/audit", label: "Журнал действий" }, { href: "/settings/system", label: "Состояние" }],
+    items: [
+      { href: "/settings/backups", label: "Резервные копии" }, { href: "/settings/alerts", label: "Оповещения" },
+      { href: "/settings/audit", label: "Журнал действий" }, { href: "/settings/system", label: "Состояние" },
+    ],
   },
 ];
 

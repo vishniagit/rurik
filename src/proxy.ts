@@ -21,7 +21,10 @@ export function proxy(request: NextRequest) {
     if (pathname !== "/") url.searchParams.set("next", pathname);
     return NextResponse.redirect(url);
   }
-  return NextResponse.next();
+  // Lets server code know the page being rendered (2FA enforcement allows only the security page).
+  const forwarded = new Headers(request.headers);
+  forwarded.set("x-ryurik-path", pathname);
+  return NextResponse.next({ request: { headers: forwarded } });
 }
 
 export const config = {

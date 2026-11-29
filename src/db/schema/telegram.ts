@@ -6,9 +6,13 @@ const ts = (name: string) => timestamp(name, { withTimezone: true });
 
 export type TelegramPrefs = {
   newEmail: boolean; inbox: boolean; assigned: boolean; taskReminders: boolean; eventReminders: boolean; digest: boolean; digestHour: number;
+  /** Payments and overdue invoices; absent in older rows = on. */
+  money?: boolean;
+  /** Messages from automation rules; absent = on. */
+  automations?: boolean;
 };
 export const DEFAULT_TG_PREFS: TelegramPrefs = {
-  newEmail: true, inbox: true, assigned: true, taskReminders: true, eventReminders: true, digest: true, digestHour: 9,
+  newEmail: true, inbox: true, assigned: true, taskReminders: true, eventReminders: true, digest: true, digestHour: 9, money: true, automations: true,
 };
 
 export const telegramAccount = pgTable("telegram_account", {

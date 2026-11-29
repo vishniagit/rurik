@@ -20,6 +20,8 @@ export function useSignOut() {
   const router = useRouter();
   return async () => {
     await authClient.signOut();
+    // Offline copies of pages hold this user's data — drop them on sign-out.
+    await globalThis.caches?.delete("ryurik-pages").catch(() => undefined);
     router.replace("/login");
     router.refresh();
   };

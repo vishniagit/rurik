@@ -9,10 +9,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { createTelegramLink, saveTelegramPrefs, sendTestTelegram, unlinkTelegram } from "@/server/telegram/actions";
 
-type Prefs = { newEmail: boolean; inbox: boolean; assigned: boolean; taskReminders: boolean; eventReminders: boolean; digest: boolean; digestHour: number };
+type Prefs = { newEmail: boolean; inbox: boolean; assigned: boolean; taskReminders: boolean; eventReminders: boolean; digest: boolean; digestHour: number; money?: boolean; automations?: boolean };
 const LABELS: [keyof Omit<Prefs, "digestHour">, string][] = [
   ["newEmail", "Новые письма"], ["assigned", "Мне поручили задачу"], ["taskReminders", "Напоминания о задачах со временем"],
-  ["eventReminders", "Напоминания о встречах"], ["digest", "Утренняя сводка дел"],
+  ["eventReminders", "Напоминания о встречах"], ["money", "Оплаты и просроченные счета"], ["automations", "Сообщения автоматизаций"],
+  ["digest", "Утренняя сводка дел"],
 ];
 
 export function TelegramProfile({ botUsername, linked, prefs }: { botUsername: string | null; linked: { username: string | null } | null; prefs: Prefs | null }) {
@@ -56,7 +57,7 @@ export function TelegramProfile({ botUsername, linked, prefs }: { botUsername: s
           {LABELS.map(([k, l]) => (
             <label key={k} className="flex items-center justify-between gap-3 text-sm">
               {l}
-              <Switch checked={p[k]} onCheckedChange={(v) => update({ [k]: v } as Partial<Prefs>)} aria-label={l} />
+              <Switch checked={p[k] !== false} onCheckedChange={(v) => update({ [k]: v } as Partial<Prefs>)} aria-label={l} />
             </label>
           ))}
           <label className="flex items-center justify-between gap-3 text-sm">

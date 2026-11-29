@@ -7,6 +7,7 @@ import { aiFeedback, client, contact, document, documentVersion, inboxItem } fro
 import { aiSuggestionSchema, type AiSuggestion } from "@/lib/ai/schema";
 import { getSetting } from "@/lib/settings/store";
 import { anthropicClient } from "@/lib/integrations/anthropic";
+import { createMasker, passthrough, unmaskDeep, type Masker } from "@/lib/ai/mask";
 import { storagePath } from "@/server/documents/storage";
 import { applySuggestion } from "@/server/inbox/apply";
 import { afterAnalysis } from "@/server/inbox/notify";
@@ -47,7 +48,7 @@ export function buildSystemPrompt(instructions: string) {
   ].filter(Boolean).join("\n");
 }
 
-async function attachmentBlocks(documentIds: string[]) {
+async function attachmentBlocks(documentIds: string[], m: Masker = passthrough, textOnly = false) {
   if (!documentIds.length) return [] as BetaContentBlockParam[];
   const docs = await db
     .select({ d: document, v: documentVersion })
@@ -57,7 +58,10 @@ async function attachmentBlocks(documentIds: string[]) {
   const blocks: BetaContentBlockParam[] = [];
   for (const { d, v } of docs.slice(0, 6)) {
     if (d.textContent?.trim()) {
-      blocks.push({ type: "text", text: `Вложение «${v.filename}» (текст):\n${d.textContent.slice(0, MAX_DOC_TEXT)}` });
+      blocks.push({ type: "text", text: m.mask(`Вложение «${v.filename}» (текст):\n${d.textContent.slice(0, MAX_DOC_TEXT)}`) });
+    } else if (textOnly) {
+      // Masking is on: scans can't be masked, so only their recognized text is sent.
+      blocks.push({ type: "text", text: `Вложение «${v.filename}» (${v.mime}, без распознанного текста — не отправлено из-за маскирования данных)` });
     } else if (/^image\/(png|jpeg|webp|gif)$/.test(v.mime) && v.size < 4_500_000) {
       const data = (await readFile(storagePath(v.storageKey))).toString("base64");
       blocks.push({ type: "text", text: `Вложение «${v.filename}» (изображение):` });
@@ -83,16 +87,17 @@ export async function analyzeInboxItem(itemId: string) {
   }
   await db.update(inboxItem).set({ status: "analyzing", aiError: null }).where(eq(inboxItem.id, itemId));
 
+  const masker = ai.value.maskPii ? createMasker() : passthrough;
   const [directory, feedback, attachments] = await Promise.all([
     clientDirectory(),
     db.select({ s: aiFeedback.summary }).from(aiFeedback).orderBy(desc(aiFeedback.createdAt)).limit(8),
-    attachmentBlocks(item.documentIds),
+    attachmentBlocks(item.documentIds, masker, ai.value.maskPii),
   ]);
   const sourceLabel = { email: "Письмо", telegram: "Сообщение сотрудника в Telegram-бот", manual: "Заметка, добавленная вручную", document: "Загруженный документ" }[item.source];
   const content: BetaContentBlockParam[] = [
-    { type: "text", text: `Сейчас: ${today()} (Москва).\n\nСписок клиентов (JSON):\n${JSON.stringify(directory)}` },
+    { type: "text", text: `Сейчас: ${today()} (Москва).\n\nСписок клиентов (JSON):\n${masker.mask(JSON.stringify(directory))}` },
     ...(feedback.length ? [{ type: "text" as const, text: `Как пользователи исправляли прошлые разборы (учитывай):\n${feedback.map((f) => `- ${f.s}`).join("\n")}` }] : []),
-    { type: "text", text: `${sourceLabel}.\nОт: ${item.fromLabel ?? "—"}\nТема: ${item.title}\n\n${item.body.slice(0, MAX_BODY)}` },
+    { type: "text", text: masker.mask(`${sourceLabel}.\nОт: ${item.fromLabel ?? "—"}\nТема: ${item.title}\n\n${item.body.slice(0, MAX_BODY)}`) },
     ...attachments,
   ];
 
@@ -102,14 +107,14 @@ export async function analyzeInboxItem(itemId: string) {
       max_tokens: 8000,
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
-      system: buildSystemPrompt(ai.value.instructions),
+      system: buildSystemPrompt(ai.value.instructions) + (ai.value.maskPii ? "\nПерсональные данные заменены метками вида [ТЕЛЕФОН_1] — используй их как есть, не выдумывай настоящие значения." : ""),
       messages: [{ role: "user", content }],
       output_config: { effort: "medium", format: betaZodOutputFormat(aiSuggestionSchema) },
     });
     if (res.stop_reason === "refusal" || !res.parsed_output) {
       throw new Error(res.stop_reason === "refusal" ? "Модель отказалась разбирать это сообщение" : "Не удалось разобрать ответ модели");
     }
-    const suggestion = sanitize(res.parsed_output, directory.map((d) => d.id));
+    const suggestion = sanitize(unmaskDeep(res.parsed_output, masker), directory.map((d) => d.id));
     const tokens = (res.usage.input_tokens ?? 0) + (res.usage.output_tokens ?? 0);
     const stillOpen = await db.select({ s: inboxItem.status }).from(inboxItem).where(eq(inboxItem.id, itemId));
     if (stillOpen[0]?.s === "done" || stillOpen[0]?.s === "dismissed") return { skipped: "processed while analyzing" };

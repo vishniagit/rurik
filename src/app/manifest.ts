@@ -23,10 +23,17 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icons/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
     ],
     shortcuts: [
-      { name: "Сводка", url: "/dashboard", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
-      { name: "Входящие", url: "/inbox", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
-      { name: "Клиенты", url: "/clients", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+      { name: "Новая задача", short_name: "Задача", url: "/tasks?new=1", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+      { name: "Заметка или файл во Входящие", short_name: "Во входящие", url: "/inbox?compose=1", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+      { name: "Спросить помощника", short_name: "Помощник", url: "/assistant", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
       { name: "Календарь", url: "/calendar", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
     ],
+    // «Поделиться → Рюрик» on phones: text, links, photos and files land in «Входящие».
+    share_target: {
+      action: "/share",
+      method: "post",
+      enctype: "multipart/form-data",
+      params: { title: "title", text: "text", url: "url", files: [{ name: "files", accept: ["*/*"] }] },
+    },
   };
 }

@@ -27,11 +27,65 @@ function suggest(text) {
   };
 }
 
+// ---- DaData stand-in (DADATA_API_ROOT=http://127.0.0.1:3199/dadata) ----
+const DADATA_KEY = "0123456789abcdef0123456789abcdef01234567";
+const PARTIES = {
+  "7707083893": { name: "ПАО Сбербанк", full: "Публичное акционерное общество «Сбербанк России»", kpp: "773601001", ogrn: "1027700132195", status: "ACTIVE", director: "Греф Герман Оскарович", post: "Президент, председатель правления" },
+  "7701234567": { name: "ООО «Реестровый»", full: "Общество с ограниченной ответственностью «Реестровый»", kpp: "770101001", ogrn: "1167746000001", status: "ACTIVE", director: "Петров Пётр Петрович", post: "Генеральный директор" },
+  "7714000001": { name: "ООО «Реестровый»", full: "Общество с ограниченной ответственностью «Реестровый»", kpp: "771401001", ogrn: "1167746000011", status: "ACTIVE", director: "Петров Пётр Петрович", post: "Генеральный директор" },
+  "7714000002": { name: "ООО «Финансовый Клиент»", full: "Общество с ограниченной ответственностью «Финансовый Клиент»", kpp: "771401002", ogrn: "1167746000012", status: "ACTIVE", director: "Финансов Фёдор", post: "Генеральный директор" },
+  "7709999999": { name: "ООО «Закрытый»", full: "Общество с ограниченной ответственностью «Закрытый»", kpp: "770901001", ogrn: "1167746000002", status: "LIQUIDATED", director: "Сидоров Сидор", post: "Ликвидатор" },
+};
+function dadata(path, body, auth, send) {
+  if (auth !== `Token ${DADATA_KEY}`) return send(403, { message: "Forbidden" });
+  if (path.endsWith("/findById/party")) {
+    const p = PARTIES[String(body.query)];
+    return send(200, { suggestions: p ? [{ value: p.name, data: { type: "LEGAL", inn: body.query, kpp: p.kpp, ogrn: p.ogrn, okved: "62.01",
+      name: { short_with_opf: p.name, full_with_opf: p.full }, address: { value: "г Москва, ул Тестовая, д 1", unrestricted_value: "123456, г Москва, ул Тестовая, д 1" },
+      management: { name: p.director, post: p.post }, state: { status: p.status, liquidation_date: p.status === "LIQUIDATED" ? 1764547200000 : null } } }] : [] });
+  }
+  if (path.endsWith("/findById/bank")) {
+    return send(200, { suggestions: body.query === "044525225" ? [{ value: "ПАО Сбербанк", data: { bic: "044525225", correspondent_account: "30101810400000000225", name: { payment: "ПАО СБЕРБАНК" } } }] : [] });
+  }
+  return send(404, {});
+}
+
+// ---- Assistant (tool use) ----
+function lastUser(body) {
+  const m = [...(body.messages ?? [])].reverse().find((x) => x.role === "user");
+  return m;
+}
+function assistantReply(body) {
+  const last = lastUser(body);
+  const blocks = Array.isArray(last?.content) ? last.content : [{ type: "text", text: String(last?.content ?? "") }];
+  const results = blocks.filter((b) => b.type === "tool_result");
+  const tool = (name, input) => ({ id: "msg_fake_tool", type: "message", role: "assistant", model: body.model, stop_reason: "tool_use", stop_sequence: null,
+    content: [{ type: "text", text: "Смотрю в базе." }, { type: "tool_use", id: `toolu_${Math.random().toString(36).slice(2, 10)}`, name, input }], usage: { input_tokens: 900, output_tokens: 40 } });
+  const text = (t) => ({ id: "msg_fake_text", type: "message", role: "assistant", model: body.model, stop_reason: "end_turn", stop_sequence: null,
+    content: [{ type: "text", text: t }], usage: { input_tokens: 1500, output_tokens: 120 } });
+  if (!results.length) {
+    const q = blocks.map((b) => b.text ?? "").join(" ");
+    if (/просроч/i.test(q)) return tool("list_invoices", { state: "overdue", kind: "invoice" });
+    if (/задач/i.test(q) && /постав|создай/i.test(q)) return tool("propose_task", { title: "Позвонить клиенту по оплате", dueDate: null, clientId: null, dealId: null, details: "Из помощника" });
+    const word = (/«([^»]+)»/.exec(q) ?? /с\s+([А-ЯЁ][\wа-яё-]+)/.exec(q) ?? [null, q.split(/\s+/).at(-1)])[1];
+    return tool("search", { query: String(word).replace(/[?!.]/g, "") });
+  }
+  const r = results.map((b) => (typeof b.content === "string" ? b.content : (b.content ?? []).map((c) => c.text ?? "").join(""))).join("\n");
+  if (/Предложение показано/.test(r)) return text("Подготовил задачу — подтвердите её ниже.");
+  const link = /"link":"(\/[^"]+)"/.exec(r);
+  const name = /"(?:client|name)":"([^"]+)"/.exec(r);
+  const id = /"id":"([0-9a-f-]{36})"/.exec(r);
+  if (link && name) return text(`Нашёл: [${name[1]}](${link[1]}). Всего записей: ${(r.match(/"id":/g) ?? []).length}.`);
+  if (id && name) return text(`Нашёл клиента [${name[1]}](/clients/${id[1]}).`);
+  return text("Ничего не нашёл по этому запросу.");
+}
+
 createServer((req, res) => {
   let raw = "";
   req.on("data", (c) => (raw += c));
   req.on("end", () => {
     const send = (code, obj) => { res.writeHead(code, { "content-type": "application/json", "request-id": "req_fake" }); res.end(JSON.stringify(obj)); };
+    if (req.url.startsWith("/dadata/")) return dadata(req.url, JSON.parse(raw || "{}"), req.headers.authorization, send);
     const key = req.headers["x-api-key"] ?? String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, "");
     if (key !== "sk-ant-test-key-0123456789abcdefghij") return send(401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } });
     if (req.method === "GET" && req.url.startsWith("/v1/models/")) {
@@ -40,6 +94,8 @@ createServer((req, res) => {
     }
     if (req.method === "POST" && req.url.startsWith("/v1/messages")) {
       const body = JSON.parse(raw || "{}");
+      const sys = typeof body.system === "string" ? body.system : (body.system ?? []).map((b) => b.text).join("\n");
+      if (Array.isArray(body.tools) && body.tools.length && /помощник в CRM «Рюрик»/.test(sys)) return send(200, assistantReply(body));
       const content = body.messages?.[0]?.content ?? [];
       const text = typeof content === "string" ? content : content.map((b) => (b.type === "text" ? b.text : "")).join("\n");
       const out = text.includes("Данные о клиенте") ? "• Клиент в работе, открыта одна сделка.\n• Следующий шаг: позвонить и согласовать спецификацию." : JSON.stringify(suggest(text));

@@ -28,8 +28,8 @@ type Deal = {
   description: string | null; closedAt: string | null; createdAt: string; clientName: string; stageName: string; stageColor: string; stageKind: string; ownerName: string | null;
 };
 
-export function DealView({ deal, stages, users, clients, tasks, events, docs, notes, timeline, threads }: {
-  meId: string; deal: Deal & Record<string, unknown>; stages: { id: string; name: string; color: string }[]; users: { id: string; name: string }[]; clients: { id: string; name: string }[];
+export function DealView({ deal, stages, users, clients, tasks, events, docs, notes, timeline, threads, billing }: {
+  meId: string; billing: React.ReactNode; deal: Deal & Record<string, unknown>; stages: { id: string; name: string; color: string }[]; users: { id: string; name: string }[]; clients: { id: string; name: string }[];
   tasks: TaskRow[]; events: { id: string; title: string; startAt: string; allDay: boolean; location: string | null }[];
   docs: { id: string; title: string; mime: string; size: number; hasThumb: number; createdAt: string }[];
   notes: { id: string; body: string; authorName: string | null; createdAt: string }[];
@@ -80,6 +80,7 @@ export function DealView({ deal, stages, users, clients, tasks, events, docs, no
 
       <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
         <div className="grid content-start gap-4">
+          {billing}
           <Card>
             <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="flex items-center gap-2 text-sm"><ListChecks className="size-4" />Задачи по сделке</CardTitle>
               <Button variant="ghost" size="icon-sm" aria-label="Новая задача" onClick={() => setTaskDialog("new")}><Plus /></Button></CardHeader>

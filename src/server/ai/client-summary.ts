@@ -6,6 +6,7 @@ import { activity, client, contact, deal, mailMessage, note, pipelineStage, task
 import { requireUser } from "@/lib/auth/session";
 import { anthropicClient } from "@/lib/integrations/anthropic";
 import { getSetting } from "@/lib/settings/store";
+import { createMasker, passthrough } from "@/lib/ai/mask";
 
 /** On-demand AI brief for a client card: where we are and what to do next. */
 export async function summarizeClient(clientId: string): Promise<{ ok: boolean; text?: string; error?: string }> {
@@ -24,7 +25,8 @@ export async function summarizeClient(clientId: string): Promise<{ ok: boolean; 
     db.select({ dir: mailMessage.direction, subject: mailMessage.subject, snippet: mailMessage.snippet, at: mailMessage.date }).from(mailMessage)
       .where(eq(mailMessage.clientId, clientId)).orderBy(desc(mailMessage.date)).limit(8),
   ]);
-  const ctx = JSON.stringify({ client: { name: c.name, status: c.status, source: c.source, tags: c.tags, description: c.description }, contacts, deals, tasks, notes, mails, events });
+  const masker = ai.value.maskPii ? createMasker() : passthrough;
+  const ctx = masker.mask(JSON.stringify({ client: { name: c.name, status: c.status, source: c.source, tags: c.tags, description: c.description }, contacts, deals, tasks, notes, mails, events }));
   try {
     const res = await anthropicClient(ai.secret.apiKey, ai.value.proxyUrl).beta.messages.create({
       model: ai.value.model,
@@ -36,7 +38,7 @@ export async function summarizeClient(clientId: string): Promise<{ ok: boolean; 
       messages: [{ role: "user", content: `Данные о клиенте (JSON):\n${ctx}\n\nНапиши по-русски коротко (до 120 слов): 1) где мы сейчас с клиентом; 2) что важно помнить; 3) один-два конкретных следующих шага. Без вступлений, списком.` }],
     });
     if (res.stop_reason === "refusal") return { ok: false, error: "Модель отказалась отвечать" };
-    const text = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
+    const text = masker.unmask(res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim());
     return { ok: true, text };
   } catch (e) {
     return { ok: false, error: `Не удалось получить сводку: ${(e as Error).message}` };

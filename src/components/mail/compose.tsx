@@ -15,7 +15,7 @@ import { listTemplates } from "@/server/templates";
 import { FileText } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
-export type ComposeInit = { to?: string; cc?: string; subject?: string; text?: string; replyTo?: string; clientId?: string | null; accountId?: string; clientName?: string; contactName?: string };
+export type ComposeInit = { to?: string; cc?: string; subject?: string; text?: string; replyTo?: string; clientId?: string | null; accountId?: string; clientName?: string; contactName?: string; documents?: { id: string; name: string }[] };
 
 export function ComposeForm({ accounts, init, onSent, compact }: {
   accounts: { id: string; email: string }[]; init: ComposeInit; onSent?: (threadId?: string) => void; compact?: boolean;
@@ -23,7 +23,7 @@ export function ComposeForm({ accounts, init, onSent, compact }: {
   const router = useRouter();
   const [account, setAccount] = useState(init.accountId ?? accounts[0]?.id ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [docs, setDocs] = useState<{ id: string; name: string }[]>([]);
+  const [docs, setDocs] = useState<{ id: string; name: string }[]>(init.documents ?? []);
   const [pending, start] = useTransition();
   const fileInput = `compose-files-${init.replyTo ?? "new"}`;
   const [busy, setBusy] = useState(false);

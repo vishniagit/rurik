@@ -25,6 +25,12 @@ export const client = pgTable(
     email: text("email"),
     website: text("website"),
     address: text("address"),
+    director: text("director"),
+    directorPost: text("director_post"),
+    okved: text("okved"),
+    /** State in the company registry (DaData): ACTIVE, LIQUIDATING, LIQUIDATED, BANKRUPT, REORGANIZING. */
+    registryStatus: text("registry_status"),
+    registryCheckedAt: ts("registry_checked_at"),
     description: text("description"),
     status: text("status").$type<"lead" | "active" | "paused" | "archived">().notNull().default("active"),
     source: text("source"),

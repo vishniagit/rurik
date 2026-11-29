@@ -21,8 +21,8 @@ type Row = {
   status: ClientStatus; tags: string[]; ownerName: string | null; lastActivityAt: string | null; createdAt: string; openDeals: number; openTasks: number;
 };
 
-export function ClientsView({ rows, users, sources, tags, filters }: {
-  rows: Row[]; users: { id: string; name: string }[]; sources: string[]; tags: string[];
+export function ClientsView({ rows, users, sources, tags, filters, canLookup }: {
+  rows: Row[]; users: { id: string; name: string }[]; sources: string[]; tags: string[]; canLookup: boolean;
   filters: { q?: string; status?: string; owner?: string; tag?: string; sort?: string };
 }) {
   const router = useRouter();
@@ -149,7 +149,7 @@ export function ClientsView({ rows, users, sources, tags, filters }: {
           </div>
         </>
       )}
-      <ClientFormDialog open={creating} onOpenChange={setCreating} users={users} sources={sources} />
+      <ClientFormDialog open={creating} onOpenChange={setCreating} users={users} sources={sources} canLookup={canLookup} />
     </>
   );
 }
