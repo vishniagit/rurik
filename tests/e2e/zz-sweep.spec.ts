@@ -7,7 +7,8 @@ const PAGES = [
   "/settings", "/settings/users", "/settings/integrations", "/settings/ai", "/settings/mail", "/settings/telegram", "/settings/pipeline",
   "/settings/calendar", "/settings/templates", "/settings/documents", "/settings/import", "/settings/backups", "/settings/audit", "/settings/system",
   "/billing", "/billing/payments", "/billing/debts", "/billing/products", "/assistant", "/settings/security", "/settings/company",
-  "/settings/automations", "/settings/alerts", "/chats", "/documents/contracts", "/mail?box=scheduled",
+  "/settings/automations", "/settings/alerts", "/chats", "/documents/contracts", "/mail?box=scheduled", "/mail?box=snoozed",
+  "/consultations", "/consultations?view=all", "/knowledge", "/settings/crm", "/settings/mail-rules",
 ];
 
 for (const scheme of ["dark", "light"] as const) {

@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 const TABS = [
   { href: "/billing", label: "Документы" }, { href: "/billing/payments", label: "Оплаты" },
-  { href: "/billing/debts", label: "Должники" }, { href: "/billing/products", label: "Товары и услуги" },
+  { href: "/billing/debts", label: "Должники" }, { href: "/billing/products", label: "Услуги" },
 ];
 
 export function BillingTabs() {

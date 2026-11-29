@@ -14,6 +14,7 @@ import {
   addDays, addPaymentInternal, dealLines, docTitle, importStatement, issueBillingDoc, recalcInvoice, renderBillingDoc, syncDealAmount, todayMsk,
 } from "./service";
 import { saveBranding, saveCustomTemplate, TemplateError, validateTemplate } from "./render";
+import { releaseFromInvoice } from "@/server/consulting/service";
 import { billingInScope, clientInScope, dealInScope } from "@/server/scope";
 
 type R<T = undefined> = { ok: boolean; error?: string; message?: string; fieldErrors?: Record<string, string>; data?: T };
@@ -159,17 +160,19 @@ export async function setBillingStatus(id: string, rawStatus: "sent" | "signed" 
   if (status === "signed" && d.kind !== "act" && d.kind !== "contract") return { ok: false, error: "Подписать можно акт или договор" };
   await db.update(billingDoc).set({ status, sentAt: status === "sent" ? d.sentAt ?? new Date() : d.sentAt }).where(eq(billingDoc.id, id));
   if (d.kind === "invoice" && status !== "cancelled") await recalcInvoice(id);
+  const warning = status === "cancelled" ? await releaseFromInvoice(id) : null;
   await logActivity({ clientId: d.clientId, dealId: d.dealId, type: "billing_status", summary: `${docTitle(d.kind, d.number, d.date)}: ${{ sent: "отправлен", signed: "подписан", cancelled: "отменён", draft: "черновик" }[status]}`, refType: "billing_doc", refId: id, actorId: me.id });
   revalidateBilling(d.clientId, d.dealId);
-  return { ok: true, message: "Статус обновлён" };
+  return { ok: true, message: warning ? `Статус обновлён. ${warning}` : "Статус обновлён" };
 }
 
 export async function deleteBillingDoc(id: string): Promise<R> {
   const me = await requireRole("admin");
   const [d] = await db.update(billingDoc).set({ deletedAt: new Date() }).where(eq(billingDoc.id, id)).returning();
+  const warning = await releaseFromInvoice(id);
   if (d) await audit(me.id, "billing.delete", "billing_doc", id, { number: d.number, kind: d.kind });
   revalidateBilling(d?.clientId, d?.dealId);
-  return { ok: true, message: "Документ удалён" };
+  return { ok: true, message: warning ? `Документ удалён. ${warning}` : "Документ удалён" };
 }
 
 // ---------------- Payments ----------------

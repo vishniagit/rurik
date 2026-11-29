@@ -9,6 +9,8 @@ import { ClientCard } from "./client-card";
 import { getSetting } from "@/lib/settings/store";
 import { ownerScope } from "@/server/scope";
 import { ClientFinance } from "@/components/billing/client-finance";
+import { ClientConsulting } from "@/components/consulting/client-consulting";
+import { CustomValues } from "@/components/crm/custom-values";
 
 export async function generateMetadata({ params }: PageProps<"/clients/[id]">): Promise<Metadata> {
   const { id } = await params;
@@ -33,7 +35,7 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
       me={{ id: me.id, role: me.role }}
       canLookup={!!dd.secret.apiKey}
       registry={{ director: c.director, directorPost: c.directorPost, okved: c.okved, status: c.registryStatus, checkedAt: iso(c.registryCheckedAt) }}
-      finance={<ClientFinance clientId={c.id} />}
+      finance={<><CustomValues entity="client" values={c.custom} /><ClientConsulting clientId={c.id} meId={me.id} readOnly={me.role === "observer"} /><ClientFinance clientId={c.id} /></>}
       users={users}
       stages={stages.map((s) => ({ id: s.id, name: s.name, color: s.color }))}
       sources={sources.map((s) => s.value)}

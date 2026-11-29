@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
-import { activeUsers, clientOptions, getDeal, listStages } from "@/server/crm";
+import { activeUsers, clientOptions, dictionary, getDeal, listStages } from "@/server/crm";
+import { LossReason } from "@/components/crm/loss-reason";
+import { CustomValues } from "@/components/crm/custom-values";
 import { DealView } from "./deal-view";
 import { visibleAccountIds } from "@/server/mail/access";
 import { DealBilling } from "@/components/billing/deal-billing";
@@ -25,7 +27,8 @@ export default async function DealPage({ params }: PageProps<"/deals/[id]">) {
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const d = await getDeal(id, await visibleAccountIds(me), await ownerScope(me));
   if (!d) notFound();
-  const [stages, users, clients, items, products, bdocs, company] = await Promise.all([
+  const [reasons, stages, users, clients, items, products, bdocs, company] = await Promise.all([
+    dictionary("deal_loss_reason"),
     listStages(), activeUsers(), clientOptions(),
     db.select().from(dealItem).where(eq(dealItem.dealId, id)).orderBy(asc(dealItem.position)),
     listProducts(), listBillingDocs({ dealId: id }, 50), getSetting("company"),
@@ -34,7 +37,9 @@ export default async function DealPage({ params }: PageProps<"/deals/[id]">) {
   return (
     <DealView
       meId={me.id}
-      billing={
+      billing={<>
+        {d.stageKind === "lost" ? <LossReason dealId={id} current={d.deal.lossReason} reasons={reasons.map((r) => r.value)} /> : null}
+        <CustomValues entity="deal" values={d.deal.custom} />
         <DealBilling
           dealId={id} clientId={d.deal.clientId}
           items={items.map((i) => ({ productId: i.productId, name: i.name, unit: i.unit, qty: Number(i.qty), price: Number(i.price), discountPct: Number(i.discountPct), vatRate: i.vatRate }))}
@@ -42,7 +47,7 @@ export default async function DealPage({ params }: PageProps<"/deals/[id]">) {
           docs={bdocs.map((b) => ({ id: b.id, kind: b.kind, number: b.number, date: b.date, dueDate: b.dueDate, status: b.status, total: b.total, paidTotal: b.paidTotal }))}
           defaultVat={company.value.vatMode === "vat" ? (company.value.vatRate as 22) : null}
         />
-      }
+      </>}
       deal={{ ...d.deal, createdAt: d.deal.createdAt.toISOString(), updatedAt: d.deal.updatedAt.toISOString(), closedAt: iso(d.deal.closedAt), deletedAt: null,
         clientName: d.clientName, stageName: d.stageName, stageColor: d.stageColor, stageKind: d.stageKind, ownerName: d.ownerName }}
       stages={stages.map((s) => ({ id: s.id, name: s.name, color: s.color }))}

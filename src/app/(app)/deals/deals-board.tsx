@@ -17,6 +17,7 @@ import { formatMoney, plural } from "@/lib/crm/constants";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { moveDeal } from "@/server/crm-actions";
+import { toast } from "sonner";
 
 type Stage = { id: string; name: string; color: string; kind: "open" | "won" | "lost" };
 type Deal = {
@@ -71,7 +72,12 @@ export function DealsBoard({ stages, deals, users, clients, owner }: { stages: S
     const newIndex = overIndex === -1 ? column.length - 1 : overIndex;
     const reordered = arrayMove(column, oldIndex, newIndex);
     setItems((prev) => [...prev.filter((d) => d.stageId !== to), ...reordered]);
-    start(async () => { await moveDeal(id, to, newIndex); router.refresh(); });
+    start(async () => {
+      const r = await moveDeal(id, to, newIndex);
+      if (r.message === "needReason") toast("Сделка проиграна", { description: "Укажите причину отказа", action: { label: "Указать", onClick: () => router.push(`/deals/${id}`) }, duration: 12_000 });
+      else if (!r.ok) toast.error(r.error);
+      router.refresh();
+    });
   };
 
   const active = activeId ? items.find((d) => d.id === activeId) : null;

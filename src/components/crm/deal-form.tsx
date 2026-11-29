@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { FieldGroup } from "@/components/ui/field";
 import { saveDeal } from "@/server/crm-actions";
 import { FormDialog } from "./form-dialog";
+import { CustomInputs } from "./custom-inputs";
 import { SelectField, TextField } from "./fields";
 import { ClientPicker, type Option } from "./client-picker";
 import { StageDot } from "./badges";
@@ -32,6 +33,7 @@ export function DealFormDialog({ open, onOpenChange, initial, clients, stages, u
           <TextField name="expectedCloseDate" label="Ожидаемая дата закрытия" type="date" defaultValue={initial?.expectedCloseDate ?? ""} error={e.expectedCloseDate} />
           <SelectField name="ownerId" label="Ответственный" defaultValue={initial?.ownerId ?? "none"}
             options={[{ value: "none", label: "Я" }, ...users.map((u) => ({ value: u.id, label: u.name }))]} />
+          <CustomInputs entity="deal" id={initial?.id ?? null} errors={e} />
           <TextField className="sm:col-span-2" multiline name="description" label="Описание" defaultValue={initial?.description ?? ""} error={e.description} />
         </FieldGroup>
       )}

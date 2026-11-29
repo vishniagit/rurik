@@ -107,6 +107,7 @@ export async function syncUserCalendar(userId: string) {
       const le = localById.get(item.eventId);
       if (le && obj.etag && obj.etag !== item.etag) {
         await db.update(calendarEvent).set(fields).where(eq(calendarEvent.id, le.id));
+        await (await import("@/server/consulting/service")).syncFromEvent(le.id);
         await db.update(calendarSyncItem).set({ etag: obj.etag, remoteUrl: obj.url, localHash: hashOf({ ...le, ...fields }) }).where(eq(calendarSyncItem.id, item.id));
         localById.set(le.id, { ...le, ...fields });
         item.localHash = hashOf({ ...le, ...fields });

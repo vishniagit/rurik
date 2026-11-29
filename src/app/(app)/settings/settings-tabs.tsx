@@ -11,13 +11,13 @@ const GROUPS: { title: string; admin?: boolean; items: { href: string; label: st
     title: "Подключения", admin: true,
     items: [
       { href: "/settings/integrations", label: "Ключи и домен" }, { href: "/settings/ai", label: "AI" },
-      { href: "/settings/mail", label: "Почта" }, { href: "/settings/telegram", label: "Telegram" },
+      { href: "/settings/mail", label: "Почта" }, { href: "/settings/mail-rules", label: "Метки и правила" }, { href: "/settings/telegram", label: "Telegram" },
     ],
   },
   {
     title: "Работа", admin: true,
     items: [
-      { href: "/settings/company", label: "Реквизиты и документы" }, { href: "/settings/automations", label: "Автоматизации" },
+      { href: "/settings/crm", label: "CRM и консультации" }, { href: "/settings/company", label: "Реквизиты и документы" }, { href: "/settings/automations", label: "Автоматизации" },
       { href: "/settings/pipeline", label: "Воронка" }, { href: "/settings/calendar", label: "Календарь" }, { href: "/settings/templates", label: "Шаблоны писем" },
       { href: "/settings/documents", label: "Документы" }, { href: "/settings/import", label: "Импорт и экспорт" },
     ],

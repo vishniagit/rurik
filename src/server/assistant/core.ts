@@ -16,6 +16,7 @@ import { searchEverything } from "@/server/crm";
 import { visibleAccountIds } from "@/server/mail/access";
 import { todayMsk } from "@/server/billing/service";
 import { ownerScope } from "@/server/scope";
+import { clientPackages, listConsultations } from "@/server/consulting/service";
 
 export type Me = { id: string; name: string; role: string };
 export type AssistantStatus = (label: string) => void;
@@ -131,6 +132,21 @@ function buildTools(me: Me, accountIds: string[], status: AssistantStatus, propo
       },
     }),
     betaZodTool({
+      name: "consultations",
+      description: "Консультации и абонементы: view=upcoming — запланированные, past — прошедшие, unbilled — проведённые без счёта. С clientId — ещё и остатки абонементов клиента.",
+      inputSchema: z.object({ view: z.enum(["upcoming", "past", "unbilled", "all"]).default("upcoming"), clientId: uuid.optional(), mine: z.boolean().default(false) }),
+      run: async ({ view, clientId, mine }) => {
+        status("Смотрю консультации");
+        const rows = await listConsultations({ view, clientId, consultantId: mine ? me.id : undefined, scopeOwner }, 40);
+        const visibleClient = clientId && (!scopeOwner || (await db.select({ id: client.id }).from(client).where(and(eq(client.id, clientId), eq(client.ownerId, scopeOwner)))).length);
+        const packages = visibleClient ? await clientPackages(clientId!) : [];
+        return out({
+          consultations: rows.map((r) => ({ id: r.c.id, when: fmtDateTime(r.c.startAt), client: r.clientName, consultant: r.consultantName, topic: r.c.topic, minutes: r.c.durationMin, status: r.c.status, summary: r.c.summary?.slice(0, 600), next: r.c.nextSteps, price: r.c.price, inPackage: r.packageTitle, link: `/consultations/${r.c.id}` })),
+          packages: packages.map((p) => ({ title: p.title, status: p.status, hoursLeft: Math.max(0, p.remaining) / 60, hoursTotal: p.minutesTotal / 60, validUntil: p.validUntil })),
+        });
+      },
+    }),
+    betaZodTool({
       name: "calendar",
       description: "События календаря пользователя в диапазоне дат (YYYY-MM-DD, Москва).",
       inputSchema: z.object({ from: z.string(), to: z.string() }),
@@ -167,6 +183,18 @@ function buildTools(me: Me, accountIds: string[], status: AssistantStatus, propo
         const msgs = await db.select({ dir: mailMessage.direction, from: mailMessage.fromName, addr: mailMessage.fromAddr, date: mailMessage.date, text: mailMessage.textBody, snippet: mailMessage.snippet })
           .from(mailMessage).where(eq(mailMessage.threadId, threadId)).orderBy(desc(mailMessage.date)).limit(8);
         return out({ subject: t.subject, link: `/mail/${threadId}`, messages: msgs.reverse().map((m) => ({ ...m, date: fmtDateTime(m.date), text: (m.text ?? m.snippet ?? "").slice(0, 1500) })) });
+      },
+    }),
+    betaZodTool({
+      name: "knowledge_base",
+      description: "База знаний компании: памятки, порядок работы, готовые ответы клиентам. Ищи здесь, когда вопрос о том, как у нас принято или что отвечать.",
+      inputSchema: z.object({ query: z.string().min(2) }),
+      run: async ({ query }) => {
+        status("Ищу в базе знаний");
+        const { listArticles, relevantArticles } = await import("@/server/knowledge/queries");
+        const found = await listArticles({ q: query }, 4);
+        const rows = found.length ? found : await relevantArticles(query, 4);
+        return out(rows.map((a) => ({ title: a.title, text: a.body.slice(0, 2500), link: `/knowledge/${a.id}` })));
       },
     }),
     betaZodTool({

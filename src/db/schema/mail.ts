@@ -26,6 +26,10 @@ export const mailThread = pgTable(
     /** Shared-mailbox workflow: who handles the conversation and whether it still needs work. */
     status: text("status").$type<"open" | "closed">().notNull().default("open"),
     assigneeId: text("assignee_id").references(() => user.id, { onDelete: "set null" }),
+    /** mail_label ids */
+    labels: text("labels").array().notNull().default(sql`'{}'::text[]`),
+    snoozedUntil: ts("snoozed_until"),
+    snoozedBy: text("snoozed_by").references(() => user.id, { onDelete: "set null" }),
   },
   (t) => [index("mail_thread_account_idx").on(t.accountId, t.lastMessageAt), index("mail_thread_client_idx").on(t.clientId, t.lastMessageAt)],
 );
@@ -117,3 +121,33 @@ export const mailFollowup = pgTable(
   },
   (t) => [index("mail_followup_due_idx").on(t.status, t.dueAt), index("mail_followup_thread_idx").on(t.threadId)],
 );
+
+export const mailLabel = pgTable("mail_label", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  color: text("color").notNull().default("slate"),
+  position: integer("position").notNull().default(0),
+  createdAt: ts("created_at").defaultNow().notNull(),
+});
+
+export type MailRuleConditions = { from?: string; to?: string; subject?: string; body?: string; accountId?: string | null };
+export type MailRuleActions = { labelId?: string | null; assigneeId?: string | null; close?: boolean; archive?: boolean; markRead?: boolean; skipInbox?: boolean; notify?: boolean };
+
+/** «Если письмо такое → сделать так» for incoming mail, applied in order. */
+export const mailRule = pgTable("mail_rule", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  conditions: jsonb("conditions").$type<MailRuleConditions>().notNull().default({}),
+  actions: jsonb("actions").$type<MailRuleActions>().notNull().default({}),
+  position: integer("position").notNull().default(0),
+  matched: integer("matched").notNull().default(0),
+  createdAt: ts("created_at").defaultNow().notNull(),
+});
+
+/** A person's own signature, used instead of the mailbox signature in letters they write. */
+export const mailSignature = pgTable("mail_signature", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  text: text("text").notNull(),
+  updatedAt: ts("updated_at").defaultNow().notNull().$onUpdate(() => new Date()),
+});

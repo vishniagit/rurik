@@ -118,7 +118,7 @@ export async function transferUserWork(fromId: string, toId: string): Promise<Ac
   const [to] = await db.select({ id: userTable.id, name: userTable.name, role: userTable.role, banned: userTable.banned }).from(userTable).where(eq(userTable.id, toId));
   if (!to || to.banned) return { ok: false, error: "Сотрудник не найден или отключён" };
   if (to.role === "observer") return { ok: false, error: "Наблюдателю нельзя передать дела" };
-  const { client, deal, task, mailThread, pipelineStage, clientChat, mailFollowup } = await import("@/db/schema");
+  const { client, deal, task, mailThread, pipelineStage, clientChat, mailFollowup, consultation, calendarEvent } = await import("@/db/schema");
   const { inArray, sql } = await import("drizzle-orm");
   const r = await db.transaction(async (tx) => {
     const clients = await tx.update(client).set({ ownerId: toId }).where(and(eq(client.ownerId, fromId), isNull(client.deletedAt))).returning({ id: client.id });
@@ -128,13 +128,17 @@ export async function transferUserWork(fromId: string, toId: string): Promise<Ac
     const threads = await tx.update(mailThread).set({ assigneeId: toId }).where(and(eq(mailThread.assigneeId, fromId), sql`${mailThread.status} = 'open'`)).returning({ id: mailThread.id });
     const chats = await tx.update(clientChat).set({ assigneeId: toId }).where(and(eq(clientChat.assigneeId, fromId), sql`${clientChat.status} = 'open'`)).returning({ id: clientChat.id });
     await tx.update(mailFollowup).set({ userId: toId }).where(and(eq(mailFollowup.userId, fromId), sql`${mailFollowup.status} = 'waiting'`));
-    return { clients: clients.length, deals: deals.length, tasks: tasks.length, threads: threads.length + chats.length };
+    const sessions = await tx.update(consultation).set({ consultantId: toId }).where(and(eq(consultation.consultantId, fromId), eq(consultation.status, "planned")))
+      .returning({ eventId: consultation.calendarEventId });
+    const eventIds = sessions.map((s) => s.eventId).filter((x): x is string => !!x);
+    if (eventIds.length) await tx.update(calendarEvent).set({ attendeeIds: sql`array_replace(${calendarEvent.attendeeIds}, ${fromId}, ${toId})` }).where(inArray(calendarEvent.id, eventIds));
+    return { clients: clients.length, deals: deals.length, tasks: tasks.length, threads: threads.length + chats.length, consultations: sessions.length };
   });
   const { audit } = await import("@/server/activity");
   await audit(me.id, "user.transfer", "user", fromId, { to: toId, ...r });
   const { notifyUsers } = await import("@/server/notify");
   const { escHtml } = await import("@/lib/html");
-  await notifyUsers([toId], "assigned", `📦 ${escHtml(me.name)} передал(а) вам дела: клиентов ${r.clients}, сделок ${r.deals}, задач ${r.tasks}, переписок ${r.threads}`, "/tasks").catch(() => undefined);
+  await notifyUsers([toId], "assigned", `📦 ${escHtml(me.name)} передал(а) вам дела: клиентов ${r.clients}, сделок ${r.deals}, задач ${r.tasks}, переписок ${r.threads}, консультаций ${r.consultations}`, "/tasks").catch(() => undefined);
   revalidatePath("/", "layout");
-  return { ok: true, message: `Передано ${to.name}: клиентов ${r.clients}, сделок ${r.deals}, задач ${r.tasks}, переписок ${r.threads}` };
+  return { ok: true, message: `Передано ${to.name}: клиентов ${r.clients}, сделок ${r.deals}, задач ${r.tasks}, переписок ${r.threads}, консультаций ${r.consultations}` };
 }

@@ -11,19 +11,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ComposeDialog } from "@/components/mail/compose";
 import { formatDue } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { labelChip, labelDot, type MailLabel } from "@/lib/mail/labels";
 import { cancelScheduled, syncMailNow } from "@/server/mail/actions";
 import { formatDateTime } from "@/lib/format";
 
 type Thread = {
   id: string; subject: string; lastMessageAt: string; messageCount: number; unreadCount: number; lastSnippet: string | null; lastFrom: string | null;
   hasAttachments: boolean; clientId: string | null; clientName: string | null; accountEmail: string; status?: "open" | "closed"; assigneeName?: string | null;
+  labels?: string[]; snoozedUntil?: string | null;
 };
 type Scheduled = { id: string; subject: string; to: string; sendAt: string; status: string; error: string | null };
 
-const BOXES = [["inbox", "Входящие"], ["open", "Открытые"], ["mine", "Мои"], ["unread", "Непрочитанные"], ["sent", "Отправленные"], ["scheduled", "Запланированные"], ["all", "Все"]] as const;
+const BOXES = [["inbox", "Входящие"], ["open", "Открытые"], ["mine", "Мои"], ["unread", "Непрочитанные"], ["snoozed", "Отложенные"], ["sent", "Отправленные"], ["scheduled", "Запланированные"], ["all", "Все"]] as const;
 
-export function MailShell({ threads, accounts, filters, selectedId, children, scheduled = [] }: {
-  threads: Thread[]; scheduled?: Scheduled[]; accounts: { id: string; email: string }[]; filters: { box?: string; account?: string; q?: string };
+export function MailShell({ threads, accounts, filters, selectedId, children, scheduled = [], labels = [] }: {
+  labels?: MailLabel[]; threads: Thread[]; scheduled?: Scheduled[]; accounts: { id: string; email: string }[]; filters: { box?: string; account?: string; q?: string; label?: string };
   selectedId: string | null; children: React.ReactNode; allowRemote?: boolean; clients?: unknown; me?: unknown;
 }) {
   const router = useRouter();
@@ -74,6 +76,16 @@ export function MailShell({ threads, accounts, filters, selectedId, children, sc
               </Select>
             ) : null}
           </div>
+          {labels.length ? (
+            <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]" role="group" aria-label="Метки">
+              {labels.map((l) => (
+                <button key={l.id} type="button" aria-pressed={filters.label === l.id} onClick={() => set("label", filters.label === l.id ? undefined : l.id)}
+                  className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs", filters.label === l.id ? cn("border-transparent font-medium", labelChip(l.color)) : "text-muted-foreground hover:bg-muted")}>
+                  <span className={cn("size-2 rounded-full", labelDot(l.color))} aria-hidden />{l.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
         <ul className={cn("flex-1 overflow-y-auto", pending && "opacity-60")}>
           {filters.box === "scheduled" ? (
@@ -102,6 +114,12 @@ export function MailShell({ threads, accounts, filters, selectedId, children, sc
                   <span className="shrink-0 text-xs text-muted-foreground">{formatDue(t.lastMessageAt, true).label}</span>
                 </div>
                 <div className={cn("truncate text-sm", t.unreadCount ? "text-foreground" : "text-muted-foreground")}>{t.subject}</div>
+                {t.labels?.length || t.snoozedUntil ? (
+                  <div className="flex flex-wrap gap-1">
+                    {labels.filter((l) => t.labels?.includes(l.id)).map((l) => <span key={l.id} className={cn("rounded-md px-1.5 text-[11px]", labelChip(l.color))}>{l.name}</span>)}
+                    {filters.box === "snoozed" && t.snoozedUntil ? <span className="text-[11px] text-muted-foreground">вернётся {formatDateTime(t.snoozedUntil)}</span> : null}
+                  </div>
+                ) : null}
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{t.lastSnippet}</span>
                   {t.hasAttachments ? <Paperclip className="size-3 shrink-0 text-muted-foreground" aria-label="Есть вложения" /> : null}

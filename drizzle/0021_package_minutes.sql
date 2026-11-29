@@ -1,0 +1,1 @@
+ALTER TABLE "consultation" ADD COLUMN "package_minutes" integer;

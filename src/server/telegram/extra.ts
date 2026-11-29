@@ -35,7 +35,7 @@ async function clientInBotScope(u: BotUser, clientId: string) {
   return c ?? null;
 }
 
-async function clientSummary(u: BotUser, clientId: string) {
+export async function clientSummary(u: BotUser, clientId: string) {
   const c = await clientInBotScope(u, clientId);
   if (!c) return null;
   const today = mskDate(new Date());

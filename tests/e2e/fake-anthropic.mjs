@@ -80,11 +80,17 @@ function assistantReply(body) {
   return text("Ничего не нашёл по этому запросу.");
 }
 
+// What the next voice commands are understood as (POST /test/voice sets it).
+const UNKNOWN_VOICE = { intent: "unknown", client: null, title: "", date: null, time: null, durationMin: null };
+let voiceReply = UNKNOWN_VOICE;
+const plain = (model, text) => ({ id: "msg_fake_p", type: "message", role: "assistant", model, stop_reason: "end_turn", stop_sequence: null, content: [{ type: "text", text }], usage: { input_tokens: 500, output_tokens: 60 } });
+
 createServer((req, res) => {
   let raw = "";
   req.on("data", (c) => (raw += c));
   req.on("end", () => {
     const send = (code, obj) => { res.writeHead(code, { "content-type": "application/json", "request-id": "req_fake" }); res.end(JSON.stringify(obj)); };
+    if (req.url === "/test/voice") { voiceReply = raw ? JSON.parse(raw) : UNKNOWN_VOICE; return send(200, { ok: true }); }
     if (req.url.startsWith("/dadata/")) return dadata(req.url, JSON.parse(raw || "{}"), req.headers.authorization, send);
     const key = req.headers["x-api-key"] ?? String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, "");
     if (key !== "sk-ant-test-key-0123456789abcdefghij") return send(401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } });
@@ -96,6 +102,13 @@ createServer((req, res) => {
       const body = JSON.parse(raw || "{}");
       const sys = typeof body.system === "string" ? body.system : (body.system ?? []).map((b) => b.text).join("\n");
       if (Array.isArray(body.tools) && body.tools.length && /помощник в CRM «Рюрик»/.test(sys)) return send(200, assistantReply(body));
+      if (/разбираешь голосовые команды/.test(sys)) return send(200, plain(body.model, JSON.stringify(voiceReply)));
+      if (/пишешь ответы клиентам/.test(sys)) {
+        const said = String(body.messages?.[0]?.content ?? "");
+        const kb = /## ([^\n]+)/.exec(said);
+        const hint = /Что нужно ответить \(указание сотрудника\): ([^\n]+)/.exec(said);
+        return send(200, plain(body.model, `Здравствуйте! Черновик ответа.${hint ? ` По указанию: ${hint[1]}.` : ""}${kb ? ` По статье: ${kb[1]}.` : ""}`));
+      }
       if (/извлекаешь условия из договоров/.test(sys)) {
         const end = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(new Date(Date.now() + 20 * 86_400_000));
         const terms = { isContract: true, number: "7/2026", signedOn: "2026-01-15", endsOn: end, autoRenewal: true, noticeDays: 30, amount: 480000, counterparty: "ООО Арендатор", counterpartyInn: null, subject: "Аренда офиса" };

@@ -19,6 +19,7 @@ import { createInboxItem } from "@/server/inbox/create";
 import { appLink } from "@/server/notify";
 import { transcribe } from "./transcribe";
 import { EXTRA_COMMANDS, registerExtra } from "./extra";
+import { handleVoice, voiceButton } from "./voice";
 
 let bot: Bot | null = null;
 let currentToken: string | null = null;
@@ -221,6 +222,7 @@ function buildBot(token: string, proxy: string | null) {
     "• /today — дела на сегодня, /week — на неделю",
     "• /client название — карточка клиента с кнопками «Задача» и «Заметка»",
     "• /debts — кто сколько должен, /chats — сообщения клиентов без ответа",
+    "• 🎙 Голосом: «поставь задачу…», «напомни…», «запиши консультацию с … завтра в 11», «провёл консультацию с …, час, обсудили…», «заметка по …», «покажи клиента …», «что на сегодня», «кто должен», «подскажи…»",
     "• ? вопрос (или /ask вопрос) — спросить помощника: «? кто должен больше всех», «? что с Ромашкой»",
     "• Уведомления о письмах, задачах и встречах настраиваются в профиле Рюрика.",
   ].join("\n")));
@@ -240,6 +242,13 @@ function buildBot(token: string, proxy: string | null) {
 
   b.command("today", async (ctx) => ctx.reply(await todayText(me(ctx).userId), { parse_mode: "HTML" }));
   registerExtra(b, me);
+
+  b.callbackQuery(/^v:(ok|in|no):/, async (ctx) => {
+    const u = me(ctx);
+    await voiceButton(ctx, { userId: u.userId, name: u.name, role: u.role }, ctx.callbackQuery.data, async (text) => {
+      await createInboxItem({ source: "telegram", sourceRef: `${ctx.chat!.id}:${ctx.callbackQuery.message?.message_id}`, title: `🎙 ${text.slice(0, 100)}`, body: text, fromLabel: u.name, userId: u.userId, documentIds: [] });
+    });
+  });
 
   const askViaQueue = async (ctx: Context, question: string) => {
     if (!question) return void ctx.reply("Напишите вопрос после знака «?», например: ? какие счета просрочены");
@@ -274,8 +283,9 @@ function buildBot(token: string, proxy: string | null) {
     const tg = (await getSetting("telegram")).value;
     if (!tg.intakeEnabled) return void ctx.reply("Приём сообщений в Рюрик сейчас выключен администратором.");
     const u = me(ctx);
-    if (u.role === "observer") return void ctx.reply("У вас роль «Наблюдатель»: можно спрашивать (? вопрос, /today, /find), но не добавлять данные.");
     const msg = ctx.message;
+    // Observers may still ask by voice; everything else they send would add data.
+    if (u.role === "observer" && !(msg.voice && tg.voiceCommands)) return void ctx.reply("У вас роль «Наблюдатель»: можно спрашивать (? вопрос, /today, голосом), но не добавлять данные.");
     const caption = msg.caption ?? "";
     const token = currentToken!;
     try {
@@ -287,12 +297,19 @@ function buildBot(token: string, proxy: string | null) {
         const f = msg.voice ?? msg.audio ?? msg.video_note!;
         const tmp = await downloadToTemp(token, f.file_id, currentProxy, msg.voice ? "voice.oga" : msg.audio?.file_name ?? "audio");
         try {
-          const docId = await storeDocument({ stream: (await import("node:fs")).createReadStream(tmp.path), filename: msg.voice ? `Голосовое ${new Date().toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })}.ogg` : msg.audio?.file_name ?? "audio", mime: (f as { mime_type?: string }).mime_type ?? "audio/ogg", userId: u.userId, source: "telegram" });
-          let text = caption;
+          let heard = "";
+          let failed = "";
           if (tg.transcribeVoice) {
             await ctx.replyWithChatAction("typing");
-            text = [caption, await transcribe(tmp.path, tg.whisperModel, tg.whisperDevice).catch((e) => `(не удалось распознать речь: ${(e as Error).message})`)].filter(Boolean).join("\n");
+            heard = await transcribe(tmp.path, tg.whisperModel, tg.whisperDevice).catch((e) => { failed = `(не удалось распознать речь: ${(e as Error).message})`; return ""; });
           }
+          // Your own voice message can be a command; a forwarded one is information about a client.
+          if (heard && tg.voiceCommands && msg.voice && !msg.forward_origin && !caption) {
+            if (await handleVoice(ctx, u, heard, todayText)) return;
+          }
+          if (u.role === "observer") return void ctx.reply("Не понял команду. Наблюдателю доступны вопросы: «что на сегодня», «покажи клиента …».");
+          const docId = await storeDocument({ stream: (await import("node:fs")).createReadStream(tmp.path), filename: msg.voice ? `Голосовое ${new Date().toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })}.ogg` : msg.audio?.file_name ?? "audio", mime: (f as { mime_type?: string }).mime_type ?? "audio/ogg", userId: u.userId, source: "telegram" });
+          const text = [caption, heard || failed].filter(Boolean).join("\n");
           return void (await intake(ctx, u.userId, u.name, { text, documentIds: [docId], title: text ? `🎙 ${text.slice(0, 100)}` : "Голосовое сообщение" }));
         } finally {
           await rm(tmp.dir, { recursive: true, force: true });

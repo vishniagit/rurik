@@ -35,7 +35,7 @@ export function DealBilling({ dealId, clientId, items, products, docs, defaultVa
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle className="flex items-center gap-2 text-sm"><ReceiptText className="size-4" />Товары, услуги и документы</CardTitle>
+        <CardTitle className="flex items-center gap-2 text-sm"><ReceiptText className="size-4" />Услуги и документы</CardTitle>
       </CardHeader>
       <CardContent className="grid gap-4">
         {lines.length ? (

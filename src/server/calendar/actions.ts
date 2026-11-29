@@ -16,6 +16,7 @@ import { audit, logActivity } from "@/server/activity";
 import { notifyUsers } from "@/server/notify";
 import { storagePath } from "@/server/documents/storage";
 import { parseIcs } from "./ics";
+import { isConsultationEvent, syncFromEvent } from "@/server/consulting/service";
 import { escHtml } from "@/lib/html";
 
 type R = { ok: boolean; error?: string; message?: string; fieldErrors?: Record<string, string>; url?: string };
@@ -51,7 +52,10 @@ export async function saveEvent(id: string | null, form: FormData): Promise<R> {
     title: d.title, startAt, endAt, allDay: d.allDay, location: d.location ?? null, description: d.description ?? null,
     clientId: d.clientId ?? null, dealId: d.dealId ?? null, attendeeIds: attendees, remindMinutes: d.remindMinutes, color: d.color ?? null, remindedAt: null,
   };
-  if (id) await db.update(calendarEvent).set(values).where(eq(calendarEvent.id, id));
+  if (id) {
+    await db.update(calendarEvent).set(values).where(eq(calendarEvent.id, id));
+    await syncFromEvent(id);
+  }
   else {
     await db.insert(calendarEvent).values({ ...values, createdBy: me.id });
     const when = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", ...(d.allDay ? {} : { hour: "2-digit", minute: "2-digit" }) }).format(startAt);
@@ -69,12 +73,14 @@ export async function moveEvent(id: string, startIso: string): Promise<R> {
   const start = new Date(startIso);
   const dur = e.endAt.getTime() - e.startAt.getTime();
   await db.update(calendarEvent).set({ startAt: start, endAt: new Date(start.getTime() + dur), remindedAt: null }).where(eq(calendarEvent.id, id));
+  await syncFromEvent(id);
   rv(e.clientId);
   return { ok: true };
 }
 
 export async function deleteEvent(id: string): Promise<R> {
   const me = await requireWriter();
+  if (await isConsultationEvent(id)) return { ok: false, error: "Это консультация — отмените её в разделе «Консультации»" };
   const [e] = await db.delete(calendarEvent).where(eq(calendarEvent.id, id)).returning({ title: calendarEvent.title, clientId: calendarEvent.clientId });
   await audit(me.id, "event.delete", "calendar_event", id, { title: e?.title });
   rv(e?.clientId);

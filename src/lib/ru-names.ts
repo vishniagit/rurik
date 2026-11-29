@@ -23,6 +23,24 @@ function stems(part: string) {
 
 const wordIs = (word: string, part: string) => stems(part).some((s) => word.startsWith(s) && ENDINGS.has(word.slice(s.length)));
 
+const LEAD = new Set(["с", "со", "по", "для", "у", "о", "об", "клиенту", "клиента", "клиентом", "клиенте", "клиент"]);
+
+/** The phrase without the client's name and the words that led to it: «с Ромашкой, обсудили аренду» → «обсудили аренду». */
+export function stripMention(text: string, name: string) {
+  const parts = nameParts(name);
+  const bare = (w: string) => norm(w).replace(/[^a-zа-я0-9-]/g, "");
+  const kept: string[] = [];
+  for (const raw of text.split(/\s+/)) {
+    const w = bare(raw);
+    if (w && parts.some((p) => wordIs(w, p))) {
+      while (kept.length && LEAD.has(bare(kept[kept.length - 1]))) kept.pop();
+      continue;
+    }
+    kept.push(raw);
+  }
+  return kept.join(" ").replace(/^[\s,:.—-]+/, "").trim();
+}
+
 /** 0 = not mentioned; higher = more of the name matched (exact words count extra). */
 export function mentionScore(text: string, name: string) {
   const ws = words(text);

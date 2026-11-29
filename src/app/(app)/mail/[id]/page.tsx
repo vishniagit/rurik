@@ -33,7 +33,8 @@ export default async function ThreadPage({ params, searchParams }: PageProps<"/m
         allowRemote={d.allowRemote}
         users={users}
         followupDue={followup?.dueAt.toISOString() ?? null}
-        thread={{ id: t.id, subject: t.subject, clientId: t.clientId, clientName: t.clientName, accountId: t.accountId, accountEmail: t.accountEmail, unreadCount: t.unreadCount, archived: t.archived, status: t.status, assigneeId: t.assigneeId }}
+        labels={d.labels}
+        thread={{ labels: t.labels, snoozedUntil: t.snoozedUntil && t.snoozedUntil > new Date() ? t.snoozedUntil.toISOString() : null, id: t.id, subject: t.subject, clientId: t.clientId, clientName: t.clientName, accountId: t.accountId, accountEmail: t.accountEmail, unreadCount: t.unreadCount, archived: t.archived, status: t.status, assigneeId: t.assigneeId }}
         messages={t.messages.map(({ m, senderName }) => ({
           id: m.id, direction: m.direction, fromAddr: m.fromAddr, fromName: m.fromName, to: m.to, cc: m.cc, subject: m.subject,
           date: m.date.toISOString(), textBody: m.textBody, htmlBody: m.htmlBody, attachments: m.attachments, senderName, messageId: m.messageId,

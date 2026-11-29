@@ -6,7 +6,9 @@ import { PageHeader } from "@/components/app/page-header";
 import { requireUser } from "@/lib/auth/session";
 import { formatMoney, plural } from "@/lib/crm/constants";
 import { formatAgo } from "@/lib/format";
-import { reportsData, moneyReport } from "@/server/reports";
+import { lossReasons, reportsData, moneyReport } from "@/server/reports";
+import { consultingReport } from "@/server/consulting/service";
+import { formatMinutes } from "@/lib/consulting/labels";
 import { ownerScope } from "@/server/scope";
 
 export const metadata: Metadata = { title: "Отчёты" };
@@ -15,7 +17,8 @@ const SOURCE = { email: "Почта", telegram: "Telegram", manual: "Вручн�
 
 export default async function ReportsPage() {
   const me = await requireUser();
-  const [r, money] = await Promise.all([reportsData(6), moneyReport(6, await ownerScope(me))]);
+  const scope = await ownerScope(me);
+  const [r, money, lost, consulting] = await Promise.all([reportsData(6), moneyReport(6, scope), lossReasons(scope), consultingReport(scope, 3)]);
   const total = r.revenue.reduce((a, x) => a + x.sum, 0);
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
@@ -34,6 +37,14 @@ export default async function ReportsPage() {
         <Card>
           <CardHeader><CardTitle className="text-base">Выручка по выигранным сделкам</CardTitle><CardDescription>По месяцам закрытия, ₽</CardDescription></CardHeader>
           <CardContent><ColumnChart title="Выручка по месяцам" data={r.revenue.map((x) => ({ label: monthLabel(x.m), value: x.sum, display: formatMoney(x.sum), hint: `${x.n} ${plural(x.n, "сделка", "сделки", "сделок")}` }))} /></CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle className="text-base">Консультации за 3 месяца</CardTitle><CardDescription>Проведённые часы по консультантам</CardDescription></CardHeader>
+          <CardContent><BarList title="Часы консультантов" data={consulting.map((x) => ({ label: x.name ?? "Не назначен", value: x.minutes, display: `${formatMinutes(x.minutes)} · ${x.sessions} конс.${x.unbilled ? ` · не выставлено ${formatMoney(x.unbilled)}` : ""}` }))} /></CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle className="text-base">Почему отказываются</CardTitle><CardDescription>Проигранные сделки за 6 месяцев</CardDescription></CardHeader>
+          <CardContent><BarList title="Причины отказа" data={lost.map((x) => ({ label: x.reason, value: x.n, display: String(x.n) }))} /></CardContent>
         </Card>
         <Card>
           <CardHeader><CardTitle className="text-base">Поступления денег</CardTitle><CardDescription>Оплаты по месяцам, ₽ (под столбцом — сколько выставлено счетов)</CardDescription></CardHeader>

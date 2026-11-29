@@ -2,7 +2,7 @@ import nodemailer from "nodemailer";
 import MailComposer from "nodemailer/lib/mail-composer";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { document, documentVersion, mailAccount, mailMessage, mailThread, type Addr, type MailAttachment } from "@/db/schema";
+import { document, documentVersion, mailAccount, mailSignature, mailMessage, mailThread, type Addr, type MailAttachment } from "@/db/schema";
 import { decryptSecret } from "@/lib/secrets";
 import { logActivity } from "@/server/activity";
 import { storagePath } from "@/server/documents/storage";
@@ -29,7 +29,10 @@ export async function sendMail(input: SendInput) {
   // A reply from another mailbox starts its own thread instead of writing into a foreign one.
   if (parent && parent.accountId !== account.id) parent = { ...parent, threadId: undefined as unknown as string };
 
-  const body = account.signature ? `${input.text}\n\n-- \n${account.signature}` : input.text;
+  // The writer's own signature wins over the mailbox signature.
+  const [own] = input.userId ? await db.select({ text: mailSignature.text }).from(mailSignature).where(eq(mailSignature.userId, input.userId)) : [];
+  const signature = own?.text || account.signature;
+  const body = signature ? `${input.text}\n\n-- \n${signature}` : input.text;
   const docs = input.documentIds?.length
     ? await db.select({ d: document, v: documentVersion }).from(document)
         .innerJoin(documentVersion, and(eq(documentVersion.documentId, document.id), eq(documentVersion.version, document.version)))

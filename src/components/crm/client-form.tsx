@@ -8,6 +8,7 @@ import { saveClient } from "@/server/crm-actions";
 import { FormDialog } from "./form-dialog";
 import { SelectField, TextField } from "./fields";
 import { InnLookupButton } from "./inn-lookup";
+import { CustomInputs } from "./custom-inputs";
 import { DuplicateHint } from "./duplicate-hint";
 
 export type ClientInitial = {
@@ -64,6 +65,7 @@ export function ClientFormDialog({ open, onOpenChange, initial, users, sources, 
           <TextField name="tags" label="Теги (через запятую)" defaultValue={initial?.tags.join(", ") ?? ""} placeholder="опт, VIP" error={e.tags} />
           <TextField className="sm:col-span-2" name="emailDomains" label="Почтовые домены клиента" defaultValue={initial?.emailDomains.join(", ") ?? ""}
             placeholder="example.ru — письма с этих адресов попадут в карточку" error={e.emailDomains} />
+          <CustomInputs entity="client" id={initial?.id ?? null} errors={e} />
           <TextField className="sm:col-span-2" multiline name="description" label="Описание" defaultValue={initial?.description ?? ""} error={e.description} />
         </FieldGroup>
       )}

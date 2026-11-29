@@ -3,7 +3,7 @@ import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-o
 import { db } from "@/db";
 import { client, mailAccount, mailMessage, mailThread, user } from "@/db/schema";
 
-export type ThreadFilters = { account?: string; box?: "inbox" | "sent" | "all" | "unread" | "open" | "mine"; q?: string; clientId?: string; accountIds: string[]; meId?: string };
+export type ThreadFilters = { account?: string; box?: "inbox" | "sent" | "all" | "unread" | "open" | "mine" | "snoozed"; label?: string; q?: string; clientId?: string; accountIds: string[]; meId?: string };
 
 export async function listThreads(f: ThreadFilters, limit = 200) {
   if (!f.accountIds.length) return [];
@@ -13,6 +13,10 @@ export async function listThreads(f: ThreadFilters, limit = 200) {
   if (f.box === "unread") where.push(sql`${mailThread.unreadCount} > 0`);
   if (f.box === "open") where.push(eq(mailThread.status, "open"), sql`exists (select 1 from ${mailMessage} m where m.thread_id = ${mailThread.id} and m.direction = 'in')`);
   if (f.box === "mine") where.push(f.meId ? eq(mailThread.assigneeId, f.meId) : sql`false`);
+  if (f.label) where.push(sql`${f.label} = any(${mailThread.labels})`);
+  // Snoozed conversations wait in their own box (search and the client card still find them).
+  if (f.box === "snoozed") where.push(sql`${mailThread.snoozedUntil} > now()`);
+  else if (!f.q?.trim() && !f.clientId && f.box !== "all" && f.box !== "sent") where.push(sql`(${mailThread.snoozedUntil} is null or ${mailThread.snoozedUntil} <= now())`);
   if (f.box === "inbox" || f.box === undefined) where.push(sql`exists (select 1 from ${mailMessage} m where m.thread_id = ${mailThread.id} and m.direction = 'in')`);
   if (f.box === "sent") where.push(sql`exists (select 1 from ${mailMessage} m where m.thread_id = ${mailThread.id} and m.direction = 'out')`);
   if (f.q?.trim()) {
@@ -28,6 +32,7 @@ export async function listThreads(f: ThreadFilters, limit = 200) {
       unreadCount: mailThread.unreadCount, lastSnippet: mailThread.lastSnippet, lastFrom: mailThread.lastFrom, hasAttachments: mailThread.hasAttachments,
       clientId: mailThread.clientId, clientName: client.name, accountEmail: mailAccount.email, status: mailThread.status,
       assigneeName: sql<string | null>`(select u.name from "user" u where u.id = ${mailThread.assigneeId})`,
+      labels: mailThread.labels, snoozedUntil: mailThread.snoozedUntil,
     })
     .from(mailThread)
     .innerJoin(mailAccount, eq(mailAccount.id, mailThread.accountId))

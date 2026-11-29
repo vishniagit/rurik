@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { Building2, FileText, Handshake, ListChecks, LogOut, Mail, Monitor, Moon, Search, Sun, Wallet, ListPlus } from "lucide-react";
+import { Building2, FileText, Handshake, ListChecks, LogOut, Mail, Monitor, Moon, Search, Sun, Wallet, ListPlus, BookOpen } from "lucide-react";
 import { KIND_SHORT } from "@/lib/billing/calc";
 import { globalSearch, quickTask } from "@/server/crm-actions";
 import { toast } from "sonner";
@@ -22,12 +22,12 @@ export function CommandMenu() {
   const signOut = useSignOut();
   const [query, setQuery] = useState("");
   const [foundFor, setFoundFor] = useState("");
-  const [found, setFound] = useState<Awaited<ReturnType<typeof globalSearch>>>({ clients: [], deals: [], tasks: [], docs: [], mail: [], billing: [] });
+  const [found, setFound] = useState<Awaited<ReturnType<typeof globalSearch>>>({ clients: [], deals: [], tasks: [], docs: [], mail: [], billing: [], articles: [] });
 
   useEffect(() => {
     const q = query.trim();
     const t = setTimeout(async () => {
-      setFound(q.length < 2 ? { clients: [], deals: [], tasks: [], docs: [], mail: [], billing: [] } : await globalSearch(q));
+      setFound(q.length < 2 ? { clients: [], deals: [], tasks: [], docs: [], mail: [], billing: [], articles: [] } : await globalSearch(q));
       setFoundFor(q);
     }, 200);
     return () => clearTimeout(t);
@@ -73,6 +73,16 @@ export function CommandMenu() {
                   <Building2 />
                   <span className="truncate">{c.name}</span>
                   {c.inn ? <span className="ml-auto text-xs text-muted-foreground tabular">{c.inn}</span> : null}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+          {found.articles.length ? (
+            <CommandGroup heading="База знаний">
+              {found.articles.map((a) => (
+                <CommandItem key={a.id} value={`article ${a.id} ${query}`} onSelect={() => run(() => router.push(a.link))}>
+                  <BookOpen />
+                  <span className="truncate">{a.title}</span>
                 </CommandItem>
               ))}
             </CommandGroup>

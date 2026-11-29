@@ -12,7 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { formatDateTime } from "@/lib/format";
 import { saveTelegramSettings } from "@/server/telegram/actions";
 
-type S = { intakeEnabled: boolean; transcribeVoice: boolean; whisperModel: "base" | "small" | "medium"; whisperDevice: "cpu" | "gpu" };
+type S = { intakeEnabled: boolean; transcribeVoice: boolean; voiceCommands: boolean; whisperModel: "base" | "small" | "medium"; whisperDevice: "cpu" | "gpu" };
 const MODEL_LABEL = { base: "Быстрая (base) — качество ниже", small: "Сбалансированная (small) — рекомендуется", medium: "Точная (medium) — медленнее" };
 
 export function TelegramSettingsForm({ settings, bot, whisperBinary, models, linked, gpuAvailable }: {
@@ -48,6 +48,13 @@ export function TelegramSettingsForm({ settings, bot, whisperBinary, models, lin
                   Речь распознаётся прямо на CompDeb (whisper.cpp), никуда не отправляется.
                   {whisperBinary ? "" : " Модуль распознавания не установлен."}
                 </FieldDescription>
+              </div>
+            </Field>
+            <Field orientation="horizontal">
+              <Switch id="tg-commands" checked={v.voiceCommands} onCheckedChange={(x) => setV({ ...v, voiceCommands: x })} disabled={!v.transcribeVoice} />
+              <div>
+                <FieldLabel htmlFor="tg-commands">Голосовое управление</FieldLabel>
+                <FieldDescription>Своё голосовое боту — это команда: задача, консультация, заметка, карточка клиента, долги, вопрос. Перед записью бот переспрашивает. Пересланные голосовые уходят во «Входящие».</FieldDescription>
               </div>
             </Field>
             <Field>

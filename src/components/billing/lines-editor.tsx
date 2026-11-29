@@ -10,7 +10,7 @@ export type EditLine = { key: string; productId: string | null; name: string; un
 export type ProductOption = { id: string; name: string; unit: string; price: string; vatRate: VatRate };
 
 const num = (s: string) => Number(String(s).replace(/\s/g, "").replace(",", ".")) || 0;
-export const newLine = (vatRate: VatRate): EditLine => ({ key: crypto.randomUUID(), productId: null, name: "", unit: "шт", qty: "1", price: "", discountPct: "0", vatRate });
+export const newLine = (vatRate: VatRate): EditLine => ({ key: crypto.randomUUID(), productId: null, name: "", unit: "усл.", qty: "1", price: "", discountPct: "0", vatRate });
 export const toPayload = (lines: EditLine[]) =>
   lines.filter((l) => l.name.trim()).map((l) => ({ productId: l.productId, name: l.name.trim(), unit: l.unit.trim() || "шт", qty: num(l.qty) || 1, price: num(l.price), discountPct: num(l.discountPct), vatRate: vatToValue(l.vatRate) }));
 
@@ -28,7 +28,7 @@ export function LinesEditor({ lines, onChange, products, defaultVat }: { lines: 
       {lines.map((l, i) => (
         <div key={l.key} className="grid grid-cols-2 gap-2 rounded-lg border p-2 md:grid-cols-[1fr_5rem_4.5rem_7rem_4.5rem_7rem_2rem] md:border-0 md:p-0" data-testid="line-row">
           <Input
-            className="col-span-2 md:col-span-1" list={listId} value={l.name} placeholder="Товар или услуга" aria-label={`Позиция ${i + 1}: наименование`}
+            className="col-span-2 md:col-span-1" list={listId} value={l.name} placeholder="Услуга" aria-label={`Позиция ${i + 1}: наименование`}
             onChange={(e) => {
               const p = products.find((x) => x.name === e.target.value);
               set(l.key, p ? { name: p.name, productId: p.id, unit: p.unit, price: p.price, vatRate: p.vatRate } : { name: e.target.value, productId: null });

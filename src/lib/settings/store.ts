@@ -17,7 +17,7 @@ export type SettingsMap = {
   telegram: {
     value: {
       botUsername?: string; botName?: string; proxyUrl?: string; lastCheck?: CheckStatus;
-      intakeEnabled: boolean; transcribeVoice: boolean; whisperModel: "base" | "small" | "medium"; whisperDevice: "cpu" | "gpu";
+      intakeEnabled: boolean; transcribeVoice: boolean; voiceCommands: boolean; whisperModel: "base" | "small" | "medium"; whisperDevice: "cpu" | "gpu";
     };
     secret: { token?: string };
   };
@@ -45,6 +45,10 @@ export type SettingsMap = {
       diskMinPct: number; mailLagHours: number; workerDownMin: number; backupMaxAgeHours: number; failedJobsMax: number;
       lastCheckAt?: string;
     };
+    secret: Record<string, never>;
+  };
+  crm: {
+    value: { noShowBillable: boolean; lowPackageMinutes: number; askLossReason: boolean; servicesOnly: boolean; defaultFormat: "online" | "office" | "phone" | "visit" };
     secret: Record<string, never>;
   };
   clientBot: {
@@ -106,7 +110,7 @@ export type SettingKey = keyof SettingsMap;
 
 const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
   ai: { model: "claude-opus-5-5", enabled: true, autoApply: false, autoApplyConfidence: 0.9, instructions: "", analyzeEmails: true, monthlyBudgetUsd: 0, maskPii: false, assistantEnabled: true },
-  telegram: { intakeEnabled: true, transcribeVoice: true, whisperModel: "small", whisperDevice: "cpu" },
+  telegram: { intakeEnabled: true, transcribeVoice: true, voiceCommands: true, whisperModel: "small", whisperDevice: "cpu" },
   domain: { targetIp: "10.77.0.14" },
   documents: { maxUploadMb: 200, ocrEnabled: true, ocrLangs: "rus+eng" },
   backup: { enabled: true, hour: 3, keepDays: 14, includeFiles: true },
@@ -117,6 +121,7 @@ const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
   },
   alerts: { enabled: true, telegram: true, push: true, diskMinPct: 10, mailLagHours: 2, workerDownMin: 5, backupMaxAgeHours: 30, failedJobsMax: 20 },
   security: { require2fa: false, ownClientsOnly: false },
+  crm: { noShowBillable: false, lowPackageMinutes: 120, askLossReason: true, servicesOnly: true, defaultFormat: "online" },
   clientBot: {
     enabled: true, askPhone: true,
     greeting: "Здравствуйте! Это чат с нашей компанией. Напишите ваш вопрос — менеджер ответит здесь же.",
@@ -130,7 +135,7 @@ const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
   billing: {
     prefixes: { quote: "КП-", invoice: "", act: "", contract: "Д-" },
     dueDays: 5, quoteValidDays: 14, overdueRemindDays: 1, customTemplates: {},
-    invoiceNote: "Оплата данного счёта означает согласие с условиями поставки товара (оказания услуг).",
+    invoiceNote: "Оплата данного счёта означает согласие с условиями оказания услуг.",
   },
   push: {},
   templates: { items: [

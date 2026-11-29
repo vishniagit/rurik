@@ -94,3 +94,12 @@ export async function scheduledFor(userId: string) {
 }
 
 
+
+/** Bring back conversations whose snooze is over. */
+export async function unsnoozeTick() {
+  const back = await db.update(mailThread).set({ snoozedUntil: null, status: "open" }).where(sql`${mailThread.snoozedUntil} <= now()`)
+    .returning({ id: mailThread.id, subject: mailThread.subject, by: mailThread.snoozedBy });
+  const { notifyUsers } = await import("@/server/notify");
+  for (const t of back) await notifyUsers([t.by], "newEmail", `⏰ Вы откладывали переписку «${escHtml(t.subject || "(без темы)")}» — пора вернуться`, `/mail/${t.id}`);
+  return { returned: back.length };
+}

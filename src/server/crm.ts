@@ -153,7 +153,7 @@ export async function clientOptions(ids?: string[]) {
     .limit(2000);
 }
 
-export async function dictionary(name: "client_source" | "client_tag") {
+export async function dictionary(name: "client_source" | "client_tag" | "deal_loss_reason") {
   return db.select().from(dictionaryItem).where(eq(dictionaryItem.dictionary, name)).orderBy(asc(dictionaryItem.position), asc(dictionaryItem.value));
 }
 
@@ -168,7 +168,8 @@ export async function searchEverything(q: string, accountIds: string[] = [], sco
   const like = `%${escapeLike(q.trim())}%`;
   const tsq = sql`websearch_to_tsquery('russian', ${q.trim()})`;
   const numberQ = q.trim().replace(/^(сч[её]т|кп|акт|договор|№)\s*/i, "").replace(/^№\s*/, "");
-  const [clients, deals, tasks, docs, mail, billing] = await Promise.all([
+  const { listArticles } = await import("@/server/knowledge/queries");
+  const [clients, deals, tasks, docs, mail, billing, articles] = await Promise.all([
     db.select({ id: client.id, name: client.name, inn: client.inn }).from(client)
       .where(and(isNull(client.deletedAt), scopeOwner ? eq(client.ownerId, scopeOwner) : undefined, or(ilike(client.name, like), ilike(client.inn, like), ilike(client.email, like), ilike(client.legalName, like))))
       .orderBy(desc(sql`similarity(${client.name}, ${q})`)).limit(6),
@@ -185,8 +186,9 @@ export async function searchEverything(q: string, accountIds: string[] = [], sco
       .from(billingDoc).innerJoin(client, eq(client.id, billingDoc.clientId))
       .where(and(isNull(billingDoc.deletedAt), scopeOwner ? eq(client.ownerId, scopeOwner) : undefined, or(ilike(billingDoc.number, numberQ ? `%${escapeLike(numberQ)}%` : like), ilike(client.name, like))))
       .orderBy(desc(billingDoc.date)).limit(5),
+    listArticles({ q: q.trim() }, 5),
   ]);
-  return { clients, deals, tasks, docs, mail, billing: billing.map((b) => ({ ...b, link: `/billing/${b.id}` })) };
+  return { clients, deals, tasks, docs, mail, billing: billing.map((b) => ({ ...b, link: `/billing/${b.id}` })), articles: articles.map((a) => ({ id: a.id, title: a.title, link: `/knowledge/${a.id}` })) };
 }
 
 export async function getDeal(id: string, accountIds: string[] = [], scopeOwner: string | null = null) {

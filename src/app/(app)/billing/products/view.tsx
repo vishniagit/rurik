@@ -18,7 +18,7 @@ import { SearchBox } from "../search-box";
 
 type P = { id: string; name: string; sku: string | null; kind: "goods" | "service"; unit: string; price: string; vatRate: VatRate; description: string | null };
 
-export function ProductsView({ rows, isAdmin, archived, q, defaultVat }: { rows: P[]; isAdmin: boolean; archived: boolean; q: string; defaultVat: string }) {
+export function ProductsView({ rows, isAdmin, archived, q, defaultVat, servicesOnly }: { rows: P[]; isAdmin: boolean; archived: boolean; q: string; defaultVat: string; servicesOnly: boolean }) {
   const router = useRouter();
   const [edit, setEdit] = useState<P | "new" | null>(null);
   const [, start] = useTransition();
@@ -26,7 +26,7 @@ export function ProductsView({ rows, isAdmin, archived, q, defaultVat }: { rows:
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={() => setEdit("new")}><Plus />Товар или услуга</Button>
+        <Button onClick={() => setEdit("new")}><Plus />{servicesOnly ? "Услуга" : "Товар или услуга"}</Button>
         <Link href={archived ? "/billing/products" : "/billing/products?archived=1"} className={cn("rounded-full border px-3 py-1 text-sm", archived ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")} aria-current={archived ? "true" : undefined}>
           Архив
         </Link>
@@ -35,7 +35,7 @@ export function ProductsView({ rows, isAdmin, archived, q, defaultVat }: { rows:
       <Card className="py-0">
         <CardContent className="px-0">
           {rows.length === 0 ? (
-            <p className="p-8 text-center text-sm text-muted-foreground">{archived ? "Архив пуст" : "Каталог пуст. Добавьте товары и услуги — их можно будет выбирать в сделках и счетах."}</p>
+            <p className="p-8 text-center text-sm text-muted-foreground">{archived ? "Архив пуст" : "Каталог пуст. Добавьте услуги — их можно будет выбирать в сделках и счетах."}</p>
           ) : (
             <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Каталог">
               <Table>
@@ -72,16 +72,16 @@ export function ProductsView({ rows, isAdmin, archived, q, defaultVat }: { rows:
         </CardContent>
       </Card>
       <FormDialog
-        open={!!edit} onOpenChange={(o) => !o && setEdit(null)} title={initial ? "Изменить" : "Новый товар или услуга"}
+        open={!!edit} onOpenChange={(o) => !o && setEdit(null)} title={initial ? "Изменить" : servicesOnly ? "Новая услуга" : "Новый товар или услуга"}
         onSubmit={(fd) => saveProduct(initial?.id ?? null, fd)} onDone={() => router.refresh()}
       >
         {(e) => (
           <FieldGroup className="grid gap-4 sm:grid-cols-2">
             <TextField className="sm:col-span-2" name="name" label="Наименование" defaultValue={initial?.name} error={e.name} required autoFocus />
-            <SelectField name="kind" label="Тип" defaultValue={initial?.kind ?? "service"} options={[{ value: "service", label: "Услуга" }, { value: "goods", label: "Товар" }]} />
+            {servicesOnly ? <input type="hidden" name="kind" value={initial?.kind ?? "service"} /> : <SelectField name="kind" label="Тип" defaultValue={initial?.kind ?? "service"} options={[{ value: "service", label: "Услуга" }, { value: "goods", label: "Товар" }]} />}
             <TextField name="sku" label="Артикул" defaultValue={initial?.sku ?? ""} error={e.sku} />
             <TextField name="price" label="Цена, ₽ (с НДС)" inputMode="decimal" defaultValue={initial?.price ?? ""} error={e.price} required />
-            <TextField name="unit" label="Единица" defaultValue={initial?.unit ?? "шт"} error={e.unit} required />
+            <TextField name="unit" label="Единица" defaultValue={initial?.unit ?? (servicesOnly ? "усл." : "шт")} error={e.unit} required />
             <SelectField name="vatRate" label="НДС" defaultValue={initial ? vatToValue(initial.vatRate) : defaultVat} options={VAT_RATES.map((r) => ({ value: r.value, label: r.label }))} />
             <TextField className="sm:col-span-2" multiline name="description" label="Описание" defaultValue={initial?.description ?? ""} error={e.description} />
           </FieldGroup>

@@ -20,6 +20,7 @@ import type { ClientContext } from "@/server/mail/context";
 import { StageDot } from "@/components/crm/badges";
 import { formatMoney } from "@/lib/crm/constants";
 import { formatDue } from "@/lib/format";
+import type { MailLabel } from "@/lib/mail/labels";
 
 type Addr = { name?: string; address: string };
 type Msg = {
@@ -30,8 +31,9 @@ type Msg = {
 
 const fmtAddr = (a: Addr[]) => a.map((x) => (x.name ? `${x.name} <${x.address}>` : x.address)).join(", ");
 
-export function ThreadView({ thread, messages, accounts, clients, allowRemote, context, users, followupDue }: {
-  thread: { id: string; subject: string; clientId: string | null; clientName: string | null; accountId: string; accountEmail: string; unreadCount: number; archived: boolean; status: "open" | "closed"; assigneeId: string | null };
+export function ThreadView({ thread, messages, accounts, clients, allowRemote, context, users, followupDue, labels }: {
+  labels: MailLabel[];
+  thread: { labels: string[]; snoozedUntil: string | null; id: string; subject: string; clientId: string | null; clientName: string | null; accountId: string; accountEmail: string; unreadCount: number; archived: boolean; status: "open" | "closed"; assigneeId: string | null };
   users: { id: string; name: string }[]; followupDue: string | null;
   messages: Msg[]; accounts: { id: string; email: string }[]; clients: { id: string; name: string }[]; allowRemote: boolean; context: ClientContext | null;
 }) {
@@ -66,7 +68,7 @@ export function ThreadView({ thread, messages, accounts, clients, allowRemote, c
       <Link href="/mail" className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground lg:hidden"><ArrowLeft className="size-4" />Почта</Link>
       <header className="flex flex-col gap-3">
         <h2 className="text-xl font-semibold tracking-tight">{thread.subject || "(без темы)"}</h2>
-        <ThreadWorkflow threadId={thread.id} status={thread.status} assigneeId={thread.assigneeId} users={users} followupDue={followupDue} composing={!!compose} />
+        <ThreadWorkflow labels={labels} threadLabels={thread.labels} snoozedUntil={thread.snoozedUntil} threadId={thread.id} status={thread.status} assigneeId={thread.assigneeId} users={users} followupDue={followupDue} composing={!!compose} />
         <div className="flex flex-wrap items-center gap-2">
           {thread.clientId && !linking ? (
             <Link href={`/clients/${thread.clientId}`} className="inline-flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground hover:underline">

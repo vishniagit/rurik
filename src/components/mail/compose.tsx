@@ -12,6 +12,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { sendMessage } from "@/server/mail/actions";
 import { listTemplates } from "@/server/templates";
+import { draftReply } from "@/server/mail/extras";
+import { InsertArticle } from "@/components/knowledge/insert-article";
+import { Sparkles } from "lucide-react";
 import { FileText } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
@@ -39,6 +42,23 @@ export function ComposeForm({ accounts, init, onSent, compact }: {
     const text = form.elements.namedItem("text") as HTMLTextAreaElement;
     if (t.subject && !subj.value) subj.value = fill(t.subject);
     text.value = fill(t.body) + (text.value ? `\n${text.value}` : "");
+  };
+
+  const [drafting, setDrafting] = useState(false);
+  const draft = async (messageId: string) => {
+    const form = document.getElementById(formId) as HTMLFormElement | null;
+    const area = form?.elements.namedItem("text") as HTMLTextAreaElement | null;
+    if (!area) return;
+    const before = area.value;
+    const quote = init.text ?? "";
+    const untouched = before.endsWith(quote);
+    const instruction = untouched ? before.slice(0, before.length - quote.length).trim() : "";
+    setDrafting(true);
+    const r = await draftReply(messageId, instruction).catch(() => ({ ok: false, error: "Не получилось составить черновик", text: undefined }));
+    setDrafting(false);
+    if (!r.ok || !r.text) { toast.error(r.error ?? "Пустой ответ"); return; }
+    area.value = untouched ? `${r.text}${quote}` : `${r.text}\n\n${before}`;
+    toast.success("Черновик готов — проверьте перед отправкой", { action: { label: "Вернуть мой текст", onClick: () => { area.value = before; } } });
   };
 
   if (!accounts.length) return <p className="text-sm text-muted-foreground">Нет подключённых ящиков — добавьте в Настройки → Почта.</p>;
@@ -93,6 +113,14 @@ export function ComposeForm({ accounts, init, onSent, compact }: {
         <Textarea id="c-text" name="text" rows={compact ? 5 : 9} defaultValue={init.text} aria-invalid={!!errors.text} />
         {errors.text ? <FieldError>{errors.text}</FieldError> : null}
       </Field>
+      {init.replyTo ? (
+        <div>
+          <Button type="button" variant="outline" size="sm" disabled={drafting || pending} onClick={() => void draft(init.replyTo!)}>
+            {drafting ? <Loader2 className="animate-spin" /> : <Sparkles />}Черновик от Claude
+          </Button>
+          <p className="mt-1 text-xs text-muted-foreground">Можно сначала написать пару слов, что ответить, — Claude развернёт их в письмо</p>
+        </div>
+      ) : null}
       {/* Always mounted (only hidden), so a chosen time is sent even when the panel is collapsed. */}
       {(
         <div className="grid gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-2" hidden={!more}>
@@ -120,7 +148,7 @@ export function ComposeForm({ accounts, init, onSent, compact }: {
           ))}
         </div>
       ) : null}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" disabled={pending || busy}>{pending ? <Loader2 className="animate-spin" /> : sendAt ? <Clock /> : <Send />}{sendAt ? "Запланировать" : "Отправить"}</Button>
         <Button type="button" variant="ghost" size="sm" aria-expanded={more} onClick={() => setMore(!more)}><Clock />{sendAt && !more ? `Позже: ${sendAt.replace("T", " ")}` : "Позже / напомнить"}</Button>
         <DropdownMenu onOpenChange={(o) => { if (o && !templates) void listTemplates().then(setTemplates); }}>
@@ -131,6 +159,13 @@ export function ComposeForm({ accounts, init, onSent, compact }: {
             )) : <DropdownMenuItem disabled>Шаблонов нет</DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>
+        <InsertArticle onPick={(text) => {
+          const area = (document.getElementById(formId) as HTMLFormElement | null)?.elements.namedItem("text") as HTMLTextAreaElement | null;
+          if (!area) return;
+          const at = area.selectionStart ?? 0;
+          area.value = `${area.value.slice(0, at)}${text}${area.value.slice(area.selectionEnd ?? at)}`;
+          area.focus();
+        }} />
         <label htmlFor={fileInput} className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground">
           {busy ? <Loader2 className="size-4 animate-spin" /> : <Paperclip className="size-4" />}Вложить
         </label>

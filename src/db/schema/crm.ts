@@ -39,6 +39,8 @@ export const client = pgTable(
     emailDomains: text("email_domains").array().notNull().default(sql`'{}'::text[]`),
     ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
     lastActivityAt: ts("last_activity_at"),
+    /** Values of admin-defined fields, keyed by custom_field.id. */
+    custom: jsonb("custom").$type<Record<string, string>>().notNull().default({}),
     deletedAt: ts("deleted_at"),
     ...audit,
   },
@@ -89,6 +91,8 @@ export const deal = pgTable(
     ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
     expectedCloseDate: date("expected_close_date"),
     closedAt: ts("closed_at"),
+    lossReason: text("loss_reason"),
+    custom: jsonb("custom").$type<Record<string, string>>().notNull().default({}),
     description: text("description"),
     deletedAt: ts("deleted_at"),
     ...audit,
@@ -155,7 +159,7 @@ export const activity = pgTable(
 /** Admin-managed dictionaries (client sources, tag suggestions…). */
 export const dictionaryItem = pgTable("dictionary_item", {
   id: uuid("id").primaryKey().defaultRandom(),
-  dictionary: text("dictionary").$type<"client_source" | "client_tag">().notNull(),
+  dictionary: text("dictionary").$type<"client_source" | "client_tag" | "deal_loss_reason">().notNull(),
   value: text("value").notNull(),
   position: integer("position").notNull().default(0),
   createdAt: ts("created_at").defaultNow().notNull(),

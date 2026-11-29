@@ -6,7 +6,8 @@ import { cookies } from "next/headers";
 import { APPEARANCE_COOKIE, parseAppearance } from "@/lib/appearance";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { telegramAccount } from "@/db/schema";
+import { mailSignature, telegramAccount } from "@/db/schema";
+import { MailSignatureForm } from "@/components/settings/mail-signature";
 import { getSetting } from "@/lib/settings/store";
 import { TelegramProfile } from "@/components/settings/telegram-profile";
 import { CalendarFeed } from "@/components/settings/calendar-feed";
@@ -20,8 +21,9 @@ export const metadata: Metadata = { title: "Профиль" };
 export default async function ProfilePage() {
   const user = await requireUser();
   const look = parseAppearance((await cookies()).get(APPEARANCE_COOKIE)?.value);
-  const [tg, [acc], [cs]] = await Promise.all([
+  const [tg, [acc], [cs], [sign]] = await Promise.all([
     getSetting("telegram"), db.select().from(telegramAccount).where(eq(telegramAccount.userId, user.id)), db.select().from(calendarSync).where(eq(calendarSync.userId, user.id)),
+    db.select().from(mailSignature).where(eq(mailSignature.userId, user.id)),
   ]);
   return (
     <div className="grid gap-4">
@@ -53,6 +55,15 @@ export default async function ProfilePage() {
         </CardHeader>
         <CardContent>
           <PasswordForm />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Подпись в письмах</CardTitle>
+          <CardDescription>Добавляется к письмам, которые отправляете вы. Если пусто — берётся подпись ящика.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <MailSignatureForm initial={sign?.text ?? ""} />
         </CardContent>
       </Card>
       <Card>

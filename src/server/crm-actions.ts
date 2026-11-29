@@ -12,6 +12,7 @@ import { toFieldErrors, type FieldErrors } from "@/lib/validation/users";
 import { audit, logActivity } from "@/server/activity";
 import { escHtml } from "@/lib/html";
 import { clientInScope, dealInScope, taskInScope } from "@/server/scope";
+import { readCustom } from "@/server/custom-fields";
 
 export type CrmResult<T = undefined> = { ok: boolean; error?: string; fieldErrors?: FieldErrors; message?: string; data?: T };
 
@@ -35,7 +36,11 @@ export async function saveClient(id: string | null, form: FormData): Promise<Crm
       .where(and(eq(client.inn, d.inn), isNull(client.deletedAt), id ? ne(client.id, id) : undefined));
     if (dup) return { ok: false, fieldErrors: { inn: `Клиент с этим ИНН уже есть: ${dup.name}` } };
   }
+  const [current] = id ? await db.select({ custom: client.custom }).from(client).where(eq(client.id, id)) : [];
+  const custom = await readCustom("client", form, current?.custom ?? {});
+  if (Object.keys(custom.errors).length) return { ok: false, fieldErrors: custom.errors };
   const values = {
+    custom: custom.values,
     kind: d.kind, name: d.name, legalName: d.legalName ?? null, inn: d.inn ?? null, kpp: d.kpp ?? null, ogrn: d.ogrn ?? null,
     phone: d.phone ?? null, email: d.email ?? null, website: d.website ?? null, address: d.address ?? null,
     description: d.description ?? null, status: d.status, source: d.source ?? null, tags: d.tags, emailDomains: d.emailDomains,
@@ -150,8 +155,11 @@ export async function saveDeal(id: string | null, form: FormData): Promise<CrmRe
   if ((id && !(await dealInScope(me, id))) || !(await clientInScope(me, d.clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const [stage] = await db.select().from(pipelineStage).where(eq(pipelineStage.id, d.stageId));
   if (!stage) return { ok: false, fieldErrors: { stageId: "Этап не найден" } };
-  const [prevDeal] = id ? await db.select({ closedAt: deal.closedAt }).from(deal).where(eq(deal.id, id)) : [];
+  const [prevDeal] = id ? await db.select({ closedAt: deal.closedAt, custom: deal.custom, lossReason: deal.lossReason }).from(deal).where(eq(deal.id, id)) : [];
+  const custom = await readCustom("deal", form, prevDeal?.custom ?? {});
+  if (Object.keys(custom.errors).length) return { ok: false, fieldErrors: custom.errors };
   const values = {
+    custom: custom.values, lossReason: stage.kind === "lost" ? prevDeal?.lossReason ?? null : null,
     title: d.title, clientId: d.clientId, stageId: d.stageId, amount: d.amount === undefined ? null : String(d.amount),
     expectedCloseDate: d.expectedCloseDate ?? null, ownerId: d.ownerId ?? me.id, description: d.description ?? null,
     // Keep the original close date when editing an already closed deal (reports group revenue by it).
@@ -191,7 +199,7 @@ export async function moveDeal(dealId: string, stageId: string, index: number): 
     const ids = column.map((c) => c.id);
     ids.splice(Math.max(0, Math.min(index, ids.length)), 0, dealId);
     for (let i = 0; i < ids.length; i++) {
-      await tx.update(deal).set(ids[i] === dealId ? { position: i, stageId, closedAt: stage.kind === "open" ? null : d.closedAt ?? new Date() } : { position: i }).where(eq(deal.id, ids[i]));
+      await tx.update(deal).set(ids[i] === dealId ? { position: i, stageId, closedAt: stage.kind === "open" ? null : d.closedAt ?? new Date(), ...(stage.kind === "lost" ? {} : { lossReason: null }) } : { position: i }).where(eq(deal.id, ids[i]));
     }
     if (d.stageId !== stageId) {
       await logActivity({ clientId: d.clientId, dealId, type: "deal_stage", summary: `«${d.title}» → ${stage.name}`, actorId: me.id }, tx);
@@ -203,7 +211,21 @@ export async function moveDeal(dealId: string, stageId: string, index: number): 
     await emitEvent("deal.stage_changed", { dealId, clientId: (changed as { clientId: string }).clientId, stageId });
   }
   revalidatePath("/deals");
-  return { ok: true };
+  // Ask why, when a deal has just been lost.
+  const [after] = await db.select({ kind: pipelineStage.kind, lossReason: deal.lossReason }).from(deal).innerJoin(pipelineStage, eq(pipelineStage.id, deal.stageId)).where(eq(deal.id, dealId));
+  const { getSetting } = await import("@/lib/settings/store");
+  const needReason = !!changed && after?.kind === "lost" && !after.lossReason && (await getSetting("crm")).value.askLossReason;
+  return { ok: true, ...(needReason ? { message: "needReason" } : {}) };
+}
+
+export async function setLossReason(dealId: string, reason: string): Promise<CrmResult> {
+  const me = await requireWriter();
+  if (!(await dealInScope(me, dealId))) return { ok: false, error: "Нет доступа к этому клиенту" };
+  const value = reason.trim().slice(0, 120) || null;
+  const [d] = await db.update(deal).set({ lossReason: value }).where(eq(deal.id, dealId)).returning({ clientId: deal.clientId, title: deal.title });
+  if (d && value) await logActivity({ clientId: d.clientId, dealId, type: "deal_stage", summary: `«${d.title}» — причина отказа: ${value}`, actorId: me.id });
+  revalidatePath("/deals", "layout");
+  return { ok: true, message: "Причина сохранена" };
 }
 
 export async function deleteDeal(id: string): Promise<CrmResult> {
@@ -316,7 +338,7 @@ export async function deleteStage(id: string): Promise<CrmResult> {
 }
 
 // ---------------- Dictionaries (admin) ----------------
-export async function addDictionaryItem(dictionaryName: "client_source" | "client_tag", value: string): Promise<CrmResult> {
+export async function addDictionaryItem(dictionaryName: "client_source" | "client_tag" | "deal_loss_reason", value: string): Promise<CrmResult> {
   const me = await requireRole("admin");
   const v = value.trim();
   if (!v || v.length > 60) return { ok: false, error: "Значение от 1 до 60 символов" };
@@ -325,6 +347,7 @@ export async function addDictionaryItem(dictionaryName: "client_source" | "clien
   await db.insert(dictionaryItem).values({ dictionary: dictionaryName, value: v, position: (m ?? 0) + 1 });
   await audit(me.id, "dictionary.add", dictionaryName, undefined, { value: v });
   revalidatePath("/settings/pipeline");
+  revalidatePath("/settings/crm");
   return { ok: true };
 }
 
@@ -334,6 +357,7 @@ export async function removeDictionaryItem(id: string): Promise<CrmResult> {
   await db.delete(dictionaryItem).where(eq(dictionaryItem.id, id));
   await audit(me.id, "dictionary.remove", "dictionary_item", id);
   revalidatePath("/settings/pipeline");
+  revalidatePath("/settings/crm");
   return { ok: true };
 }
 
@@ -341,7 +365,7 @@ export async function removeDictionaryItem(id: string): Promise<CrmResult> {
 export async function globalSearch(q: string) {
   const me = await requireUser();
   const { searchEverything } = await import("@/server/crm");
-  if (q.trim().length < 2) return { clients: [], deals: [], tasks: [], docs: [], mail: [], billing: [] } as Awaited<ReturnType<typeof searchEverything>>;
+  if (q.trim().length < 2) return { clients: [], deals: [], tasks: [], docs: [], mail: [], billing: [], articles: [] } as Awaited<ReturnType<typeof searchEverything>>;
   const { visibleAccountIds } = await import("@/server/mail/access");
   const { ownerScope } = await import("@/server/scope");
   return searchEverything(q, await visibleAccountIds(me), await ownerScope(me));
@@ -351,12 +375,12 @@ export async function globalSearch(q: string) {
 export async function mergeClients(sourceId: string, targetId: string): Promise<CrmResult> {
   const me = await requireRole("admin");
   if (sourceId === targetId) return { ok: false, error: "Выберите другого клиента" };
-  const { calendarEvent, document, inboxItem, mailMessage, mailThread } = await import("@/db/schema");
+  const { billingDoc, calendarEvent, clientChat, consultation, document, inboxItem, mailMessage, mailThread, payment, servicePackage } = await import("@/db/schema");
   const [src] = await db.select().from(client).where(and(eq(client.id, sourceId), isNull(client.deletedAt)));
   const [dst] = await db.select().from(client).where(and(eq(client.id, targetId), isNull(client.deletedAt)));
   if (!src || !dst) return { ok: false, error: "Клиент не найден" };
   await db.transaction(async (tx) => {
-    for (const t of [contact, deal, task, note, document, mailThread, mailMessage, calendarEvent, inboxItem] as const) {
+    for (const t of [contact, deal, task, note, document, mailThread, mailMessage, calendarEvent, inboxItem, billingDoc, payment, consultation, servicePackage, clientChat] as const) {
       await tx.update(t).set({ clientId: targetId } as never).where(eq((t as typeof contact).clientId, sourceId));
     }
     const { activity } = await import("@/db/schema");
@@ -365,7 +389,7 @@ export async function mergeClients(sourceId: string, targetId: string): Promise<
     await tx.update(client).set({
       legalName: fill("legalName"), inn: dst.inn ?? null, kpp: fill("kpp"), ogrn: fill("ogrn"), phone: fill("phone"), email: fill("email"),
       website: fill("website"), address: fill("address"), description: [dst.description, src.description].filter(Boolean).join("\n\n") || null,
-      tags: [...new Set([...dst.tags, ...src.tags])], emailDomains: [...new Set([...dst.emailDomains, ...src.emailDomains])],
+      tags: [...new Set([...dst.tags, ...src.tags])], custom: { ...src.custom, ...dst.custom }, emailDomains: [...new Set([...dst.emailDomains, ...src.emailDomains])],
     }).where(eq(client.id, targetId));
     if (!dst.inn && src.inn) await tx.update(client).set({ inn: null }).where(eq(client.id, sourceId));
     if (!dst.inn && src.inn) await tx.update(client).set({ inn: src.inn }).where(eq(client.id, targetId));

@@ -10,3 +10,5 @@ export * from "./calendar-feed";
 export * from "./billing";
 export * from "./automation";
 export * from "./assistant";
+export * from "./consulting";
+export * from "./knowledge";

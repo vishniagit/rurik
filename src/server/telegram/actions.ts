@@ -53,7 +53,7 @@ export async function sendTestTelegram(): Promise<R> {
 }
 
 const tgSettingsSchema = z.object({
-  intakeEnabled: z.boolean(), transcribeVoice: z.boolean(), whisperModel: z.enum(["base", "small", "medium"]), whisperDevice: z.enum(["cpu", "gpu"]),
+  intakeEnabled: z.boolean(), transcribeVoice: z.boolean(), voiceCommands: z.boolean(), whisperModel: z.enum(["base", "small", "medium"]), whisperDevice: z.enum(["cpu", "gpu"]),
 });
 
 export async function saveTelegramSettings(v: unknown): Promise<R> {

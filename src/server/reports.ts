@@ -10,6 +10,15 @@ function monthKeys(months: number) {
   return Array.from({ length: months }, (_, i) => new Date(Date.UTC(y, m - 1 - (months - 1 - i), 15)).toISOString().slice(0, 7));
 }
 
+export async function lossReasons(scopeOwner: string | null = null) {
+  const rows = await db.execute<{ reason: string; n: number }>(sql`
+    select coalesce(d.loss_reason, 'не указана') reason, count(*)::int n from deal d join pipeline_stage s on s.id = d.stage_id
+    where s.kind = 'lost' and d.deleted_at is null and d.closed_at >= now() - interval '6 months'
+      ${scopeOwner ? sql`and (d.owner_id = ${scopeOwner} or d.client_id in (select id from client where owner_id = ${scopeOwner}))` : sql``}
+    group by 1 order by n desc limit 10`);
+  return [...rows];
+}
+
 /** Money actually received (payments) and invoiced, by month, plus the open-deal funnel. */
 export async function moneyReport(months = 6, scopeOwner: string | null = null) {
   const own = (col: string) => (scopeOwner ? sql`and ${sql.raw(col)} in (select id from client where owner_id = ${scopeOwner})` : sql``);

@@ -79,7 +79,7 @@ test("billing: catalog → deal items → invoice PDF → partial and full payme
   await fillCompany(page);
 
   await page.goto("/billing/products");
-  await page.getByRole("button", { name: "Товар или услуга" }).click();
+  await page.getByRole("button", { name: "Услуга", exact: true }).click();
   let d = page.getByRole("dialog");
   await d.getByLabel("Наименование").fill("Настройка CRM");
   await d.getByLabel("Цена, ₽ (с НДС)").fill("12200");
