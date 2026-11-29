@@ -10,6 +10,8 @@ import { telegramAccount } from "@/db/schema";
 import { getSetting } from "@/lib/settings/store";
 import { TelegramProfile } from "@/components/settings/telegram-profile";
 import { CalendarFeed } from "@/components/settings/calendar-feed";
+import { CalendarSyncCard } from "@/components/settings/calendar-sync";
+import { calendarSync } from "@/db/schema";
 import { PushToggle } from "@/components/settings/push-toggle";
 import { AppearancePicker, NameForm, PasswordForm, ThemePicker } from "./profile-forms";
 
@@ -18,7 +20,9 @@ export const metadata: Metadata = { title: "Профиль" };
 export default async function ProfilePage() {
   const user = await requireUser();
   const look = parseAppearance((await cookies()).get(APPEARANCE_COOKIE)?.value);
-  const [tg, [acc]] = await Promise.all([getSetting("telegram"), db.select().from(telegramAccount).where(eq(telegramAccount.userId, user.id))]);
+  const [tg, [acc], [cs]] = await Promise.all([
+    getSetting("telegram"), db.select().from(telegramAccount).where(eq(telegramAccount.userId, user.id)), db.select().from(calendarSync).where(eq(calendarSync.userId, user.id)),
+  ]);
   return (
     <div className="grid gap-4">
       <Card>
@@ -67,6 +71,15 @@ export default async function ProfilePage() {
         </CardHeader>
         <CardContent>
           <CalendarFeed />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Синхронизация с Яндекс Календарём и др.</CardTitle>
+          <CardDescription>В обе стороны: ваши встречи из Рюрика появятся в календаре, а события оттуда — в Рюрике</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <CalendarSyncCard sync={cs ? { serverUrl: cs.serverUrl, username: cs.username, calendarName: cs.calendarName, enabled: cs.enabled && !!cs.calendarUrl, lastSyncAt: cs.lastSyncAt?.toISOString() ?? null, lastError: cs.lastError, lastStats: cs.lastStats } : null} />
         </CardContent>
       </Card>
       <Card>

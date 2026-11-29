@@ -33,10 +33,10 @@ const termsSchema = z.object({
 });
 
 /** Worker: find contract terms (end date, amount, auto-renewal) in a document's text with Claude. */
-export async function analyzeContract(documentId: string) {
+export async function analyzeContract(documentId: string, opts: { force?: boolean } = {}) {
   const [d] = await db.select().from(document).where(eq(document.id, documentId));
   if (!d?.textContent || d.deletedAt) return { skipped: "no text" };
-  if (d.contract?.source === "manual") return { skipped: "manual terms" };
+  if (d.contract?.source === "manual" && !opts.force) return { skipped: "manual terms" };
   const ai = await getSetting("ai");
   if (!ai.value.enabled || !ai.secret.apiKey) return { skipped: "ai off" };
   const company = (await getSetting("company")).value;
@@ -49,9 +49,10 @@ export async function analyzeContract(documentId: string) {
   });
   if (res.stop_reason === "refusal" || !res.parsed_output) return { skipped: "no answer" };
   const t = unmaskDeep(res.parsed_output, masker);
+  const realDate = (x: string | null) => !!x && ISO.test(x) && !isNaN(new Date(`${x}T12:00:00Z`).getTime()) && new Date(`${x}T12:00:00Z`).toISOString().slice(0, 10) === x;
   if (!t.isContract) return { contract: false };
   const terms: ContractTerms = {
-    number: t.number, signedOn: t.signedOn && ISO.test(t.signedOn) ? t.signedOn : null, endsOn: t.endsOn && ISO.test(t.endsOn) ? t.endsOn : null,
+    number: t.number, signedOn: realDate(t.signedOn) ? t.signedOn : null, endsOn: realDate(t.endsOn) ? t.endsOn : null,
     autoRenewal: t.autoRenewal, noticeDays: t.noticeDays != null && t.noticeDays >= 0 && t.noticeDays < 400 ? Math.round(t.noticeDays) : null,
     amount: t.amount != null && isFinite(t.amount) && t.amount >= 0 ? t.amount : null, counterparty: t.counterparty,
     counterpartyInn: t.counterpartyInn && /^(\d{10}|\d{12})$/.test(t.counterpartyInn) ? t.counterpartyInn : null, subject: t.subject,
@@ -62,7 +63,8 @@ export async function analyzeContract(documentId: string) {
     const [c] = await db.select({ id: client.id }).from(client).where(and(eq(client.inn, terms.counterpartyInn), isNull(client.deletedAt)));
     clientId = c?.id ?? null;
   }
-  await db.update(document).set({ contract: terms, contractEnd: terms.endsOn, contractRemindedAt: null, clientId }).where(eq(document.id, documentId));
+  const endChanged = (d.contract?.endsOn ?? null) !== terms.endsOn;
+  await db.update(document).set({ contract: terms, contractEnd: terms.endsOn, clientId, ...(endChanged ? { contractRemindedAt: null } : {}) }).where(eq(document.id, documentId));
   if (clientId && terms.endsOn) {
     await logActivity({ clientId, type: "contract_terms", summary: `Договор «${d.title}» действует до ${terms.endsOn.split("-").reverse().join(".")}`, refType: "document", refId: documentId });
   }
@@ -82,12 +84,15 @@ export async function contractsTick() {
   for (const { d, ownerId, clientName } of rows) {
     const end = d.contractEnd!;
     const days = Math.round((new Date(`${end}T12:00:00Z`).getTime() - new Date(`${today}T12:00:00Z`).getTime()) / 86_400_000);
-    const who = ownerId ?? d.createdBy;
+    const { adminIds } = await import("@/server/notify");
+    const who = ownerId ?? d.createdBy ?? (await adminIds())[0] ?? null;
     const auto = d.contract?.autoRenewal ? " (продлевается автоматически" + (d.contract.noticeDays ? `, уведомить за ${d.contract.noticeDays} дн.` : "") + ")" : "";
     await notifyUsers([who], "assigned", `📄 Через ${days} дн. заканчивается договор <b>${escHtml(d.title)}</b>${clientName ? ` — ${escHtml(clientName)}` : ""}${escHtml(auto)}`, `/documents/${d.id}`).catch(() => undefined);
-    if (!d.contractRemindedAt) {
+    const title = `Продлить или закрыть договор «${d.title}»`.slice(0, 300);
+    const [openTask] = await db.select({ id: task.id }).from(task).where(and(eq(task.title, title), eq(task.status, "open"))).limit(1);
+    if (!d.contractRemindedAt && !openTask) {
       await db.insert(task).values({
-        title: `Продлить или закрыть договор «${d.title}»`.slice(0, 300), description: `Действует до ${end.split("-").reverse().join(".")}${auto}`,
+        title, description: `Действует до ${end.split("-").reverse().join(".")}${auto}`,
         dueAt: moscowToUtc(addDays(end, -7) < today ? today : addDays(end, -7), "23:59"), assigneeId: who, clientId: d.clientId, dealId: d.dealId, priority: "high",
       });
     }
@@ -100,6 +105,9 @@ export async function contractsTick() {
 export async function listContracts(filter: "active" | "expiring" | "expired" | "all") {
   const today = todayMsk();
   const where = [isNull(document.deletedAt), isNotNull(document.contract)];
+  const { currentScope, clientIdVisible } = await import("@/server/scope");
+  const scope = await currentScope();
+  if (scope) where.push(clientIdVisible(document.clientId, scope.owner)!);
   if (filter === "active") where.push(or(isNull(document.contractEnd), gte(document.contractEnd, today))!);
   if (filter === "expiring") where.push(gte(document.contractEnd, today), lte(document.contractEnd, addDays(today, 30)));
   if (filter === "expired") where.push(sql`${document.contractEnd} < ${today}`);

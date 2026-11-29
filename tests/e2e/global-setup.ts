@@ -10,10 +10,10 @@ export default async function globalSetup() {
     client, contact, deal, task, note, activity, audit_log, folder, document, document_version,
     mail_thread, mail_message, mail_sync_state, inbox_item, ai_feedback, calendar_event,
     telegram_account, telegram_link_code, telegram_item_message, calendar_feed_token,
-    two_factor, product, deal_item, billing_doc, payment, bank_import, automation_rule, automation_run, assistant_chat, mail_outbox, mail_followup CASCADE`;
+    two_factor, product, deal_item, billing_doc, payment, bank_import, automation_rule, automation_run, assistant_chat, mail_outbox, mail_followup, client_chat, client_chat_message, calendar_sync, calendar_sync_item CASCADE`;
   await sql`DELETE FROM app_setting WHERE key IN ('backup', 'templates', 'push')`;
   // Fresh GreenMail (test mail server) for mail specs.
-  execFileSync("docker", ["compose", "-f", "compose.dev.yaml", "--env-file", ".env", "--profile", "test", "up", "-d", "--force-recreate", "greenmail"], { stdio: "ignore" });
+  execFileSync("docker", ["compose", "-f", "compose.dev.yaml", "--env-file", ".env", "--profile", "test", "up", "-d", "--force-recreate", "greenmail", "radicale"], { stdio: "ignore" });
   rmSync(TEST_FILES, { recursive: true, force: true });
   rmSync("/srv/ryurik/backups-e2e", { recursive: true, force: true });
   mkdirSync(TEST_FILES, { recursive: true });

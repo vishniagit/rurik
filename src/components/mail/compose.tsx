@@ -93,8 +93,9 @@ export function ComposeForm({ accounts, init, onSent, compact }: {
         <Textarea id="c-text" name="text" rows={compact ? 5 : 9} defaultValue={init.text} aria-invalid={!!errors.text} />
         {errors.text ? <FieldError>{errors.text}</FieldError> : null}
       </Field>
-      {more ? (
-        <div className="grid gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-2">
+      {/* Always mounted (only hidden), so a chosen time is sent even when the panel is collapsed. */}
+      {(
+        <div className="grid gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-2" hidden={!more}>
           <Field>
             <FieldLabel htmlFor={`${formId}-at`}>Отправить позже (по Москве)</FieldLabel>
             <Input id={`${formId}-at`} name="sendAt" type="datetime-local" value={sendAt} onChange={(e) => setSendAt(e.target.value)} aria-invalid={!!errors.sendAt} />
@@ -108,7 +109,7 @@ export function ComposeForm({ accounts, init, onSent, compact }: {
             </select>
           </Field>
         </div>
-      ) : null}
+      )}
       {docs.length ? (
         <div className="flex flex-wrap gap-1.5">
           {docs.map((d) => (
@@ -121,7 +122,7 @@ export function ComposeForm({ accounts, init, onSent, compact }: {
       ) : null}
       <div className="flex items-center gap-2">
         <Button type="submit" disabled={pending || busy}>{pending ? <Loader2 className="animate-spin" /> : sendAt ? <Clock /> : <Send />}{sendAt ? "Запланировать" : "Отправить"}</Button>
-        <Button type="button" variant="ghost" size="sm" aria-expanded={more} onClick={() => setMore(!more)}><Clock />Позже / напомнить</Button>
+        <Button type="button" variant="ghost" size="sm" aria-expanded={more} onClick={() => setMore(!more)}><Clock />{sendAt && !more ? `Позже: ${sendAt.replace("T", " ")}` : "Позже / напомнить"}</Button>
         <DropdownMenu onOpenChange={(o) => { if (o && !templates) void listTemplates().then(setTemplates); }}>
           <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="sm"><FileText />Шаблон</Button></DropdownMenuTrigger>
           <DropdownMenuContent>

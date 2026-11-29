@@ -1,5 +1,7 @@
 "use server";
 
+import { clientInScope } from "@/server/scope";
+
 import { revalidatePath } from "next/cache";
 import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -62,6 +64,8 @@ export async function acceptItem(id: string, payload: unknown): Promise<R> {
   const parsed = acceptSchema.safeParse(payload);
   if (!parsed.success) return { ok: false, error: "Проверьте поля разбора" };
   const { suggestion, actionIndexes, clientChoice } = parsed.data;
+  const chosen = clientChoice?.mode === "existing" ? clientChoice.id : !clientChoice && suggestion.client.match === "existing" ? suggestion.client.clientId : null;
+  if (chosen && !(await clientInScope(me, chosen))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const [item] = await db.select().from(inboxItem).where(eq(inboxItem.id, id));
   if (!item) return { ok: false, error: "Не найдено" };
   const original = item.ai as AiSuggestion | null;

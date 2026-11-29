@@ -96,6 +96,8 @@ export const mailOutbox = pgTable(
     status: text("status").$type<"scheduled" | "sending" | "sent" | "failed" | "cancelled">().notNull().default("scheduled"),
     error: text("error"),
     threadId: uuid("thread_id"),
+    claimedAt: ts("claimed_at"),
+    smtpDoneAt: ts("smtp_done_at"),
     createdAt: ts("created_at").defaultNow().notNull(),
   },
   (t) => [index("mail_outbox_user_idx").on(t.userId, t.status, t.sendAt)],

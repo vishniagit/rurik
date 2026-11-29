@@ -5,6 +5,12 @@ import { client, deal, pipelineStage, task } from "@/db/schema";
 
 /** Compact client context shown next to correspondence and inbox items. */
 export async function clientContext(clientId: string) {
+  const { currentScope } = await import("@/server/scope");
+  const scope = await currentScope();
+  if (scope) {
+    const [own] = await db.select({ id: client.id }).from(client).where(and(eq(client.id, clientId), eq(client.ownerId, scope.owner)));
+    if (!own) return null;
+  }
   const [c] = await db.select({ name: client.name, phone: client.phone, status: client.status }).from(client).where(eq(client.id, clientId));
   if (!c) return null;
   const [deals, tasks] = await Promise.all([

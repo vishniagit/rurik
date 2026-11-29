@@ -22,6 +22,7 @@ export const handlers: Partial<Record<JobName, Handler>> = {
   "automations.event": (async (d: JobMap["automations.event"]) => (await import("@/server/automations/engine")).runEvent(d.event, d.payload)) as Handler,
   "mail.send": (async (d: JobMap["mail.send"]) => (await import("@/server/mail/workflow")).sendOutbox(d.outboxId)) as Handler,
   "document.contract": (async (d: JobMap["document.contract"]) => (await import("@/server/documents/contracts")).analyzeContract(d.documentId)) as Handler,
+  "calendar.sync": (async () => (await import("@/server/calendar/caldav")).syncAllCalendars()) as Handler,
   "contracts.daily": (async () => (await import("@/server/documents/contracts")).contractsTick()) as Handler,
   "mail.followups": (async () => (await import("@/server/mail/workflow")).followupsTick()) as Handler,
   "automations.tick": (async () => (await import("@/server/automations/engine")).automationsTick()) as Handler,
@@ -34,6 +35,7 @@ export async function registerSchedules(q: Queue) {
   const mail = (await getSetting("mail")).value;
   await q.upsertJobScheduler("mail-sync", { every: mail.syncIntervalMin * 60_000 }, { name: "mail.sync", data: {} });
   await q.upsertJobScheduler("reminders", { every: 60_000 }, { name: "reminders.tick", data: {} });
+  await q.upsertJobScheduler("calendar-sync", { every: 10 * 60_000 }, { name: "calendar.sync", data: {} });
   await q.upsertJobScheduler("contracts-daily", { pattern: "15 9 * * *", tz: "Europe/Moscow" }, { name: "contracts.daily", data: {} });
   await q.upsertJobScheduler("mail-followups", { every: 15 * 60_000 }, { name: "mail.followups", data: {} });
   await q.upsertJobScheduler("automations", { every: 60 * 60_000 }, { name: "automations.tick", data: {} });
@@ -48,4 +50,7 @@ export async function registerSchedules(q: Queue) {
   setInterval(beat, 20_000);
   await syncTelegramBot().catch((e) => { tgState = "error"; console.error("telegram start failed", e.message); });
   setInterval(() => void syncTelegramBot().catch((e) => console.error("telegram sync failed", e.message)), 30_000);
+  const { syncClientBot } = await import("@/server/clientbot/bot");
+  await syncClientBot().catch((e) => console.error("client bot start failed", e.message));
+  setInterval(() => void syncClientBot().catch((e) => console.error("client bot sync failed", e.message)), Number(process.env.TELEGRAM_SYNC_MS ?? 30_000));
 }

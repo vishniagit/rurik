@@ -28,16 +28,17 @@ export async function listBillingDocs(f: DocFilter, limit = 300) {
     .where(and(...where)).orderBy(desc(billingDoc.date), desc(billingDoc.seq)).limit(limit);
 }
 
-export async function billingSummary() {
+export async function billingSummary(scopeOwner: string | null = null) {
   const today = todayMsk();
+  const own = scopeOwner ? sql`${billingDoc.clientId} in (select id from client where owner_id = ${scopeOwner})` : undefined;
   const [r] = await db.select({
     unpaid: sql<string>`coalesce(sum(${billingDoc.total} - ${billingDoc.paidTotal}) filter (where ${billingDoc.status} in ('sent','partial')), 0)`,
     overdue: sql<string>`coalesce(sum(${billingDoc.total} - ${billingDoc.paidTotal}) filter (where ${billingDoc.status} in ('sent','partial') and ${billingDoc.dueDate} < ${today}), 0)`,
     overdueCount: sql<number>`count(*) filter (where ${billingDoc.status} in ('sent','partial') and ${billingDoc.dueDate} < ${today})`,
     drafts: sql<number>`count(*) filter (where ${billingDoc.status} = 'draft')`,
-  }).from(billingDoc).where(and(isNull(billingDoc.deletedAt), eq(billingDoc.kind, "invoice")));
+  }).from(billingDoc).where(and(isNull(billingDoc.deletedAt), eq(billingDoc.kind, "invoice"), own));
   const [m] = await db.select({ s: sql<string>`coalesce(sum(${payment.amount}), 0)` }).from(payment)
-    .where(sql`${payment.date} >= date_trunc('month', ${today}::date)`);
+    .where(and(sql`${payment.date} >= date_trunc('month', ${today}::date)`, scopeOwner ? sql`${payment.clientId} in (select id from client where owner_id = ${scopeOwner})` : undefined));
   return { unpaid: Number(r.unpaid), overdue: Number(r.overdue), overdueCount: Number(r.overdueCount), drafts: Number(r.drafts), paidThisMonth: Number(m.s) };
 }
 

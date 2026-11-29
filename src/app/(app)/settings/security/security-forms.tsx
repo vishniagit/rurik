@@ -192,7 +192,7 @@ export function PolicySwitch({ required, ownClientsOnly }: { required: boolean; 
       <Switch id="ownclients" checked={own} disabled={pending} onCheckedChange={(x) => start(async () => { const r = await saveScopePolicy(x); if (r.ok) { setOwn(x); toast.success(r.message ?? ""); } else toast.error(r.error ?? ""); })} />
       <div>
         <FieldLabel htmlFor="ownclients">Менеджер видит только своих клиентов</FieldLabel>
-        <FieldDescription>Клиенты, где он ответственный, и его сделки — в списках, карточках, финансах, поиске и помощнике. Администраторы и наблюдатели видят всё.</FieldDescription>
+        <FieldDescription>Клиенты, где он ответственный, их сделки, задачи, документы, счета, чаты и переписка с ними — везде: в списках, карточках, поиске, помощнике и при изменении. Итоговые отчёты и сводка воронки остаются общими. Администраторы и наблюдатели видят всё.</FieldDescription>
       </div>
     </Field>
     </div>

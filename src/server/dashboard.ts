@@ -17,7 +17,10 @@ export async function navCounts(userId: string, role: string = "manager") {
     ids.length ? db.select({ n: sql<number>`coalesce(sum(${mailThread.unreadCount}), 0)::int` }).from(mailThread).where(and(eq(mailThread.archived, false), inArray(mailThread.accountId, ids))) : Promise.resolve([{ n: 0 }]),
     db.select({ n: sql<number>`count(*)::int` }).from(task).where(and(eq(task.status, "open"), eq(task.assigneeId, userId), lt(task.dueAt, dayEnd as unknown as Date))),
   ]);
-  return { "/inbox": inbox?.n ?? 0, "/mail": mail?.n ?? 0, "/tasks": tasks?.n ?? 0 } as Record<string, number>;
+  const { unreadChats } = await import("@/server/clientbot/queries");
+  const { ownerScope } = await import("@/server/scope");
+  const chats = await unreadChats(await ownerScope({ id: userId, role })).catch(() => 0);
+  return { "/inbox": inbox?.n ?? 0, "/mail": mail?.n ?? 0, "/tasks": tasks?.n ?? 0, "/chats": chats } as Record<string, number>;
 }
 
 export async function dashboardData(userId: string) {

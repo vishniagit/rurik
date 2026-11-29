@@ -2,13 +2,13 @@ import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { login, SHOTS } from "./helpers";
 
-test("integrations page: four cards, validation, no secrets leaked", async ({ page }) => {
+test("integrations page: five cards, validation, no secrets leaked", async ({ page }) => {
   await login(page);
   await page.goto("/settings/integrations");
   for (const title of ["Claude (AI)", "Telegram-бот", "Домен и HTTPS"]) {
     await expect(page.getByText(title, { exact: true })).toBeVisible();
   }
-  await expect(page.getByTestId("status-badge")).toHaveCount(4);
+  await expect(page.getByTestId("status-badge")).toHaveCount(5);
   await expect(page.getByTestId("status-badge").nth(1)).toHaveText("Не настроено"); // Telegram (Claude may be set by inbox.spec)
 
   // Invalid inputs are rejected before any network call.

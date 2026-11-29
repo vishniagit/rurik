@@ -55,7 +55,7 @@ export const calendarEvent = pgTable(
     attendeeIds: text("attendee_ids").array().notNull().default(sql`'{}'::text[]`),
     remindMinutes: integer("remind_minutes").default(30),
     remindedAt: ts("reminded_at"),
-    source: text("source").$type<"app" | "ai" | "ics" | "telegram">().notNull().default("app"),
+    source: text("source").$type<"app" | "ai" | "ics" | "telegram" | "caldav">().notNull().default("app"),
     externalUid: text("external_uid"),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: ts("created_at").defaultNow().notNull(),

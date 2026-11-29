@@ -47,6 +47,10 @@ export type SettingsMap = {
     };
     secret: Record<string, never>;
   };
+  clientBot: {
+    value: { enabled: boolean; botUsername?: string; botName?: string; lastCheck?: CheckStatus; greeting: string; offHoursReply: string; askPhone: boolean };
+    secret: { token?: string };
+  };
   security: {
     value: { require2fa: boolean; ownClientsOnly: boolean };
     secret: Record<string, never>;
@@ -113,6 +117,11 @@ const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
   },
   alerts: { enabled: true, telegram: true, push: true, diskMinPct: 10, mailLagHours: 2, workerDownMin: 5, backupMaxAgeHours: 30, failedJobsMax: 20 },
   security: { require2fa: false, ownClientsOnly: false },
+  clientBot: {
+    enabled: true, askPhone: true,
+    greeting: "Здравствуйте! Это чат с нашей компанией. Напишите ваш вопрос — менеджер ответит здесь же.",
+    offHoursReply: "",
+  },
   dadata: { autoEnrich: true },
   company: {
     name: "", legalName: "", inn: "", kpp: "", ogrn: "", address: "", bankName: "", bic: "", corrAccount: "", account: "",

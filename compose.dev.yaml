@@ -29,6 +29,13 @@ services:
       GREENMAIL_OPTS: "-Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled"
     ports: ["127.0.0.1:3025:3025", "127.0.0.1:3143:3143"]
 
+  radicale:
+    image: tomsquest/docker-radicale:latest
+    profiles: ["test"]
+    volumes: ["./tests/fixtures/radicale:/config:ro"]
+    tmpfs: ["/data"]
+    ports: ["127.0.0.1:5232:5232"]
+
 volumes:
   pgdata:
   redisdata:

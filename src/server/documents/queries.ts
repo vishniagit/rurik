@@ -14,6 +14,9 @@ const KIND_SQL: Record<string, SQL> = {
 
 export async function listDocuments(f: DocFilters) {
   const where: SQL[] = [isNull(document.deletedAt)];
+  const { currentScope, clientIdVisible } = await import("@/server/scope");
+  const scope = await currentScope();
+  if (scope) where.push(clientIdVisible(document.clientId, scope.owner)!);
   if (f.folder === "none") where.push(isNull(document.folderId));
   else if (f.folder && /^[0-9a-f-]{36}$/.test(f.folder)) where.push(eq(document.folderId, f.folder));
   if (f.clientId) where.push(eq(document.clientId, f.clientId));

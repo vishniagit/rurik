@@ -11,6 +11,7 @@ import {
 import { toFieldErrors, type FieldErrors } from "@/lib/validation/users";
 import { audit, logActivity } from "@/server/activity";
 import { escHtml } from "@/lib/html";
+import { clientInScope, dealInScope, taskInScope } from "@/server/scope";
 
 export type CrmResult<T = undefined> = { ok: boolean; error?: string; fieldErrors?: FieldErrors; message?: string; data?: T };
 
@@ -25,6 +26,7 @@ const revalidateCrm = (clientId?: string | null) => {
 // ---------------- Clients ----------------
 export async function saveClient(id: string | null, form: FormData): Promise<CrmResult<{ id: string }>> {
   const me = await requireWriter();
+  if (id && !(await clientInScope(me, id))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const parsed = clientFormSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return fe(parsed.error);
   const d = parsed.data;
@@ -73,6 +75,7 @@ export async function deleteClient(id: string): Promise<CrmResult> {
 
 export async function setClientStatus(id: string, status: "lead" | "active" | "paused" | "archived"): Promise<CrmResult> {
   const me = await requireWriter();
+  if (!(await clientInScope(me, id))) return { ok: false, error: "Нет доступа к этому клиенту" };
   await db.update(client).set({ status }).where(eq(client.id, id));
   await logActivity({ clientId: id, type: "client_updated", summary: `Статус: ${{ lead: "потенциальный", active: "активный", paused: "на паузе", archived: "в архиве" }[status]}`, actorId: me.id });
   revalidateCrm(id);
@@ -82,6 +85,7 @@ export async function setClientStatus(id: string, status: "lead" | "active" | "p
 // ---------------- Contacts ----------------
 export async function saveContact(clientId: string, id: string | null, form: FormData): Promise<CrmResult> {
   const me = await requireWriter();
+  if (!(await clientInScope(me, clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const parsed = contactFormSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return fe(parsed.error);
   const d = parsed.data;
@@ -99,7 +103,8 @@ export async function saveContact(clientId: string, id: string | null, form: For
 }
 
 export async function deleteContact(clientId: string, id: string): Promise<CrmResult> {
-  await requireWriter();
+  const me = await requireWriter();
+  if (!(await clientInScope(me, clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
   await db.delete(contact).where(and(eq(contact.id, id), eq(contact.clientId, clientId)));
   revalidateCrm(clientId);
   return { ok: true, message: "Контакт удалён" };
@@ -111,6 +116,7 @@ export async function addNote(form: FormData): Promise<CrmResult> {
   const parsed = noteFormSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return fe(parsed.error);
   const d = parsed.data;
+  if (!(await clientInScope(me, d.clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const [n] = await db.insert(note).values({ clientId: d.clientId, dealId: d.dealId ?? null, body: d.body, createdBy: me.id }).returning({ id: note.id });
   await logActivity({ clientId: d.clientId, dealId: d.dealId, type: "note_added", summary: d.body.slice(0, 280), refType: "note", refId: n.id, actorId: me.id });
   revalidateCrm(d.clientId);
@@ -118,17 +124,19 @@ export async function addNote(form: FormData): Promise<CrmResult> {
 }
 
 export async function toggleNotePin(clientId: string, id: string, pinned: boolean): Promise<CrmResult> {
-  await requireWriter();
-  await db.update(note).set({ pinned }).where(eq(note.id, id));
+  const me = await requireWriter();
+  if (!(await clientInScope(me, clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
+  await db.update(note).set({ pinned }).where(and(eq(note.id, id), eq(note.clientId, clientId)));
   revalidateCrm(clientId);
   return { ok: true };
 }
 
 export async function deleteNote(clientId: string, id: string): Promise<CrmResult> {
   const me = await requireWriter();
+  if (!(await clientInScope(me, clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const [n] = await db.select({ createdBy: note.createdBy }).from(note).where(eq(note.id, id));
   if (n && n.createdBy !== me.id && me.role !== "admin") return { ok: false, error: "Удалять чужие заметки может только администратор" };
-  await db.delete(note).where(eq(note.id, id));
+  await db.delete(note).where(and(eq(note.id, id), eq(note.clientId, clientId)));
   revalidateCrm(clientId);
   return { ok: true, message: "Заметка удалена" };
 }
@@ -139,6 +147,7 @@ export async function saveDeal(id: string | null, form: FormData): Promise<CrmRe
   const parsed = dealFormSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return fe(parsed.error);
   const d = parsed.data;
+  if ((id && !(await dealInScope(me, id))) || !(await clientInScope(me, d.clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const [stage] = await db.select().from(pipelineStage).where(eq(pipelineStage.id, d.stageId));
   if (!stage) return { ok: false, fieldErrors: { stageId: "Этап не найден" } };
   const [prevDeal] = id ? await db.select({ closedAt: deal.closedAt }).from(deal).where(eq(deal.id, id)) : [];
@@ -170,6 +179,7 @@ export async function saveDeal(id: string | null, form: FormData): Promise<CrmRe
 /** Kanban drop: put the deal at `index` within `stageId`, renumbering that column. */
 export async function moveDeal(dealId: string, stageId: string, index: number): Promise<CrmResult> {
   const me = await requireWriter();
+  if (!(await dealInScope(me, dealId))) return { ok: false, error: "Нет доступа к этому клиенту" };
   let changed: { clientId: string } | null = null;
   await db.transaction(async (tx) => {
     const [d] = await tx.select().from(deal).where(eq(deal.id, dealId));
@@ -198,6 +208,7 @@ export async function moveDeal(dealId: string, stageId: string, index: number): 
 
 export async function deleteDeal(id: string): Promise<CrmResult> {
   const me = await requireWriter();
+  if (!(await dealInScope(me, id))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const [d] = await db.update(deal).set({ deletedAt: new Date() }).where(eq(deal.id, id)).returning({ clientId: deal.clientId, title: deal.title });
   await audit(me.id, "deal.delete", "deal", id, { title: d?.title });
   revalidateCrm(d?.clientId);
@@ -210,6 +221,7 @@ export async function saveTask(id: string | null, form: FormData): Promise<CrmRe
   const parsed = taskFormSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return fe(parsed.error);
   const d = parsed.data;
+  if ((id && !(await taskInScope(me, id))) || !(await clientInScope(me, d.clientId)) || !(await dealInScope(me, d.dealId))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const values = {
     title: d.title, description: d.description ?? null, priority: d.priority,
     dueAt: d.dueDate ? moscowToUtc(d.dueDate, d.dueTime ?? "23:59") : null, dueHasTime: !!(d.dueDate && d.dueTime),
@@ -231,6 +243,7 @@ export async function saveTask(id: string | null, form: FormData): Promise<CrmRe
 
 export async function toggleTask(id: string, done: boolean): Promise<CrmResult> {
   const me = await requireWriter();
+  if (!(await taskInScope(me, id))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const [t] = await db.update(task).set({ status: done ? "done" : "open", completedAt: done ? new Date() : null })
     .where(and(eq(task.id, id), eq(task.status, done ? "open" : "done"))).returning();
   if (!t) return { ok: true };
@@ -251,7 +264,8 @@ export async function toggleTask(id: string, done: boolean): Promise<CrmResult> 
 }
 
 export async function deleteTask(id: string): Promise<CrmResult> {
-  await requireWriter();
+  const me = await requireWriter();
+  if (!(await taskInScope(me, id))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const [t] = await db.delete(task).where(eq(task.id, id)).returning({ clientId: task.clientId });
   revalidateCrm(t?.clientId);
   return { ok: true, message: "Задача удалена" };

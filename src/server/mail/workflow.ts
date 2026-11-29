@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { mailFollowup, mailMessage, mailOutbox, mailThread, type OutboxPayload } from "@/db/schema";
+import { mailFollowup, mailMessage, mailOutbox, mailThread, user, type OutboxPayload } from "@/db/schema";
 import { enqueue, queue } from "@/lib/queue";
 import { escHtml } from "@/lib/html";
 import { sendMail } from "./send";
@@ -12,31 +12,45 @@ export async function scheduleSend(input: { accountId: string; userId: string; p
   return row.id;
 }
 
-/** Worker: send a scheduled message (claimed atomically, so a retry never sends twice). */
+/** Worker: send a scheduled message. Claimed atomically; once SMTP accepted it, it is never sent again. */
 export async function sendOutbox(outboxId: string) {
-  const [o] = await db.update(mailOutbox).set({ status: "sending" })
-    .where(and(eq(mailOutbox.id, outboxId), sql`${mailOutbox.status} in ('scheduled', 'failed')`)).returning();
+  const [o] = await db.update(mailOutbox).set({ status: "sending", claimedAt: new Date() })
+    .where(and(eq(mailOutbox.id, outboxId), sql`${mailOutbox.smtpDoneAt} is null`,
+      sql`(${mailOutbox.status} in ('scheduled', 'failed') or (${mailOutbox.status} = 'sending' and ${mailOutbox.claimedAt} < now() - interval '15 minutes'))`)).returning();
   if (!o) return { skipped: "not scheduled" };
+  const fail = async (message: string) => {
+    await db.update(mailOutbox).set({ status: "failed", error: message.slice(0, 500) }).where(eq(mailOutbox.id, outboxId));
+    const { notifyUsers } = await import("@/server/notify");
+    await notifyUsers([o.userId], "newEmail", `⚠️ Не удалось отправить запланированное письмо «${escHtml(o.payload.subject || "(без темы)")}»: ${escHtml(message.slice(0, 200))}`, "/mail?box=scheduled").catch(() => undefined);
+  };
+  // The sender may have been switched off, made read-only or lost the mailbox since scheduling.
+  const [u] = await db.select({ role: user.role, banned: user.banned }).from(user).where(eq(user.id, o.userId));
+  const { visibleAccountIds } = await import("./access");
+  if (!u || u.banned || u.role === "observer" || !(await visibleAccountIds({ id: o.userId, role: u.role ?? "manager" })).includes(o.accountId)) {
+    await fail("у сотрудника больше нет доступа к ящику");
+    return { skipped: "no access" };
+  }
   try {
     const p = o.payload;
     const r = await sendMail({
       accountId: o.accountId, to: p.to, cc: p.cc, subject: p.subject, text: p.text, replyToMessageId: p.replyTo, documentIds: p.documentIds,
       userId: o.userId, clientId: p.clientId,
+      afterSmtp: async () => { await db.update(mailOutbox).set({ smtpDoneAt: new Date(), status: "sent" }).where(eq(mailOutbox.id, outboxId)); },
     });
     await db.update(mailOutbox).set({ status: "sent", threadId: r.threadId, error: null }).where(eq(mailOutbox.id, outboxId));
     if (p.followupDays) await createFollowup(r.threadId, o.userId, p.followupDays);
     return { sent: true };
   } catch (e) {
-    await db.update(mailOutbox).set({ status: "failed", error: (e as Error).message.slice(0, 500) }).where(eq(mailOutbox.id, outboxId));
-    const { notifyUsers } = await import("@/server/notify");
-    await notifyUsers([o.userId], "newEmail", `⚠️ Не удалось отправить запланированное письмо «${escHtml(o.payload.subject || "(без темы)")}»: ${escHtml((e as Error).message.slice(0, 200))}`, "/mail?box=scheduled").catch(() => undefined);
+    const [cur] = await db.select({ smtpDoneAt: mailOutbox.smtpDoneAt }).from(mailOutbox).where(eq(mailOutbox.id, outboxId));
+    if (cur?.smtpDoneAt) return { sent: true, warning: (e as Error).message }; // delivered; only bookkeeping failed — never resend
+    await fail((e as Error).message);
     throw e;
   }
 }
 
 export async function cancelOutbox(id: string, userId: string) {
   const [o] = await db.update(mailOutbox).set({ status: "cancelled" })
-    .where(and(eq(mailOutbox.id, id), eq(mailOutbox.userId, userId), eq(mailOutbox.status, "scheduled"))).returning({ id: mailOutbox.id });
+    .where(and(eq(mailOutbox.id, id), eq(mailOutbox.userId, userId), sql`${mailOutbox.status} in ('scheduled', 'failed')`, sql`${mailOutbox.smtpDoneAt} is null`)).returning({ id: mailOutbox.id });
   if (o) await (await queue().getJob(`outbox-${id}`))?.remove().catch(() => undefined);
   return !!o;
 }

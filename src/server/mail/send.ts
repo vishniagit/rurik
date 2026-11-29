@@ -12,6 +12,8 @@ import { findSentFolder, imapClient, makeSnippet, normalizeSubject, refreshThrea
 export type SendInput = {
   accountId: string; to: Addr[]; cc: Addr[]; subject: string; text: string;
   replyToMessageId?: string | null; documentIds?: string[]; userId: string; clientId?: string | null;
+  /** Called right after SMTP accepted the letter (before any bookkeeping that could fail). */
+  afterSmtp?: () => Promise<void>;
 };
 
 export function textToHtml(text: string) {
@@ -57,6 +59,7 @@ export async function sendMail(input: SendInput) {
   } finally {
     transport.close();
   }
+  await input.afterSmtp?.();
 
   // Gmail stores SMTP-sent mail itself; other providers need an explicit copy in «Отправленные».
   if (account.provider !== "gmail") {

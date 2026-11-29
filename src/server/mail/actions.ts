@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redis } from "@/lib/redis";
+import { clientInScope } from "@/server/scope";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
@@ -18,6 +19,7 @@ type R = { ok: boolean; error?: string; message?: string; fieldErrors?: Record<s
 
 export async function markThreadRead(threadId: string, read = true): Promise<R> {
   const me = await requireUser();
+  if (me.role === "observer") return { ok: true };
   if (!(await canSeeThread(me, threadId))) return { ok: false, error: "Нет доступа к этой переписке" };
   await db.update(mailMessage).set({ isRead: read }).where(and(eq(mailMessage.threadId, threadId), eq(mailMessage.direction, "in")));
   await refreshThread(threadId);
@@ -28,6 +30,7 @@ export async function markThreadRead(threadId: string, read = true): Promise<R> 
 export async function setThreadClient(threadId: string, clientId: string | null): Promise<R> {
   const me = await requireWriter();
   if (!(await canSeeThread(me, threadId))) return { ok: false, error: "Нет доступа к этой переписке" };
+  if (clientId && !(await clientInScope(me, clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
   await db.update(mailThread).set({ clientId }).where(eq(mailThread.id, threadId));
   await db.update(mailMessage).set({ clientId }).where(eq(mailMessage.threadId, threadId));
   if (clientId) {
@@ -75,7 +78,8 @@ export async function sendMessage(form: FormData): Promise<R> {
   if (d.replyTo && !(await canSeeMessage(me, d.replyTo))) return { ok: false, error: "Нет доступа к исходному письму" };
   if (d.sendAt) {
     const at = new Date(`${d.sendAt}:00+03:00`);
-    if (at.getTime() > Date.now() + 60_000) {
+    if (at.getTime() <= Date.now() + 60_000) return { ok: false, fieldErrors: { sendAt: "Время уже прошло — укажите будущее или очистите поле" } };
+    {
       if (at.getTime() > Date.now() + 90 * 86_400_000) return { ok: false, fieldErrors: { sendAt: "Не дальше чем на 90 дней" } };
       const { scheduleSend } = await import("./workflow");
       await scheduleSend({
@@ -95,7 +99,7 @@ export async function sendMessage(form: FormData): Promise<R> {
       const { createFollowup } = await import("./workflow");
       await createFollowup(r.threadId, me.id, d.followupDays);
     }
-    await redis().del(`ryurik:replying:${r.threadId}:${me.id}`).catch(() => undefined);
+    await redis().hdel(`ryurik:replying:${r.threadId}`, me.id).catch(() => undefined);
     revalidatePath("/mail", "layout");
     if (d.clientId) revalidatePath(`/clients/${d.clientId}`);
     return { ok: true, message: d.followupDays ? `Письмо отправлено. Напомню, если не ответят за ${d.followupDays} дн.` : "Письмо отправлено", threadId: r.threadId };
@@ -164,8 +168,9 @@ export async function setThreadAssignee(threadId: string, userId: string | null)
   const me = await requireWriter();
   if (!(await canSeeThread(me, threadId))) return { ok: false, error: "Нет доступа к этой переписке" };
   if (userId) {
-    const [u] = await db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, userId));
-    if (!u) return { ok: false, error: "Сотрудник не найден" };
+    const [u] = await db.select({ id: user.id, name: user.name, role: user.role, banned: user.banned }).from(user).where(eq(user.id, userId));
+    if (!u || u.banned || u.role === "observer") return { ok: false, error: "Этому сотруднику нельзя поручить переписку" };
+    if (!(await canSeeThread({ id: u.id, role: u.role ?? "manager" }, threadId))) return { ok: false, error: "У сотрудника нет доступа к этому ящику" };
   }
   const [t] = await db.update(mailThread).set({ assigneeId: userId, status: "open" }).where(eq(mailThread.id, threadId)).returning({ subject: mailThread.subject });
   if (userId && userId !== me.id) {
@@ -187,18 +192,29 @@ export async function setThreadStatus(threadId: string, status: "open" | "closed
   return { ok: true, message: st === "closed" ? "Переписка закрыта" : "Переписка снова открыта" };
 }
 
-/** Presence: «Мария сейчас пишет ответ» — set while someone types a reply, expires by itself. */
+/** Presence: «Мария сейчас пишет ответ» — one small hash per thread, entries expire by themselves. */
 export async function replyHeartbeat(threadId: string, typing: boolean): Promise<{ others: string[] }> {
   const me = await requireUser();
-  if (!(await canSeeThread(me, threadId))) return { others: [] };
+  if (!z.uuid().safeParse(threadId).success || !(await canSeeThread(me, threadId))) return { others: [] };
   const r = redis();
-  const key = `ryurik:replying:${threadId}:${me.id}`;
+  const key = `ryurik:replying:${threadId}`;
+  const now = Date.now();
   try {
-    if (typing) await r.set(key, me.name, "EX", 45);
-    else await r.del(key);
-    const keys = (await r.keys(`ryurik:replying:${threadId}:*`)).filter((k) => k !== key);
-    const names = keys.length ? await r.mget(keys) : [];
-    return { others: names.filter((n): n is string => !!n) };
+    if (typing && me.role !== "observer") await r.hset(key, me.id, JSON.stringify({ name: me.name, until: now + 45_000 }));
+    else await r.hdel(key, me.id);
+    await r.expire(key, 120);
+    const all = await r.hgetall(key);
+    return {
+      others: Object.entries(all).flatMap(([uid, v]) => {
+        if (uid === me.id) return [];
+        try {
+          const x = JSON.parse(v) as { name: string; until: number };
+          return x.until > now ? [x.name] : [];
+        } catch {
+          return [];
+        }
+      }),
+    };
   } catch {
     return { others: [] };
   }

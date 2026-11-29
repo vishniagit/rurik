@@ -5,6 +5,7 @@ import { clientOptions } from "@/server/crm";
 import { documentLinks, getDocument, listFolders } from "@/server/documents/queries";
 import { docKind } from "@/server/documents/storage";
 import { DocumentViewer } from "./document-viewer";
+import { documentInScope } from "@/server/scope";
 import { ContractCard } from "@/components/documents/contract-card";
 import { looksLikeContract } from "@/server/documents/contracts";
 import { todayMsk } from "@/server/billing/service";
@@ -16,9 +17,9 @@ export async function generateMetadata({ params }: PageProps<"/documents/[id]">)
 }
 
 export default async function DocumentPage({ params }: PageProps<"/documents/[id]">) {
-  await requireUser();
+  const me = await requireUser();
   const { id } = await params;
-  if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
+  if (!/^[0-9a-f-]{36}$/.test(id) || !(await documentInScope(me, id))) notFound();
   const d = await getDocument(id);
   if (!d) notFound();
   const [folders, clients, links] = await Promise.all([listFolders(), clientOptions(), documentLinks(d.id, d.sourceRef, d.dealId)]);

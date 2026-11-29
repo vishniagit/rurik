@@ -101,6 +101,7 @@ function buildTools(me: Me, accountIds: string[], status: AssistantStatus, propo
         status("Смотрю задачи");
         const where: SQL[] = [eq(task.status, "open")];
         if (mine) where.push(eq(task.assigneeId, me.id));
+        if (scopeOwner) where.push(sql`(${task.assigneeId} = ${me.id} or ${task.clientId} is null or ${task.clientId} in (select id from client where owner_id = ${scopeOwner}))`);
         const endOfDay = sql`(date_trunc('day', now() at time zone 'Europe/Moscow') + interval '1 day') at time zone 'Europe/Moscow'`;
         if (when === "overdue") where.push(lt(task.dueAt, new Date()));
         if (when === "today") where.push(lt(task.dueAt, endOfDay as unknown as Date));
@@ -148,8 +149,9 @@ function buildTools(me: Me, accountIds: string[], status: AssistantStatus, propo
       inputSchema: z.object({ documentId: uuid }),
       run: async ({ documentId }) => {
         status("Читаю документ");
-        const [d] = await db.select({ title: document.title, text: document.textContent, clientId: document.clientId }).from(document).where(and(eq(document.id, documentId), isNull(document.deletedAt)));
-        if (!d) return "Документ не найден";
+        const [d] = await db.select({ title: document.title, text: document.textContent, clientId: document.clientId, owner: client.ownerId }).from(document)
+          .leftJoin(client, eq(client.id, document.clientId)).where(and(eq(document.id, documentId), isNull(document.deletedAt)));
+        if (!d || (scopeOwner && d.clientId && d.owner !== scopeOwner)) return "Документ не найден";
         return mask(`«${d.title}» (/documents/${documentId})\n${(d.text ?? "(текст не распознан)").slice(0, 6000)}`);
       },
     }),

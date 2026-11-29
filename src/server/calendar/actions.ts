@@ -1,5 +1,7 @@
 "use server";
 
+import { clientInScope } from "@/server/scope";
+
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { revalidatePath } from "next/cache";
@@ -40,6 +42,7 @@ export async function saveEvent(id: string | null, form: FormData): Promise<R> {
   const parsed = eventSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { ok: false, fieldErrors: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) };
   const d = parsed.data;
+  if (d.clientId && !(await clientInScope(me, d.clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const startAt = d.allDay ? moscowToUtc(d.date, "00:00") : moscowToUtc(d.date, d.start ?? "10:00");
   let endAt = d.allDay ? moscowToUtc(d.endDate ?? d.date, "23:59") : moscowToUtc(d.endDate ?? d.date, d.end ?? d.start ?? "11:00");
   if (endAt <= startAt) endAt = new Date(startAt.getTime() + ((await getSetting("calendar")).value.defaultDurationMin) * 60_000);

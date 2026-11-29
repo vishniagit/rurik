@@ -3,13 +3,13 @@ import { requireRole } from "@/lib/auth/session";
 import { getSetting } from "@/lib/settings/store";
 import { maskSecret } from "@/lib/secrets";
 import { AI_MODELS } from "@/lib/integrations/anthropic";
-import { AiCard, DadataCard, DomainCard, TelegramCard } from "./integration-cards";
+import { AiCard, ClientBotCard, DadataCard, DomainCard, TelegramCard } from "./integration-cards";
 
 export const metadata: Metadata = { title: "Подключения" };
 
 export default async function IntegrationsPage() {
   await requireRole("admin");
-  const [ai, tg, domain, dd] = await Promise.all([getSetting("ai"), getSetting("telegram"), getSetting("domain"), getSetting("dadata")]);
+  const [ai, tg, domain, dd, cb] = await Promise.all([getSetting("ai"), getSetting("telegram"), getSetting("domain"), getSetting("dadata"), getSetting("clientBot")]);
   const appUrl = process.env.APP_URL ?? "";
 
   return (
@@ -27,6 +27,8 @@ export default async function IntegrationsPage() {
         botUsername={tg.value.botUsername ?? null}
         status={tg.value.lastCheck}
       />
+      <ClientBotCard maskedToken={maskSecret(cb.secret.token)} botUsername={cb.value.botUsername ?? null} status={cb.value.lastCheck}
+        value={{ enabled: cb.value.enabled, askPhone: cb.value.askPhone, greeting: cb.value.greeting, offHoursReply: cb.value.offHoursReply }} />
       <DadataCard maskedKey={maskSecret(dd.secret.apiKey)} autoEnrich={dd.value.autoEnrich} status={dd.value.lastCheck} />
       <DomainCard
         domain={domain.value.domain ?? ""}

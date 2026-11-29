@@ -5,8 +5,11 @@ import { readFileSync } from "node:fs";
 
 const PORT = 3198;
 const TOKEN = "123456789:AAH-test-token-abcdefghijklmnopqrstu";
+const CLIENT_TOKEN = "987654321:AAH-client-bot-token-abcdefghijklmn";
 let updates = [];
 let waiters = [];
+let clientUpdates = [];
+let clientWaiters = [];
 let sent = [];
 let nextUpdateId = 1;
 let nextMsgId = 1000;
@@ -22,6 +25,11 @@ createServer((req, res) => {
   req.on("end", () => {
     const url = new URL(req.url, "http://x");
     if (url.pathname === "/test/update") { updates.push({ update_id: nextUpdateId++, ...JSON.parse(raw) }); flush(); return ok(res, true); }
+    if (url.pathname === "/test/client-update") {
+      clientUpdates.push({ update_id: nextUpdateId++, ...JSON.parse(raw) });
+      const w = clientWaiters; clientWaiters = []; for (const f of w) f();
+      return ok(res, true);
+    }
     if (url.pathname === "/test/sent") return ok(res, sent);
     if (url.pathname === "/test/reset") { updates = []; sent = []; return ok(res, true); }
     const fm = /^\/file\/bot([^/]+)\/(.+)$/.exec(url.pathname);
@@ -32,13 +40,23 @@ createServer((req, res) => {
     }
     const m = /^\/bot([^/]+)\/(\w+)$/.exec(url.pathname);
     if (!m) return json(res, 404, { ok: false, error_code: 404, description: "Not Found" });
-    if (m[1] !== TOKEN) return json(res, 401, { ok: false, error_code: 401, description: "Unauthorized" });
+    if (m[1] !== TOKEN && m[1] !== CLIENT_TOKEN) return json(res, 401, { ok: false, error_code: 401, description: "Unauthorized" });
+    const isClient = m[1] === CLIENT_TOKEN;
     let p = {};
     try { p = raw ? JSON.parse(raw) : Object.fromEntries(url.searchParams); } catch { p = {}; }
     switch (m[2]) {
-      case "getMe": return ok(res, { id: 123456789, is_bot: true, first_name: "Рюрик тест", username: "ryurik_test_bot" });
+      case "getMe": return ok(res, isClient ? { id: 987654321, is_bot: true, first_name: "Компания тест", username: "company_test_bot" } : { id: 123456789, is_bot: true, first_name: "Рюрик тест", username: "ryurik_test_bot" });
       case "setMyCommands": case "deleteWebhook": case "sendChatAction": return ok(res, true);
       case "getUpdates": {
+        if (isClient) {
+          const offset = Number(p.offset ?? 0);
+          clientUpdates = clientUpdates.filter((u) => u.update_id >= offset);
+          if (clientUpdates.length) return ok(res, clientUpdates);
+          const t = setTimeout(() => { clientWaiters = clientWaiters.filter((w) => w !== done); ok(res, []); }, Math.min(Number(p.timeout ?? 1), 2) * 1000);
+          const done = () => { clearTimeout(t); ok(res, clientUpdates.filter((u) => u.update_id >= offset)); };
+          clientWaiters.push(done);
+          return;
+        }
         const offset = Number(p.offset ?? 0);
         updates = updates.filter((u) => u.update_id >= offset);
         if (updates.length) return ok(res, updates);
@@ -49,7 +67,7 @@ createServer((req, res) => {
       }
       case "sendMessage": {
         const msg = { message_id: nextMsgId++, chat: { id: Number(p.chat_id), type: "private" }, date: Math.floor(Date.now() / 1000), text: p.text, reply_markup: p.reply_markup };
-        sent.push({ method: "sendMessage", ...msg });
+        sent.push({ method: "sendMessage", bot: isClient ? "client" : "team", ...msg });
         return ok(res, msg);
       }
       case "editMessageText": {

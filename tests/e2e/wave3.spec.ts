@@ -120,7 +120,7 @@ test("contracts: Claude finds the end date of an uploaded contract; contracts pa
   await page.goto("/settings/integrations");
   await page.getByLabel("API-ключ").fill(AI_KEY);
   await page.locator("form").filter({ has: page.getByLabel("API-ключ") }).getByRole("button", { name: "Сохранить и проверить" }).click();
-  await expect(page.getByText(/Ключ работает/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/Ключ работает, модель Claude/)).toBeVisible({ timeout: 15_000 });
 
   await page.goto("/documents");
   await page.locator('input[type="file"]').first().setInputFiles({ name: "Договор аренды офиса.pdf", mimeType: "application/pdf", buffer: readFileSync("tests/fixtures/dogovor.pdf") });
@@ -188,4 +188,96 @@ test("roles: observer can look but not change; manager sees only own clients whe
   await admin.getByLabel("Менеджер видит только своих клиентов").click();
   await expect(admin.getByText("Менеджеры видят всех клиентов")).toBeVisible();
   await logout(admin);
+});
+
+test("client bot: customer writes, is recognised by phone, manager answers from «Чаты»", async ({ page, request }) => {
+  test.setTimeout(150_000);
+  await login(page);
+  await page.goto("/clients");
+  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  const d = page.getByRole("dialog");
+  await d.getByLabel("Название", { exact: true }).fill("Телеграмный Клиент");
+  await d.getByLabel("Телефон").fill("+7 (916) 555-44-33");
+  await d.getByRole("button", { name: "Создать" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Телеграмный Клиент" })).toBeVisible();
+
+  await page.goto("/settings/integrations");
+  await page.getByLabel("Токен (бот для клиентов)").fill("987654321:AAH-client-bot-token-abcdefghijklmn");
+  await page.locator("form").filter({ has: page.getByLabel("Токен (бот для клиентов)") }).getByRole("button", { name: "Сохранить и проверить" }).click();
+  await expect(page.getByText("Бот @company_test_bot на связи.")).toBeVisible({ timeout: 15_000 });
+
+  const TG = "http://127.0.0.1:3198";
+  const from = { id: 55501, is_bot: false, first_name: "Пётр", last_name: "Клиентов", username: "petr_client" };
+  const chat = { id: 55501, type: "private" };
+  const push = (message: object) => request.post(`${TG}/test/client-update`, { data: { message: { message_id: Math.floor(Math.random() * 1e6), date: Math.floor(Date.now() / 1000), chat, from, ...message } } });
+  await expect(async () => {
+    await push({ text: "/start", entities: [{ type: "bot_command", offset: 0, length: 6 }] });
+    const sent = (await (await request.get(`${TG}/test/sent`)).json()).result as { bot?: string; text?: string }[];
+    expect(sent.some((m) => m.bot === "client" && /Здравствуйте/.test(m.text ?? ""))).toBe(true);
+  }).toPass({ timeout: 30_000 });
+  await push({ contact: { phone_number: "79165554433", first_name: "Пётр", user_id: 55501 } });
+  await push({ text: "Добрый день! Где мой заказ?" });
+
+  await expect(async () => {
+    await page.goto("/chats");
+    await expect(page.getByTestId("chat-Пётр Клиентов").or(page.getByRole("link", { name: /Телеграмный Клиент/ })).first()).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 30_000 });
+  await page.getByRole("link", { name: /Телеграмный Клиент/ }).first().click();
+  await expect(page.getByTestId("chatmsg-in").last()).toContainText("Где мой заказ?");
+  await page.getByLabel("Ответ клиенту").fill("Заказ отгружен сегодня, трек пришлём вечером.");
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await expect(page.getByTestId("chatmsg-out").last()).toContainText("Заказ отгружен сегодня");
+  const sent = (await (await request.get(`${TG}/test/sent`)).json()).result as { bot?: string; text?: string; chat: { id: number } }[];
+  expect(sent.some((m) => m.bot === "client" && m.chat.id === 55501 && /Заказ отгружен/.test(m.text ?? ""))).toBe(true);
+
+  await page.getByRole("region", { name: "Переписка" }).getByRole("link", { name: "Телеграмный Клиент", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Телеграмный Клиент" })).toBeVisible();
+  await expect(page.getByText(/Telegram: Добрый день! Где мой заказ\?/)).toBeVisible();
+});
+
+test("calendar sync (CalDAV): Рюрик events go to the external calendar and back, deletions propagate", async ({ page, request }) => {
+  test.setTimeout(150_000);
+  const DAV = "http://127.0.0.1:5232";
+  const auth = { Authorization: `Basic ${Buffer.from("e2e:e2e-pass").toString("base64")}` };
+  await request.fetch(`${DAV}/e2e/work/`, { method: "MKCALENDAR", headers: auth });
+  const tomorrow = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(new Date(Date.now() + 86_400_000)).replaceAll("-", "");
+  const ext = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//test//EN", "BEGIN:VEVENT", "UID:ext-1@test", `DTSTAMP:${tomorrow}T000000Z`,
+    `DTSTART:${tomorrow}T070000Z`, `DTEND:${tomorrow}T080000Z`, "SUMMARY:Внешняя встреча из Яндекса", "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+  expect((await request.put(`${DAV}/e2e/work/ext-1.ics`, { headers: { ...auth, "content-type": "text/calendar" }, data: ext })).status()).toBeLessThan(300);
+
+  await login(page);
+  await page.goto("/calendar?view=week");
+  const today = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", timeZone: "Europe/Moscow" }).format(new Date());
+  await page.getByRole("button", { name: `Новое событие ${today} в 16:00` }).click();
+  await page.getByRole("dialog").getByLabel("Название").fill("Встреча из Рюрика для синка");
+  await page.getByRole("dialog").getByRole("button", { name: "Создать" }).click();
+  await expect(page.getByTestId("event-Встреча из Рюрика для синка")).toBeVisible();
+
+  await page.goto("/settings");
+  await page.getByRole("radio", { name: "Другой (Nextcloud, iCloud…)" }).click();
+  await page.getByLabel("Адрес сервера").fill(`${DAV}/`);
+  await page.getByLabel("Логин", { exact: true }).fill("e2e");
+  await page.getByLabel("Пароль приложения").fill("e2e-pass");
+  await page.getByRole("button", { name: "Подключить" }).click();
+  await page.getByRole("button", { name: "work" }).click();
+  await expect(page.getByText(/Синхронизировано: получено 1, отправлено [1-9]/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("caldav-connected")).toBeVisible();
+
+  // Pushed to the server…
+  const listing = await (await request.fetch(`${DAV}/e2e/work/`, { method: "PROPFIND", headers: { ...auth, Depth: "1" } })).text();
+  expect(listing).toMatch(/ryurik-[0-9a-f-]{36}\.ics/);
+  // …and the external one is in Рюрик.
+  await page.goto("/calendar?view=week");
+  await page.getByRole("radio", { name: "Список" }).click();
+  await expect(page.getByTestId("event-Внешняя встреча из Яндекса")).toBeVisible();
+
+  // Deleted remotely → deleted in Рюрик on the next sync.
+  await request.delete(`${DAV}/e2e/work/ext-1.ics`, { headers: auth });
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Синхронизировать сейчас" }).click();
+  await expect(page.getByText(/Синхронизировано/)).toBeVisible({ timeout: 30_000 });
+  await page.goto("/calendar?view=week");
+  await page.getByRole("radio", { name: "Список" }).click();
+  await expect(page.getByTestId("event-Встреча из Рюрика для синка")).toBeVisible();
+  await expect(page.getByTestId("event-Внешняя встреча из Яндекса")).toHaveCount(0);
 });

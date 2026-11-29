@@ -105,6 +105,9 @@ export async function listTasks(view: TaskView, who: "me" | "all" | string, meId
   const startOfTomorrow = sql`(date_trunc('day', now() at time zone 'Europe/Moscow') + interval '1 day') at time zone 'Europe/Moscow'`;
   if (who === "me") where.push(eq(task.assigneeId, meId));
   else if (who !== "all") where.push(eq(task.assigneeId, who));
+  const { currentScope, clientIdVisible } = await import("@/server/scope");
+  const scope = await currentScope();
+  if (scope) where.push(or(eq(task.assigneeId, meId), eq(task.createdBy, meId), clientIdVisible(task.clientId, scope.owner))!);
   if (view === "done") where.push(eq(task.status, "done"));
   else {
     where.push(eq(task.status, "open"));
@@ -140,10 +143,12 @@ export async function activeUsers() {
 }
 
 export async function clientOptions(ids?: string[]) {
+  const { currentScope } = await import("@/server/scope");
+  const scope = await currentScope();
   return db
     .select({ id: client.id, name: client.name })
     .from(client)
-    .where(and(isNull(client.deletedAt), ids ? inArray(client.id, ids) : undefined))
+    .where(and(isNull(client.deletedAt), ids ? inArray(client.id, ids) : undefined, scope ? eq(client.ownerId, scope.owner) : undefined))
     .orderBy(asc(client.name))
     .limit(2000);
 }
@@ -169,9 +174,10 @@ export async function searchEverything(q: string, accountIds: string[] = [], sco
       .orderBy(desc(sql`similarity(${client.name}, ${q})`)).limit(6),
     db.select({ id: deal.id, title: deal.title, clientName: client.name }).from(deal).innerJoin(client, eq(client.id, deal.clientId))
       .where(and(isNull(deal.deletedAt), scopeOwner ? or(eq(client.ownerId, scopeOwner), eq(deal.ownerId, scopeOwner)) : undefined, ilike(deal.title, like))).limit(5),
-    db.select({ id: task.id, title: task.title, clientId: task.clientId }).from(task).where(and(eq(task.status, "open"), ilike(task.title, like))).limit(5),
+    db.select({ id: task.id, title: task.title, clientId: task.clientId }).from(task).where(and(eq(task.status, "open"), ilike(task.title, like),
+      scopeOwner ? sql`(${task.clientId} is null or ${task.clientId} in (select id from client where owner_id = ${scopeOwner}))` : undefined)).limit(5),
     db.select({ id: document.id, title: document.title }).from(document)
-      .where(and(isNull(document.deletedAt), or(ilike(document.title, like), sql`to_tsvector('russian', coalesce(${document.title}, '') || ' ' || coalesce(${document.textContent}, '')) @@ ${tsq}`)))
+      .where(and(isNull(document.deletedAt), scopeOwner ? sql`(${document.clientId} is null or ${document.clientId} in (select id from client where owner_id = ${scopeOwner}))` : undefined, or(ilike(document.title, like), sql`to_tsvector('russian', coalesce(${document.title}, '') || ' ' || coalesce(${document.textContent}, '')) @@ ${tsq}`)))
       .orderBy(desc(document.createdAt)).limit(5),
     db.select({ id: mailThread.id, subject: mailThread.subject, lastFrom: mailThread.lastFrom }).from(mailThread)
       .where(and(accountIds.length ? inArray(mailThread.accountId, accountIds) : sql`false`, or(ilike(mailThread.subject, like), ilike(mailThread.lastFrom, like)))).orderBy(desc(mailThread.lastMessageAt)).limit(5),

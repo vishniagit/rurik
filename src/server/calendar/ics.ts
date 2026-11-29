@@ -96,10 +96,10 @@ function fold(line: string) {
   return out.join("\r\n ");
 }
 
-export function buildIcs(name: string, events: { id: string; title: string; description: string | null; location: string | null; startAt: Date; endAt: Date; allDay: boolean; updatedAt: Date }[]) {
+export function buildIcs(name: string, events: { id: string; uid?: string; title: string; description: string | null; location: string | null; startAt: Date; endAt: Date; allDay: boolean; updatedAt: Date }[]) {
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Ryurik//CRM//RU", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `X-WR-CALNAME:${icsEscape(name)}`, "X-WR-TIMEZONE:Europe/Moscow"];
   for (const e of events) {
-    lines.push("BEGIN:VEVENT", `UID:${e.id}@ryurik`, `DTSTAMP:${icsDate(e.updatedAt)}`);
+    lines.push("BEGIN:VEVENT", `UID:${e.uid ?? `${e.id}@ryurik`}`, `DTSTAMP:${icsDate(e.updatedAt)}`);
     // DTEND is exclusive: our all-day events end at 23:59 of the last day, so add a minute to reach the next day.
     if (e.allDay) lines.push(`DTSTART;VALUE=DATE:${icsDay(e.startAt)}`, `DTEND;VALUE=DATE:${icsDay(new Date(Math.max(e.endAt.getTime() + 60_000, e.startAt.getTime() + 86_400_000)))}`);
     else lines.push(`DTSTART:${icsDate(e.startAt)}`, `DTEND:${icsDate(e.endAt)}`);
@@ -110,4 +110,27 @@ export function buildIcs(name: string, events: { id: string; title: string; desc
   }
   lines.push("END:VCALENDAR");
   return lines.map(fold).join("\r\n") + "\r\n";
+}
+
+/**
+ * Change only title/time/place/description of the first VEVENT in a server's ICS, keeping everything else
+ * (attendees, alarms, timezones). Returns null for recurring events — those are not edited from Рюрик.
+ */
+export function patchIcs(data: string, e: { title: string; description: string | null; location: string | null; startAt: Date; endAt: Date; allDay: boolean }) {
+  const unfolded = data.replace(/\r?\n[ \t]/g, "");
+  if (/^RRULE[:;]/m.test(unfolded) || (unfolded.match(/BEGIN:VEVENT/g) ?? []).length > 1) return null;
+  const start = unfolded.indexOf("BEGIN:VEVENT"), end = unfolded.indexOf("END:VEVENT", start);
+  if (start < 0 || end < 0) return null;
+  const keep = unfolded.slice(start, end).split(/\r?\n/).filter((l) => l && !/^(SUMMARY|DTSTART|DTEND|DURATION|LOCATION|DESCRIPTION|DTSTAMP|LAST-MODIFIED)[:;]/.test(l));
+  const fresh = [
+    `DTSTAMP:${icsDate(new Date())}`,
+    ...(e.allDay
+      ? [`DTSTART;VALUE=DATE:${icsDay(e.startAt)}`, `DTEND;VALUE=DATE:${icsDay(new Date(Math.max(e.endAt.getTime() + 60_000, e.startAt.getTime() + 86_400_000)))}`]
+      : [`DTSTART:${icsDate(e.startAt)}`, `DTEND:${icsDate(e.endAt)}`]),
+    `SUMMARY:${icsEscape(e.title)}`,
+    ...(e.location ? [`LOCATION:${icsEscape(e.location)}`] : []),
+    ...(e.description ? [`DESCRIPTION:${icsEscape(e.description)}`] : []),
+  ];
+  const vevent = [...keep, ...fresh].map(fold).join("\r\n");
+  return `${unfolded.slice(0, start).replace(/\r?\n/g, "\r\n")}${vevent}\r\n${unfolded.slice(end).replace(/\r?\n/g, "\r\n")}`;
 }

@@ -14,6 +14,7 @@ import {
   addDays, addPaymentInternal, dealLines, docTitle, importStatement, issueBillingDoc, recalcInvoice, renderBillingDoc, syncDealAmount, todayMsk,
 } from "./service";
 import { saveBranding, saveCustomTemplate, TemplateError, validateTemplate } from "./render";
+import { billingInScope, clientInScope, dealInScope } from "@/server/scope";
 
 type R<T = undefined> = { ok: boolean; error?: string; message?: string; fieldErrors?: Record<string, string>; data?: T };
 
@@ -69,6 +70,7 @@ const lineSchema = z.object({
 
 export async function saveDealItems(dealId: string, lines: unknown): Promise<R> {
   const me = await requireWriter();
+  if (!(await dealInScope(me, dealId))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const parsed = z.array(lineSchema).max(200).safeParse(lines);
   if (!parsed.success) return { ok: false, error: `Проверьте позиции: ${parsed.error.issues[0]?.message ?? ""}` };
   const [d] = await db.select({ id: deal.id, clientId: deal.clientId }).from(deal).where(and(eq(deal.id, dealId), isNull(deal.deletedAt)));
@@ -101,6 +103,7 @@ export async function createBillingDoc(input: unknown): Promise<R<{ id: string; 
   const parsed = issueSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Проверьте поля" };
   const v = parsed.data;
+  if (!(await clientInScope(me, v.clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const [c] = await db.select({ id: client.id }).from(client).where(and(eq(client.id, v.clientId), isNull(client.deletedAt)));
   if (!c) return { ok: false, error: "Клиент не найден" };
   if (v.dealId) {
@@ -137,6 +140,7 @@ export async function createBillingDoc(input: unknown): Promise<R<{ id: string; 
 
 export async function regenerateBillingDoc(id: string): Promise<R> {
   const me = await requireWriter();
+  if (!(await billingInScope(me, id))) return { ok: false, error: "Нет доступа к этому клиенту" };
   try {
     await renderBillingDoc(id, me.id);
   } catch (e) {
@@ -148,6 +152,7 @@ export async function regenerateBillingDoc(id: string): Promise<R> {
 
 export async function setBillingStatus(id: string, rawStatus: "sent" | "signed" | "cancelled" | "draft"): Promise<R> {
   const me = await requireWriter();
+  if (!(await billingInScope(me, id))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const status = z.enum(["sent", "signed", "cancelled", "draft"]).parse(rawStatus);
   const [d] = await db.select().from(billingDoc).where(eq(billingDoc.id, id));
   if (!d) return { ok: false, error: "Не найден" };
@@ -176,6 +181,7 @@ export async function addPayment(input: unknown): Promise<R> {
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Проверьте поля" };
   const [inv] = await db.select().from(billingDoc).where(and(eq(billingDoc.id, parsed.data.invoiceId), eq(billingDoc.kind, "invoice")));
   if (!inv) return { ok: false, error: "Счёт не найден" };
+  if (!(await clientInScope(me, inv.clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
   await addPaymentInternal({ invoiceId: inv.id, clientId: inv.clientId, amount: parsed.data.amount, date: parsed.data.date, purpose: parsed.data.purpose ?? null, userId: me.id });
   revalidateBilling(inv.clientId, inv.dealId);
   return { ok: true, message: "Оплата записана" };
@@ -187,6 +193,7 @@ export async function linkPayment(paymentId: string, invoiceId: string | null): 
   if (!p) return { ok: false, error: "Платёж не найден" };
   const [inv] = invoiceId ? await db.select().from(billingDoc).where(and(eq(billingDoc.id, invoiceId), eq(billingDoc.kind, "invoice"))) : [];
   if (invoiceId && !inv) return { ok: false, error: "Счёт не найден" };
+  if (inv && !(await clientInScope(me, inv.clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
   await db.transaction(async (tx) => {
     await tx.update(payment).set({ invoiceId, clientId: inv?.clientId ?? p.clientId }).where(eq(payment.id, paymentId));
     if (p.invoiceId) await recalcInvoice(p.invoiceId, tx);

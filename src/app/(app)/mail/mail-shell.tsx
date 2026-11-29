@@ -81,7 +81,7 @@ export function MailShell({ threads, accounts, filters, selectedId, children, sc
               <li key={o.id} className="grid gap-0.5 border-b px-3 py-2.5" data-testid="scheduled-mail">
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">{o.subject || "(без темы)"}</span>
-                  <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" disabled={o.status !== "scheduled"} onClick={() => start(async () => { const r = await cancelScheduled(o.id); (r.ok ? toast.success : toast.error)(r.message ?? r.error ?? ""); router.refresh(); })}>Отменить</Button>
+                  <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" disabled={o.status === "sending"} onClick={() => start(async () => { const r = await cancelScheduled(o.id); (r.ok ? toast.success : toast.error)(r.message ?? r.error ?? ""); router.refresh(); })}>Отменить</Button>
                 </div>
                 <div className="truncate text-xs text-muted-foreground">Кому: {o.to}</div>
                 <div className={cn("text-xs", o.status === "failed" ? "text-destructive" : "text-muted-foreground")}>

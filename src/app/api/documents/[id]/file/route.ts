@@ -2,13 +2,16 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { documentVersion } from "@/db/schema";
 import { apiUser } from "@/server/api-auth";
+import { documentInScope } from "@/server/scope";
 import { latestVersion } from "@/server/documents/service";
 import { serveFile } from "@/server/documents/serve";
 import { storagePath } from "@/server/documents/storage";
 
 export async function GET(req: Request, ctx: RouteContext<"/api/documents/[id]/file">) {
-  if (!(await apiUser(req))) return new Response("Unauthorized", { status: 401 });
+  const u = await apiUser(req);
+  if (!u) return new Response("Unauthorized", { status: 401 });
   const { id } = await ctx.params;
+  if (/^[0-9a-f-]{36}$/.test(id) && !(await documentInScope({ id: u.id, role: u.role ?? "manager" }, id))) return new Response("Not found", { status: 404 });
   if (!/^[0-9a-f-]{36}$/.test(id)) return new Response("Not found", { status: 404 });
   const url = new URL(req.url);
   const v = Number(url.searchParams.get("v") ?? 0);

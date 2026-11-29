@@ -2,7 +2,7 @@
 
 import { useTransition } from "react";
 import { useFormAction } from "@/hooks/use-form-action";
-import { Bot, Building2, ExternalLink, Globe, Loader2, Lock, Sparkles, Trash2 } from "lucide-react";
+import { Bot, Building2, ExternalLink, MessagesSquare, Globe, Loader2, Lock, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,6 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { removeDadata, saveDadata } from "@/server/dadata-actions";
+import { removeClientBot, saveClientBot } from "@/server/clientbot/actions";
+import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge, StatusLine, Steps, type Status } from "@/components/app/status-badge";
 import {
   checkDomainHttps, removeAiKey, removeTelegram, saveAi, saveDomain, saveTelegram, switchToHttps, type IntegrationResult,
@@ -281,6 +283,55 @@ export function DadataCard({ maskedKey, autoEnrich, status }: { maskedKey: strin
         <CardFooter className="mt-5 flex flex-wrap gap-2 border-t pt-5">
           <Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : null}Сохранить и проверить</Button>
           {maskedKey ? <RemoveButton label="Удалить ключ" onRemove={removeDadata as unknown as () => Promise<IntegrationResult>} /> : null}
+        </CardFooter>
+      </form>
+    </Card>
+  );
+}
+
+// ---------------- Client bot ----------------
+export function ClientBotCard({ maskedToken, botUsername, status, value }: {
+  maskedToken: string | null; botUsername: string | null; status: Status; value: { enabled: boolean; askPhone: boolean; greeting: string; offHoursReply: string };
+}) {
+  const [state, action, pending] = useResult(saveClientBot as unknown as (prev: unknown, form: FormData) => Promise<IntegrationResult>);
+  const err = state?.fieldErrors;
+  const shown = state?.status ?? status;
+  return (
+    <Card>
+      <CardHead icon={MessagesSquare} title="Бот для клиентов" configured={!!maskedToken} status={shown}
+        description="Отдельный бот компании: клиенты пишут ему в Telegram, переписка появляется в «Чатах» и в карточке клиента, менеджеры отвечают из Рюрика." />
+      <form onSubmit={action}>
+        <CardContent className="grid gap-5">
+          <Steps>
+            <li>Создайте в <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a> <b>второго</b> бота (не того, что для команды), например «Компания — поддержка».</li>
+            <li>Вставьте его токен ниже. Ссылку на бота можно разместить на сайте, в подписи писем и в счетах.</li>
+          </Steps>
+          <FieldGroup>
+            <Field>
+              <SecretInput id="cb-token" name="token" label="Токен (бот для клиентов)" masked={maskedToken} placeholder="123456789:AA…" invalid={!!err?.token} />
+              {err?.token ? <FieldError>{err.token}</FieldError> : null}
+            </Field>
+            <Field orientation="horizontal"><Switch id="cb-on" name="enabled" defaultChecked={value.enabled} /><FieldLabel htmlFor="cb-on">Бот работает</FieldLabel></Field>
+            <Field orientation="horizontal">
+              <Switch id="cb-phone" name="askPhone" defaultChecked={value.askPhone} />
+              <div><FieldLabel htmlFor="cb-phone">Просить номер телефона</FieldLabel><FieldDescription>По номеру Рюрик сам найдёт клиента в базе.</FieldDescription></div>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="cb-greet">Приветствие</FieldLabel>
+              <Textarea id="cb-greet" name="greeting" rows={2} defaultValue={value.greeting} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="cb-off">Ответ в нерабочее время (необязательно)</FieldLabel>
+              <Textarea id="cb-off" name="offHoursReply" rows={2} defaultValue={value.offHoursReply} placeholder="Спасибо! Ответим в рабочее время: пн–пт, 9:00–19:00." />
+              <FieldDescription>Отправляется на сообщения вне 9:00–19:00 по будням (Москва).</FieldDescription>
+            </Field>
+          </FieldGroup>
+          <StatusLine status={shown} />
+        </CardContent>
+        <CardFooter className="mt-5 flex flex-wrap gap-2 border-t pt-5">
+          <Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : null}Сохранить и проверить</Button>
+          {botUsername ? <Button asChild variant="outline"><a href={`https://t.me/${botUsername}`} target="_blank" rel="noreferrer"><ExternalLink />@{botUsername}</a></Button> : null}
+          {maskedToken ? <RemoveButton label="Отключить бота" onRemove={removeClientBot as unknown as () => Promise<IntegrationResult>} /> : null}
         </CardFooter>
       </form>
     </Card>
