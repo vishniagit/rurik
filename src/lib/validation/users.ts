@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const roleSchema = z.enum(["admin", "manager"], { message: "Выберите роль" });
+export const roleSchema = z.enum(["admin", "manager", "observer"], { message: "Выберите роль" });
 
 export const passwordSchema = z
   .string()

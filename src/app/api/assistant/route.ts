@@ -10,7 +10,7 @@ export async function POST(req: Request) {
   if (!u) return new Response("Unauthorized", { status: 401 });
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return new Response("Bad request", { status: 400 });
-  const me = { id: u.id, name: u.name, role: (u.role === "admin" ? "admin" : "manager") as "admin" | "manager" };
+  const me = { id: u.id, name: u.name, role: u.role ?? "manager" };
   const enc = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {

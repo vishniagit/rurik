@@ -1,11 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redis } from "@/lib/redis";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { mailAccount, mailMessage, mailThread } from "@/db/schema";
-import { requireRole, requireUser } from "@/lib/auth/session";
+import { mailAccount, mailFollowup, mailMessage, mailThread, user } from "@/db/schema";
+import { requireRole, requireUser, requireWriter } from "@/lib/auth/session";
 import { enqueue, queue } from "@/lib/queue";
 import { getSetting, setSetting } from "@/lib/settings/store";
 import { audit, logActivity } from "@/server/activity";
@@ -25,7 +26,7 @@ export async function markThreadRead(threadId: string, read = true): Promise<R> 
 }
 
 export async function setThreadClient(threadId: string, clientId: string | null): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   if (!(await canSeeThread(me, threadId))) return { ok: false, error: "Нет доступа к этой переписке" };
   await db.update(mailThread).set({ clientId }).where(eq(mailThread.id, threadId));
   await db.update(mailMessage).set({ clientId }).where(eq(mailMessage.threadId, threadId));
@@ -39,7 +40,7 @@ export async function setThreadClient(threadId: string, clientId: string | null)
 }
 
 export async function archiveThread(threadId: string, archived = true): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   if (!(await canSeeThread(me, threadId))) return { ok: false, error: "Нет доступа к этой переписке" };
   await db.update(mailThread).set({ archived }).where(eq(mailThread.id, threadId));
   revalidatePath("/mail", "layout");
@@ -59,24 +60,45 @@ const sendSchema = z.object({
   replyTo: z.preprocess((v) => (v === "" ? undefined : v), z.uuid().optional()),
   clientId: z.preprocess((v) => (v === "" ? undefined : v), z.uuid().optional()),
   documentIds: z.preprocess((v) => (typeof v === "string" && v ? v.split(",") : []), z.array(z.uuid())),
+  /** «Отправить позже»: local Moscow time YYYY-MM-DDTHH:mm. */
+  sendAt: z.preprocess((v) => (v === "" ? undefined : v), z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Укажите дату и время").optional()),
+  followupDays: z.preprocess((v) => (v === "" || v === undefined || v === "0" ? undefined : v), z.coerce.number().int().min(1).max(60).optional()),
 });
 
 export async function sendMessage(form: FormData): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const parsed = sendSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { ok: false, fieldErrors: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) };
   const d = parsed.data;
   const [acc] = await db.select({ owner: mailAccount.ownerUserId }).from(mailAccount).where(eq(mailAccount.id, d.accountId));
   if (!acc || (acc.owner && acc.owner !== me.id && me.role !== "admin")) return { ok: false, error: "Нет доступа к этому ящику" };
   if (d.replyTo && !(await canSeeMessage(me, d.replyTo))) return { ok: false, error: "Нет доступа к исходному письму" };
+  if (d.sendAt) {
+    const at = new Date(`${d.sendAt}:00+03:00`);
+    if (at.getTime() > Date.now() + 60_000) {
+      if (at.getTime() > Date.now() + 90 * 86_400_000) return { ok: false, fieldErrors: { sendAt: "Не дальше чем на 90 дней" } };
+      const { scheduleSend } = await import("./workflow");
+      await scheduleSend({
+        accountId: d.accountId, userId: me.id, sendAt: at,
+        payload: { to: d.to.map((address) => ({ address })), cc: d.cc.map((address) => ({ address })), subject: d.subject, text: d.text, replyTo: d.replyTo ?? null, documentIds: d.documentIds, clientId: d.clientId ?? null, followupDays: d.followupDays ?? null },
+      });
+      revalidatePath("/mail", "layout");
+      return { ok: true, message: `Письмо уйдёт ${new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(at)}` };
+    }
+  }
   try {
     const r = await sendMail({
       accountId: d.accountId, to: d.to.map((address) => ({ address })), cc: d.cc.map((address) => ({ address })), subject: d.subject, text: d.text,
       replyToMessageId: d.replyTo, documentIds: d.documentIds, userId: me.id, clientId: d.clientId,
     });
+    if (d.followupDays) {
+      const { createFollowup } = await import("./workflow");
+      await createFollowup(r.threadId, me.id, d.followupDays);
+    }
+    await redis().del(`ryurik:replying:${r.threadId}:${me.id}`).catch(() => undefined);
     revalidatePath("/mail", "layout");
     if (d.clientId) revalidatePath(`/clients/${d.clientId}`);
-    return { ok: true, message: "Письмо отправлено", threadId: r.threadId };
+    return { ok: true, message: d.followupDays ? `Письмо отправлено. Напомню, если не ответят за ${d.followupDays} дн.` : "Письмо отправлено", threadId: r.threadId };
   } catch (e) {
     return { ok: false, error: `Не удалось отправить: ${(e as Error).message}` };
   }
@@ -108,4 +130,76 @@ export async function saveMailSettings(form: FormData): Promise<R> {
 export async function getMailSettings() {
   await requireUser();
   return (await getSetting("mail")).value;
+}
+
+// ---------------- Scheduled mail, follow-ups, shared-mailbox workflow ----------------
+export async function cancelScheduled(id: string): Promise<R> {
+  const me = await requireWriter();
+  const { cancelOutbox } = await import("./workflow");
+  const ok = await cancelOutbox(id, me.id);
+  revalidatePath("/mail", "layout");
+  return ok ? { ok: true, message: "Отправка отменена" } : { ok: false, error: "Письмо уже отправлено или отменено" };
+}
+
+export async function cancelFollowup(threadId: string): Promise<R> {
+  const me = await requireWriter();
+  if (!(await canSeeThread(me, threadId))) return { ok: false, error: "Нет доступа к этой переписке" };
+  await db.update(mailFollowup).set({ status: "cancelled" }).where(and(eq(mailFollowup.threadId, threadId), eq(mailFollowup.status, "waiting")));
+  revalidatePath(`/mail/${threadId}`);
+  return { ok: true, message: "Напоминание снято" };
+}
+
+export async function setFollowup(threadId: string, days: number): Promise<R> {
+  const me = await requireWriter();
+  if (!(await canSeeThread(me, threadId))) return { ok: false, error: "Нет доступа к этой переписке" };
+  const n = z.number().int().min(1).max(60).safeParse(days);
+  if (!n.success) return { ok: false, error: "От 1 до 60 дней" };
+  const { createFollowup } = await import("./workflow");
+  await createFollowup(threadId, me.id, n.data);
+  revalidatePath(`/mail/${threadId}`);
+  return { ok: true, message: `Напомню, если не ответят за ${n.data} дн.` };
+}
+
+export async function setThreadAssignee(threadId: string, userId: string | null): Promise<R> {
+  const me = await requireWriter();
+  if (!(await canSeeThread(me, threadId))) return { ok: false, error: "Нет доступа к этой переписке" };
+  if (userId) {
+    const [u] = await db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, userId));
+    if (!u) return { ok: false, error: "Сотрудник не найден" };
+  }
+  const [t] = await db.update(mailThread).set({ assigneeId: userId, status: "open" }).where(eq(mailThread.id, threadId)).returning({ subject: mailThread.subject });
+  if (userId && userId !== me.id) {
+    const { notifyUsers } = await import("@/server/notify");
+    const { escHtml } = await import("@/lib/html");
+    await notifyUsers([userId], "assigned", `✉️ ${escHtml(me.name)} передал(а) вам переписку «${escHtml(t?.subject || "(без темы)")}»`, `/mail/${threadId}`).catch(() => undefined);
+  }
+  revalidatePath("/mail", "layout");
+  return { ok: true, message: userId ? "Ответственный назначен" : "Ответственный снят" };
+}
+
+export async function setThreadStatus(threadId: string, status: "open" | "closed"): Promise<R> {
+  const me = await requireWriter();
+  if (!(await canSeeThread(me, threadId))) return { ok: false, error: "Нет доступа к этой переписке" };
+  const st = z.enum(["open", "closed"]).parse(status);
+  await db.update(mailThread).set({ status: st }).where(eq(mailThread.id, threadId));
+  if (st === "closed") await db.update(mailFollowup).set({ status: "cancelled" }).where(and(eq(mailFollowup.threadId, threadId), eq(mailFollowup.status, "waiting")));
+  revalidatePath("/mail", "layout");
+  return { ok: true, message: st === "closed" ? "Переписка закрыта" : "Переписка снова открыта" };
+}
+
+/** Presence: «Мария сейчас пишет ответ» — set while someone types a reply, expires by itself. */
+export async function replyHeartbeat(threadId: string, typing: boolean): Promise<{ others: string[] }> {
+  const me = await requireUser();
+  if (!(await canSeeThread(me, threadId))) return { others: [] };
+  const r = redis();
+  const key = `ryurik:replying:${threadId}:${me.id}`;
+  try {
+    if (typing) await r.set(key, me.name, "EX", 45);
+    else await r.del(key);
+    const keys = (await r.keys(`ryurik:replying:${threadId}:*`)).filter((k) => k !== key);
+    const names = keys.length ? await r.mget(keys) : [];
+    return { others: names.filter((n): n is string => !!n) };
+  } catch {
+    return { others: [] };
+  }
 }

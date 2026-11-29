@@ -5,7 +5,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { billingDoc, client, deal, dealItem, payment, product } from "@/db/schema";
-import { requireRole, requireUser } from "@/lib/auth/session";
+import { requireRole, requireUser, requireWriter } from "@/lib/auth/session";
 import { vatFromValue, type LineInput } from "@/lib/billing/calc";
 import { BankFormatError } from "@/lib/billing/bank1c";
 import { getSetting, setSetting } from "@/lib/settings/store";
@@ -35,7 +35,7 @@ const productSchema = z.object({
 });
 
 export async function saveProduct(id: string | null, form: FormData): Promise<R<{ id: string }>> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const parsed = productSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { ok: false, fieldErrors: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) };
   const v = { ...parsed.data, price: parsed.data.price.toFixed(2), vatRate: vatFromValue(parsed.data.vatRate) };
@@ -47,7 +47,7 @@ export async function saveProduct(id: string | null, form: FormData): Promise<R<
 }
 
 export async function archiveProduct(id: string, active: boolean): Promise<R> {
-  await requireUser();
+  await requireWriter();
   await db.update(product).set({ isActive: active }).where(eq(product.id, id));
   revalidatePath("/billing/products");
   return { ok: true, message: active ? "Возвращено в каталог" : "Убрано в архив" };
@@ -68,7 +68,7 @@ const lineSchema = z.object({
 });
 
 export async function saveDealItems(dealId: string, lines: unknown): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const parsed = z.array(lineSchema).max(200).safeParse(lines);
   if (!parsed.success) return { ok: false, error: `Проверьте позиции: ${parsed.error.issues[0]?.message ?? ""}` };
   const [d] = await db.select({ id: deal.id, clientId: deal.clientId }).from(deal).where(and(eq(deal.id, dealId), isNull(deal.deletedAt)));
@@ -97,7 +97,7 @@ const issueSchema = z.object({
 });
 
 export async function createBillingDoc(input: unknown): Promise<R<{ id: string; documentId: string | null }>> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const parsed = issueSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Проверьте поля" };
   const v = parsed.data;
@@ -136,7 +136,7 @@ export async function createBillingDoc(input: unknown): Promise<R<{ id: string; 
 }
 
 export async function regenerateBillingDoc(id: string): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   try {
     await renderBillingDoc(id, me.id);
   } catch (e) {
@@ -147,7 +147,7 @@ export async function regenerateBillingDoc(id: string): Promise<R> {
 }
 
 export async function setBillingStatus(id: string, rawStatus: "sent" | "signed" | "cancelled" | "draft"): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const status = z.enum(["sent", "signed", "cancelled", "draft"]).parse(rawStatus);
   const [d] = await db.select().from(billingDoc).where(eq(billingDoc.id, id));
   if (!d) return { ok: false, error: "Не найден" };
@@ -171,7 +171,7 @@ export async function deleteBillingDoc(id: string): Promise<R> {
 const paymentSchema = z.object({ invoiceId: z.string().uuid(), amount: money.refine((n) => n > 0, "Сумма больше нуля"), date: isoDate, purpose: z.string().trim().max(500).optional() });
 
 export async function addPayment(input: unknown): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const parsed = paymentSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Проверьте поля" };
   const [inv] = await db.select().from(billingDoc).where(and(eq(billingDoc.id, parsed.data.invoiceId), eq(billingDoc.kind, "invoice")));
@@ -182,7 +182,7 @@ export async function addPayment(input: unknown): Promise<R> {
 }
 
 export async function linkPayment(paymentId: string, invoiceId: string | null): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const [p] = await db.select().from(payment).where(eq(payment.id, paymentId));
   if (!p) return { ok: false, error: "Платёж не найден" };
   const [inv] = invoiceId ? await db.select().from(billingDoc).where(and(eq(billingDoc.id, invoiceId), eq(billingDoc.kind, "invoice"))) : [];

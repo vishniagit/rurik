@@ -110,3 +110,29 @@ export async function resetUserPassword(userId: string): Promise<ActionResult<{ 
   await auth.api.revokeUserSessions({ headers: h, body: { userId } });
   return { ok: true, message: "Пароль сброшен", data: { password } };
 }
+
+/** Hand over everything a person was responsible for (on leave or after deactivation). */
+export async function transferUserWork(fromId: string, toId: string): Promise<ActionResult> {
+  const me = await requireRole("admin");
+  if (!fromId || !toId || fromId === toId) return { ok: false, error: "Выберите другого сотрудника" };
+  const [to] = await db.select({ id: userTable.id, name: userTable.name, role: userTable.role, banned: userTable.banned }).from(userTable).where(eq(userTable.id, toId));
+  if (!to || to.banned) return { ok: false, error: "Сотрудник не найден или отключён" };
+  if (to.role === "observer") return { ok: false, error: "Наблюдателю нельзя передать дела" };
+  const { client, deal, task, mailThread, pipelineStage } = await import("@/db/schema");
+  const { inArray, sql } = await import("drizzle-orm");
+  const r = await db.transaction(async (tx) => {
+    const clients = await tx.update(client).set({ ownerId: toId }).where(and(eq(client.ownerId, fromId), isNull(client.deletedAt))).returning({ id: client.id });
+    const openStages = tx.select({ id: pipelineStage.id }).from(pipelineStage).where(eq(pipelineStage.kind, "open"));
+    const deals = await tx.update(deal).set({ ownerId: toId }).where(and(eq(deal.ownerId, fromId), isNull(deal.deletedAt), inArray(deal.stageId, openStages))).returning({ id: deal.id });
+    const tasks = await tx.update(task).set({ assigneeId: toId }).where(and(eq(task.assigneeId, fromId), eq(task.status, "open"))).returning({ id: task.id });
+    const threads = await tx.update(mailThread).set({ assigneeId: toId }).where(and(eq(mailThread.assigneeId, fromId), sql`${mailThread.status} = 'open'`)).returning({ id: mailThread.id });
+    return { clients: clients.length, deals: deals.length, tasks: tasks.length, threads: threads.length };
+  });
+  const { audit } = await import("@/server/activity");
+  await audit(me.id, "user.transfer", "user", fromId, { to: toId, ...r });
+  const { notifyUsers } = await import("@/server/notify");
+  const { escHtml } = await import("@/lib/html");
+  await notifyUsers([toId], "assigned", `📦 ${escHtml(me.name)} передал(а) вам дела: клиентов ${r.clients}, сделок ${r.deals}, задач ${r.tasks}, переписок ${r.threads}`, "/tasks").catch(() => undefined);
+  revalidatePath("/", "layout");
+  return { ok: true, message: `Передано ${to.name}: клиентов ${r.clients}, сделок ${r.deals}, задач ${r.tasks}, переписок ${r.threads}` };
+}

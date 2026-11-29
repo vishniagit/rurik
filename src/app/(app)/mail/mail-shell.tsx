@@ -11,17 +11,19 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ComposeDialog } from "@/components/mail/compose";
 import { formatDue } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { syncMailNow } from "@/server/mail/actions";
+import { cancelScheduled, syncMailNow } from "@/server/mail/actions";
+import { formatDateTime } from "@/lib/format";
 
 type Thread = {
   id: string; subject: string; lastMessageAt: string; messageCount: number; unreadCount: number; lastSnippet: string | null; lastFrom: string | null;
-  hasAttachments: boolean; clientId: string | null; clientName: string | null; accountEmail: string;
+  hasAttachments: boolean; clientId: string | null; clientName: string | null; accountEmail: string; status?: "open" | "closed"; assigneeName?: string | null;
 };
+type Scheduled = { id: string; subject: string; to: string; sendAt: string; status: string; error: string | null };
 
-const BOXES = [["inbox", "Входящие"], ["unread", "Непрочитанные"], ["sent", "Отправленные"], ["all", "Все"]] as const;
+const BOXES = [["inbox", "Входящие"], ["open", "Открытые"], ["mine", "Мои"], ["unread", "Непрочитанные"], ["sent", "Отправленные"], ["scheduled", "Запланированные"], ["all", "Все"]] as const;
 
-export function MailShell({ threads, accounts, filters, selectedId, children }: {
-  threads: Thread[]; accounts: { id: string; email: string }[]; filters: { box?: string; account?: string; q?: string };
+export function MailShell({ threads, accounts, filters, selectedId, children, scheduled = [] }: {
+  threads: Thread[]; scheduled?: Scheduled[]; accounts: { id: string; email: string }[]; filters: { box?: string; account?: string; q?: string };
   selectedId: string | null; children: React.ReactNode; allowRemote?: boolean; clients?: unknown; me?: unknown;
 }) {
   const router = useRouter();
@@ -74,7 +76,20 @@ export function MailShell({ threads, accounts, filters, selectedId, children }: 
           </div>
         </div>
         <ul className={cn("flex-1 overflow-y-auto", pending && "opacity-60")}>
-          {threads.length === 0 ? (
+          {filters.box === "scheduled" ? (
+            scheduled.length === 0 ? <li className="p-8 text-center text-sm text-muted-foreground">Запланированных писем нет</li> : scheduled.map((o) => (
+              <li key={o.id} className="grid gap-0.5 border-b px-3 py-2.5" data-testid="scheduled-mail">
+                <div className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{o.subject || "(без темы)"}</span>
+                  <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" disabled={o.status !== "scheduled"} onClick={() => start(async () => { const r = await cancelScheduled(o.id); (r.ok ? toast.success : toast.error)(r.message ?? r.error ?? ""); router.refresh(); })}>Отменить</Button>
+                </div>
+                <div className="truncate text-xs text-muted-foreground">Кому: {o.to}</div>
+                <div className={cn("text-xs", o.status === "failed" ? "text-destructive" : "text-muted-foreground")}>
+                  {o.status === "failed" ? `Ошибка: ${o.error ?? ""}` : o.status === "sending" ? "Отправляется…" : `Уйдёт ${formatDateTime(o.sendAt)}`}
+                </div>
+              </li>
+            ))
+          ) : threads.length === 0 ? (
             <li className="p-8 text-center text-sm text-muted-foreground">{accounts.length ? "Писем нет" : "Ящики не подключены"}</li>
           ) : threads.map((t) => (
             <li key={t.id}>
@@ -90,6 +105,8 @@ export function MailShell({ threads, accounts, filters, selectedId, children }: 
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{t.lastSnippet}</span>
                   {t.hasAttachments ? <Paperclip className="size-3 shrink-0 text-muted-foreground" aria-label="Есть вложения" /> : null}
+                  {t.status === "closed" ? <span className="shrink-0 text-[11px] text-muted-foreground">закрыта</span> : null}
+                  {t.assigneeName ? <span className="max-w-24 shrink-0 truncate text-[11px] text-muted-foreground">→ {t.assigneeName}</span> : null}
                   {t.clientName ? <span className="max-w-32 shrink-0 truncate rounded-md bg-accent px-1.5 text-[11px] text-accent-foreground">{t.clientName}</span> : null}
                 </div>
               </Link>

@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import { mailAccount, mailMessage, mailThread } from "@/db/schema";
 
-type Me = { id: string; role: "admin" | "manager" };
+type Me = { id: string; role: string };
 
 /** Mailboxes this user may see: shared ones and their own personal ones (admins see all). */
 export async function visibleAccountIds(me: Me): Promise<string[]> {

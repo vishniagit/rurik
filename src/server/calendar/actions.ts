@@ -7,7 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { calendarEvent, calendarFeedToken, document, documentVersion } from "@/db/schema";
-import { requireRole, requireUser } from "@/lib/auth/session";
+import { requireRole, requireUser, requireWriter } from "@/lib/auth/session";
 import { getSetting, setSetting } from "@/lib/settings/store";
 import { moscowToUtc } from "@/lib/validation/crm";
 import { audit, logActivity } from "@/server/activity";
@@ -36,7 +36,7 @@ const eventSchema = z.object({
 });
 
 export async function saveEvent(id: string | null, form: FormData): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const parsed = eventSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { ok: false, fieldErrors: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) };
   const d = parsed.data;
@@ -60,7 +60,7 @@ export async function saveEvent(id: string | null, form: FormData): Promise<R> {
 }
 
 export async function moveEvent(id: string, startIso: string): Promise<R> {
-  await requireUser();
+  await requireWriter();
   const [e] = await db.select().from(calendarEvent).where(eq(calendarEvent.id, id));
   if (!e) return { ok: false, error: "Событие не найдено" };
   const start = new Date(startIso);
@@ -71,7 +71,7 @@ export async function moveEvent(id: string, startIso: string): Promise<R> {
 }
 
 export async function deleteEvent(id: string): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const [e] = await db.delete(calendarEvent).where(eq(calendarEvent.id, id)).returning({ title: calendarEvent.title, clientId: calendarEvent.clientId });
   await audit(me.id, "event.delete", "calendar_event", id, { title: e?.title });
   rv(e?.clientId);
@@ -80,7 +80,7 @@ export async function deleteEvent(id: string): Promise<R> {
 
 /** Import VEVENTs from an .ics attachment (calendar invitation) stored in documents. */
 export async function importIcsDocument(documentId: string, clientId?: string | null): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const [row] = await db.select({ v: documentVersion }).from(document)
     .innerJoin(documentVersion, and(eq(documentVersion.documentId, document.id), eq(documentVersion.version, document.version)))
     .where(eq(document.id, documentId));

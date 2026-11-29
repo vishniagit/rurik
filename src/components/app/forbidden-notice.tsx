@@ -13,6 +13,10 @@ export function ForbiddenNotice() {
       toast.error("Нет доступа к этому разделу");
       router.replace(pathname);
     }
+    if (params.get("readonly") === "1") {
+      toast.error("У вас роль «Наблюдатель» — изменения недоступны");
+      router.replace(pathname);
+    }
   }, [params, pathname, router]);
   return null;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { Copy, KeyRound, MoreHorizontal, UserPlus, UserRoundCheck, UserRoundX } from "lucide-react";
+import { ArrowRightLeft, Copy, KeyRound, MoreHorizontal, UserPlus, UserRoundCheck, UserRoundX } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ROLE_LABELS, type Role } from "@/lib/auth/permissions";
 import { UserAvatar } from "@/components/app/user-avatar";
-import { createUser, resetUserPassword, setUserActive, setUserRole, type ActionResult } from "../actions";
+import { createUser, resetUserPassword, setUserActive, setUserRole, transferUserWork, type ActionResult } from "../actions";
 
 export type UserRow = { id: string; name: string; email: string; role: Role; active: boolean; createdAt: string };
 
@@ -35,6 +35,7 @@ export function UsersTable({ users, meId }: { users: UserRow[]; meId: string }) 
   // Secret stays in state while the dialog animates out; `secretOpen` drives visibility.
   const [secret, setSecretValue] = useState<{ title: string; email: string; password: string } | null>(null);
   const [secretOpen, setSecretOpen] = useState(false);
+  const [transfer, setTransfer] = useState<UserRow | null>(null);
   const setSecret = (s: { title: string; email: string; password: string }) => {
     setSecretValue(s);
     setSecretOpen(true);
@@ -98,6 +99,7 @@ export function UsersTable({ users, meId }: { users: UserRow[]; meId: string }) 
                       <DropdownMenuRadioGroup value={u.role} onValueChange={(r) => act(() => setUserRole(u.id, r))}>
                         <DropdownMenuRadioItem value="admin">{ROLE_LABELS.admin}</DropdownMenuRadioItem>
                         <DropdownMenuRadioItem value="manager">{ROLE_LABELS.manager}</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="observer">{ROLE_LABELS.observer}</DropdownMenuRadioItem>
                       </DropdownMenuRadioGroup>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
@@ -111,6 +113,10 @@ export function UsersTable({ users, meId }: { users: UserRow[]; meId: string }) 
                       >
                         <KeyRound />
                         Сбросить пароль
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setTransfer(u)}>
+                        <ArrowRightLeft />
+                        Передать дела…
                       </DropdownMenuItem>
                       {u.active ? (
                         <DropdownMenuItem variant="destructive" disabled={u.id === meId} onSelect={() => act(() => setUserActive(u.id, false))}>
@@ -131,6 +137,32 @@ export function UsersTable({ users, meId }: { users: UserRow[]; meId: string }) 
           </TableBody>
         </Table>
       </Card>
+
+      {transfer ? (
+        <Dialog open onOpenChange={(o) => !o && setTransfer(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Передать дела: {transfer.name}</DialogTitle>
+              <DialogDescription>Клиенты, открытые сделки, открытые задачи и переписки перейдут выбранному сотруднику.</DialogDescription>
+            </DialogHeader>
+            <form className="grid gap-3" onSubmit={(e) => {
+              e.preventDefault();
+              const to = String(new FormData(e.currentTarget).get("to") ?? "");
+              act(() => transferUserWork(transfer.id, to));
+              setTransfer(null);
+            }}>
+              <Field>
+                <FieldLabel htmlFor="transfer-to">Кому</FieldLabel>
+                <select id="transfer-to" name="to" required defaultValue="" className="h-9 rounded-md border bg-transparent px-2 text-sm dark:bg-input/30">
+                  <option value="" disabled>Выберите сотрудника</option>
+                  {users.filter((x) => x.id !== transfer.id && x.active && x.role !== "observer").map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </Field>
+              <Button type="submit" className="w-fit" disabled={pending}>Передать</Button>
+            </form>
+          </DialogContent>
+        </Dialog>
+      ) : null}
 
       <CreateUserDialog
         open={createOpen}
@@ -185,6 +217,7 @@ function CreateUserDialog({
                 <SelectTrigger id="cu-role" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="manager">{ROLE_LABELS.manager}</SelectItem>
+                  <SelectItem value="observer">{ROLE_LABELS.observer}</SelectItem>
                   <SelectItem value="admin">{ROLE_LABELS.admin}</SelectItem>
                 </SelectContent>
               </Select>

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { assistantChat, client, note, task } from "@/db/schema";
-import { requireUser } from "@/lib/auth/session";
+import { requireUser, requireWriter } from "@/lib/auth/session";
 import { moscowToUtc } from "@/lib/validation/crm";
 import { logActivity } from "@/server/activity";
 
@@ -12,7 +12,7 @@ type R = { ok: boolean; error?: string; message?: string };
 
 /** Execute (or dismiss) a proposal the assistant made — validated against what's stored in the chat, not what the browser sends. */
 export async function resolveProposal(chatId: string, proposalId: string, accept: boolean): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   return db.transaction(async (tx) => resolveInTx(tx, me, chatId, proposalId, accept));
 }
 

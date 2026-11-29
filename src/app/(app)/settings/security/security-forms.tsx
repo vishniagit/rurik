@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { TimeAgo } from "@/components/app/time-ago";
 import { authClient } from "@/lib/auth/client";
-import { revokeOtherSessions, revokeSession, saveSecurityPolicy, twoFactorChanged } from "@/server/security-actions";
+import { revokeOtherSessions, revokeSession, saveScopePolicy, saveSecurityPolicy, twoFactorChanged } from "@/server/security-actions";
 
 function BackupCodes({ codes }: { codes: string[] }) {
   const [copied, setCopied] = useState(false);
@@ -175,10 +175,12 @@ export function SessionsList({ sessions }: { sessions: Sess[] }) {
   );
 }
 
-export function PolicySwitch({ required }: { required: boolean }) {
+export function PolicySwitch({ required, ownClientsOnly }: { required: boolean; ownClientsOnly: boolean }) {
   const [v, setV] = useState(required);
+  const [own, setOwn] = useState(ownClientsOnly);
   const [pending, start] = useTransition();
   return (
+    <div className="grid gap-5">
     <Field orientation="horizontal">
       <Switch id="req2fa" checked={v} disabled={pending} onCheckedChange={(x) => start(async () => { const r = await saveSecurityPolicy(x); if (r.ok) { setV(x); toast.success(r.message ?? ""); } })} />
       <div>
@@ -186,5 +188,13 @@ export function PolicySwitch({ required }: { required: boolean }) {
         <FieldDescription>Без него сотрудник сможет открыть только эту страницу, чтобы включить защиту.</FieldDescription>
       </div>
     </Field>
+    <Field orientation="horizontal">
+      <Switch id="ownclients" checked={own} disabled={pending} onCheckedChange={(x) => start(async () => { const r = await saveScopePolicy(x); if (r.ok) { setOwn(x); toast.success(r.message ?? ""); } else toast.error(r.error ?? ""); })} />
+      <div>
+        <FieldLabel htmlFor="ownclients">Менеджер видит только своих клиентов</FieldLabel>
+        <FieldDescription>Клиенты, где он ответственный, и его сделки — в списках, карточках, финансах, поиске и помощнике. Администраторы и наблюдатели видят всё.</FieldDescription>
+      </div>
+    </Field>
+    </div>
   );
 }

@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
@@ -15,8 +15,9 @@ import { getSetting } from "@/lib/settings/store";
 import { searchEverything } from "@/server/crm";
 import { visibleAccountIds } from "@/server/mail/access";
 import { todayMsk } from "@/server/billing/service";
+import { ownerScope } from "@/server/scope";
 
-export type Me = { id: string; name: string; role: "admin" | "manager" };
+export type Me = { id: string; name: string; role: string };
 export type AssistantStatus = (label: string) => void;
 export class AssistantError extends Error {}
 
@@ -31,7 +32,7 @@ function json(v: unknown) {
 }
 
 /** Tools bound to one user: they read only what this user may see, and never change data (changes are proposals). */
-function buildTools(me: Me, accountIds: string[], status: AssistantStatus, proposals: AssistantProposal[], masker: Masker) {
+function buildTools(me: Me, accountIds: string[], status: AssistantStatus, proposals: AssistantProposal[], masker: Masker, scopeOwner: string | null) {
   const mask = masker.mask;
   const out = (v: unknown) => mask(json(v));
   // The model sees masked data, so its tool inputs may contain tokens like [ТЕЛЕФОН_1]: restore them before use.
@@ -42,7 +43,7 @@ function buildTools(me: Me, accountIds: string[], status: AssistantStatus, propo
       inputSchema: z.object({ query: z.string().min(2).describe("Что искать: название компании, фамилия, ИНН, слово из документа") }),
       run: async ({ query }) => {
         status(`Ищу «${query}»`);
-        return out(await searchEverything(query, accountIds));
+        return out(await searchEverything(query, accountIds, scopeOwner));
       },
     }),
     betaZodTool({
@@ -51,7 +52,7 @@ function buildTools(me: Me, accountIds: string[], status: AssistantStatus, propo
       inputSchema: z.object({ clientId: uuid }),
       run: async ({ clientId }) => {
         status("Открываю карточку клиента");
-        const [c] = await db.select().from(client).where(and(eq(client.id, clientId), isNull(client.deletedAt)));
+        const [c] = await db.select().from(client).where(and(eq(client.id, clientId), isNull(client.deletedAt), scopeOwner ? eq(client.ownerId, scopeOwner) : undefined));
         if (!c) return "Клиент не найден";
         const [contacts, deals, tasks, events, notes, bills, owner] = await Promise.all([
           db.select({ name: contact.name, position: contact.position, phone: contact.phone, email: contact.email }).from(contact).where(eq(contact.clientId, clientId)),
@@ -84,6 +85,7 @@ function buildTools(me: Me, accountIds: string[], status: AssistantStatus, propo
         const where: SQL[] = [isNull(deal.deletedAt)];
         if (st !== "all") where.push(eq(pipelineStage.kind, st));
         if (mine) where.push(eq(deal.ownerId, me.id));
+        if (scopeOwner) where.push(or(eq(client.ownerId, scopeOwner), eq(deal.ownerId, scopeOwner))!);
         if (stage) where.push(ilike(pipelineStage.name, `%${stage}%`));
         const rows = await db.select({ id: deal.id, title: deal.title, amount: deal.amount, stage: pipelineStage.name, client: client.name, owner: user.name, expected: deal.expectedCloseDate, updatedAt: deal.updatedAt })
           .from(deal).innerJoin(pipelineStage, eq(pipelineStage.id, deal.stageId)).innerJoin(client, eq(client.id, deal.clientId)).leftJoin(user, eq(user.id, deal.ownerId))
@@ -118,6 +120,7 @@ function buildTools(me: Me, accountIds: string[], status: AssistantStatus, propo
         const today = todayMsk();
         const where: SQL[] = [isNull(billingDoc.deletedAt), eq(billingDoc.kind, kind)];
         if (clientId) where.push(eq(billingDoc.clientId, clientId));
+        if (scopeOwner) where.push(eq(client.ownerId, scopeOwner));
         if (state === "unpaid") where.push(inArray(billingDoc.status, ["sent", "partial", "draft"]));
         if (state === "overdue") where.push(inArray(billingDoc.status, ["sent", "partial"]), sql`${billingDoc.dueDate} < ${today}`);
         if (state === "paid") where.push(eq(billingDoc.status, "paid"));
@@ -242,7 +245,7 @@ export async function askAssistant(input: { me: Me; chatId?: string | null; mess
     output_config: { effort: "medium" },
     system: systemPrompt(input.me, ai.value.instructions, ai.value.maskPii),
     messages: history,
-    tools: buildTools(input.me, accountIds, status, proposals, masker),
+    tools: buildTools(input.me, accountIds, status, proposals, masker, await ownerScope(input.me)),
   });
   const final = await runner.runUntilDone();
   if (final.stop_reason === "refusal") throw new AssistantError("Модель отказалась отвечать на этот вопрос");

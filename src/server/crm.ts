@@ -9,8 +9,9 @@ function escapeLike(s: string) {
   return s.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
-export async function listClients(f: ClientFilters, meId: string) {
+export async function listClients(f: ClientFilters, meId: string, scopeOwner: string | null = null) {
   const where: SQL[] = [isNull(client.deletedAt)];
+  if (scopeOwner) where.push(eq(client.ownerId, scopeOwner));
   if (f.q) {
     // also matches contacts (see exists clause below)
     const q = `%${escapeLike(f.q.trim())}%`;
@@ -47,12 +48,12 @@ export async function listClients(f: ClientFilters, meId: string) {
     .limit(500);
 }
 
-export async function getClient(id: string) {
+export async function getClient(id: string, scopeOwner: string | null = null) {
   const [c] = await db
     .select({ client, ownerName: user.name })
     .from(client)
     .leftJoin(user, eq(user.id, client.ownerId))
-    .where(and(eq(client.id, id), isNull(client.deletedAt)));
+    .where(and(eq(client.id, id), isNull(client.deletedAt), scopeOwner ? eq(client.ownerId, scopeOwner) : undefined));
   if (!c) return null;
   const [contacts, deals, tasks, notes, timeline] = await Promise.all([
     db.select().from(contact).where(eq(contact.clientId, id)).orderBy(desc(contact.isPrimary), asc(contact.name)),
@@ -78,8 +79,9 @@ export async function listStages() {
   return db.select().from(pipelineStage).orderBy(asc(pipelineStage.position), asc(pipelineStage.createdAt));
 }
 
-export async function listDealsBoard(f: { owner?: string; q?: string }, meId: string) {
+export async function listDealsBoard(f: { owner?: string; q?: string }, meId: string, scopeOwner: string | null = null) {
   const where: SQL[] = [isNull(deal.deletedAt)];
+  if (scopeOwner) where.push(or(eq(client.ownerId, scopeOwner), eq(deal.ownerId, scopeOwner))!);
   if (f.owner === "me") where.push(eq(deal.ownerId, meId));
   if (f.q) where.push(or(ilike(deal.title, `%${escapeLike(f.q)}%`), ilike(client.name, `%${escapeLike(f.q)}%`))!);
   return db
@@ -156,17 +158,17 @@ export async function allTags() {
 }
 
 /** Global search for the command palette: clients, deals, tasks, documents (incl. text inside), mail. */
-export async function searchEverything(q: string, accountIds: string[] = []) {
+export async function searchEverything(q: string, accountIds: string[] = [], scopeOwner: string | null = null) {
   const { document, mailThread, billingDoc } = await import("@/db/schema");
   const like = `%${escapeLike(q.trim())}%`;
   const tsq = sql`websearch_to_tsquery('russian', ${q.trim()})`;
   const numberQ = q.trim().replace(/^(сч[её]т|кп|акт|договор|№)\s*/i, "").replace(/^№\s*/, "");
   const [clients, deals, tasks, docs, mail, billing] = await Promise.all([
     db.select({ id: client.id, name: client.name, inn: client.inn }).from(client)
-      .where(and(isNull(client.deletedAt), or(ilike(client.name, like), ilike(client.inn, like), ilike(client.email, like), ilike(client.legalName, like))))
+      .where(and(isNull(client.deletedAt), scopeOwner ? eq(client.ownerId, scopeOwner) : undefined, or(ilike(client.name, like), ilike(client.inn, like), ilike(client.email, like), ilike(client.legalName, like))))
       .orderBy(desc(sql`similarity(${client.name}, ${q})`)).limit(6),
     db.select({ id: deal.id, title: deal.title, clientName: client.name }).from(deal).innerJoin(client, eq(client.id, deal.clientId))
-      .where(and(isNull(deal.deletedAt), ilike(deal.title, like))).limit(5),
+      .where(and(isNull(deal.deletedAt), scopeOwner ? or(eq(client.ownerId, scopeOwner), eq(deal.ownerId, scopeOwner)) : undefined, ilike(deal.title, like))).limit(5),
     db.select({ id: task.id, title: task.title, clientId: task.clientId }).from(task).where(and(eq(task.status, "open"), ilike(task.title, like))).limit(5),
     db.select({ id: document.id, title: document.title }).from(document)
       .where(and(isNull(document.deletedAt), or(ilike(document.title, like), sql`to_tsvector('russian', coalesce(${document.title}, '') || ' ' || coalesce(${document.textContent}, '')) @@ ${tsq}`)))
@@ -175,13 +177,13 @@ export async function searchEverything(q: string, accountIds: string[] = []) {
       .where(and(accountIds.length ? inArray(mailThread.accountId, accountIds) : sql`false`, or(ilike(mailThread.subject, like), ilike(mailThread.lastFrom, like)))).orderBy(desc(mailThread.lastMessageAt)).limit(5),
     db.select({ id: billingDoc.id, kind: billingDoc.kind, number: billingDoc.number, date: billingDoc.date, total: billingDoc.total, clientName: client.name })
       .from(billingDoc).innerJoin(client, eq(client.id, billingDoc.clientId))
-      .where(and(isNull(billingDoc.deletedAt), or(ilike(billingDoc.number, numberQ ? `%${escapeLike(numberQ)}%` : like), ilike(client.name, like))))
+      .where(and(isNull(billingDoc.deletedAt), scopeOwner ? eq(client.ownerId, scopeOwner) : undefined, or(ilike(billingDoc.number, numberQ ? `%${escapeLike(numberQ)}%` : like), ilike(client.name, like))))
       .orderBy(desc(billingDoc.date)).limit(5),
   ]);
   return { clients, deals, tasks, docs, mail, billing: billing.map((b) => ({ ...b, link: `/billing/${b.id}` })) };
 }
 
-export async function getDeal(id: string, accountIds: string[] = []) {
+export async function getDeal(id: string, accountIds: string[] = [], scopeOwner: string | null = null) {
   const { calendarEvent, document, mailThread } = await import("@/db/schema");
   const [d] = await db
     .select({ deal, clientName: client.name, stageName: pipelineStage.name, stageColor: pipelineStage.color, stageKind: pipelineStage.kind, ownerName: user.name })
@@ -189,7 +191,7 @@ export async function getDeal(id: string, accountIds: string[] = []) {
     .innerJoin(client, eq(client.id, deal.clientId))
     .innerJoin(pipelineStage, eq(pipelineStage.id, deal.stageId))
     .leftJoin(user, eq(user.id, deal.ownerId))
-    .where(and(eq(deal.id, id), isNull(deal.deletedAt)));
+    .where(and(eq(deal.id, id), isNull(deal.deletedAt), scopeOwner ? or(eq(client.ownerId, scopeOwner), eq(deal.ownerId, scopeOwner)) : undefined));
   if (!d) return null;
   const [tasks, events, docs, notes, timeline, threads] = await Promise.all([
     db.select({ task, assigneeName: user.name }).from(task).leftJoin(user, eq(user.id, task.assigneeId)).where(eq(task.dealId, id)).orderBy(asc(task.status), sql`${task.dueAt} asc nulls last`),

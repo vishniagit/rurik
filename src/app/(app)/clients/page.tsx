@@ -5,6 +5,7 @@ import { activeUsers, allTags, dictionary, listClients } from "@/server/crm";
 import { PageHeader } from "@/components/app/page-header";
 import { ClientsView } from "./clients-view";
 import { getSetting } from "@/lib/settings/store";
+import { ownerScope } from "@/server/scope";
 
 export const metadata: Metadata = { title: "Клиенты" };
 
@@ -13,7 +14,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clients"
   const sp = await searchParams;
   const str = (v: unknown) => (typeof v === "string" ? v : undefined);
   const filters = { q: str(sp.q), status: str(sp.status), owner: str(sp.owner) ?? "all", tag: str(sp.tag), sort: (str(sp.sort) as "recent") ?? "recent" };
-  const [rows, users, sources, tags, dd] = await Promise.all([listClients(filters, me.id), activeUsers(), dictionary("client_source"), allTags(), getSetting("dadata")]);
+  const [rows, users, sources, tags, dd] = await Promise.all([listClients(filters, me.id, await ownerScope(me)), activeUsers(), dictionary("client_source"), allTags(), getSetting("dadata")]);
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <PageHeader title="Клиенты" description="Компании и люди, с которыми работает команда" actions={<Link href="/clients/contacts" className="text-sm text-primary hover:underline">Все контакты →</Link>} />

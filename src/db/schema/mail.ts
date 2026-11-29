@@ -23,6 +23,9 @@ export const mailThread = pgTable(
     lastFrom: text("last_from"),
     hasAttachments: boolean("has_attachments").notNull().default(false),
     archived: boolean("archived").notNull().default(false),
+    /** Shared-mailbox workflow: who handles the conversation and whether it still needs work. */
+    status: text("status").$type<"open" | "closed">().notNull().default("open"),
+    assigneeId: text("assignee_id").references(() => user.id, { onDelete: "set null" }),
   },
   (t) => [index("mail_thread_account_idx").on(t.accountId, t.lastMessageAt), index("mail_thread_client_idx").on(t.clientId, t.lastMessageAt)],
 );
@@ -77,4 +80,38 @@ export const mailSyncState = pgTable(
     error: text("error"),
   },
   (t) => [uniqueIndex("mail_sync_state_uq").on(t.accountId, t.folder)],
+);
+
+export type OutboxPayload = { to: Addr[]; cc: Addr[]; subject: string; text: string; replyTo: string | null; documentIds: string[]; clientId: string | null; followupDays: number | null };
+
+/** Scheduled («отправить позже») messages; the worker sends them at `sendAt`. */
+export const mailOutbox = pgTable(
+  "mail_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id").notNull().references(() => mailAccount.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    payload: jsonb("payload").$type<OutboxPayload>().notNull(),
+    sendAt: ts("send_at").notNull(),
+    status: text("status").$type<"scheduled" | "sending" | "sent" | "failed" | "cancelled">().notNull().default("scheduled"),
+    error: text("error"),
+    threadId: uuid("thread_id"),
+    createdAt: ts("created_at").defaultNow().notNull(),
+  },
+  (t) => [index("mail_outbox_user_idx").on(t.userId, t.status, t.sendAt)],
+);
+
+/** «Напомнить, если не ответят»: checked periodically against new incoming mail in the thread. */
+export const mailFollowup = pgTable(
+  "mail_followup",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    threadId: uuid("thread_id").notNull().references(() => mailThread.id, { onDelete: "cascade" }),
+    sentAt: ts("sent_at").notNull(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    dueAt: ts("due_at").notNull(),
+    status: text("status").$type<"waiting" | "replied" | "reminded" | "cancelled">().notNull().default("waiting"),
+    createdAt: ts("created_at").defaultNow().notNull(),
+  },
+  (t) => [index("mail_followup_due_idx").on(t.status, t.dueAt), index("mail_followup_thread_idx").on(t.threadId)],
 );

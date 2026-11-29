@@ -22,7 +22,8 @@ type Doc = {
   folderId: string | null; clientId: string | null; clientName: string | null; tags: string[]; pages: number | null; source: string; createdAt: string; authorName: string | null;
 };
 
-export function DocumentViewer({ doc, versions, folders, clients, links }: {
+export function DocumentViewer({ doc, versions, folders, clients, links, contract }: {
+  contract: React.ReactNode;
   doc: Doc; versions: { version: number; filename: string; size: number; createdAt: string; authorName: string | null }[];
   folders: { id: string; name: string }[]; clients: { id: string; name: string }[];
   links: { mail: { threadId: string; subject: string; from: string | null } | null; items: { id: string; title: string; status: string }[]; deal: { id: string; title: string } | null };
@@ -54,6 +55,7 @@ export function DocumentViewer({ doc, versions, folders, clients, links }: {
           <Preview doc={doc} file={file} />
         </div>
         <aside className="grid content-start gap-4">
+          {contract}
           <Card>
             <CardHeader><CardTitle className="text-sm">Свойства</CardTitle></CardHeader>
             <CardContent className="grid gap-4">

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, asc, eq, isNull, max, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { client, contact, deal, note, pipelineStage, task } from "@/db/schema";
-import { requireRole, requireUser } from "@/lib/auth/session";
+import { requireRole, requireUser, requireWriter } from "@/lib/auth/session";
 import {
   clientFormSchema, contactFormSchema, dealFormSchema, moscowToUtc, nextOccurrence, noteFormSchema, stageFormSchema, taskFormSchema,
 } from "@/lib/validation/crm";
@@ -24,7 +24,7 @@ const revalidateCrm = (clientId?: string | null) => {
 
 // ---------------- Clients ----------------
 export async function saveClient(id: string | null, form: FormData): Promise<CrmResult<{ id: string }>> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const parsed = clientFormSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return fe(parsed.error);
   const d = parsed.data;
@@ -72,7 +72,7 @@ export async function deleteClient(id: string): Promise<CrmResult> {
 }
 
 export async function setClientStatus(id: string, status: "lead" | "active" | "paused" | "archived"): Promise<CrmResult> {
-  const me = await requireUser();
+  const me = await requireWriter();
   await db.update(client).set({ status }).where(eq(client.id, id));
   await logActivity({ clientId: id, type: "client_updated", summary: `Статус: ${{ lead: "потенциальный", active: "активный", paused: "на паузе", archived: "в архиве" }[status]}`, actorId: me.id });
   revalidateCrm(id);
@@ -81,7 +81,7 @@ export async function setClientStatus(id: string, status: "lead" | "active" | "p
 
 // ---------------- Contacts ----------------
 export async function saveContact(clientId: string, id: string | null, form: FormData): Promise<CrmResult> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const parsed = contactFormSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return fe(parsed.error);
   const d = parsed.data;
@@ -99,7 +99,7 @@ export async function saveContact(clientId: string, id: string | null, form: For
 }
 
 export async function deleteContact(clientId: string, id: string): Promise<CrmResult> {
-  await requireUser();
+  await requireWriter();
   await db.delete(contact).where(and(eq(contact.id, id), eq(contact.clientId, clientId)));
   revalidateCrm(clientId);
   return { ok: true, message: "Контакт удалён" };
@@ -107,7 +107,7 @@ export async function deleteContact(clientId: string, id: string): Promise<CrmRe
 
 // ---------------- Notes ----------------
 export async function addNote(form: FormData): Promise<CrmResult> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const parsed = noteFormSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return fe(parsed.error);
   const d = parsed.data;
@@ -118,14 +118,14 @@ export async function addNote(form: FormData): Promise<CrmResult> {
 }
 
 export async function toggleNotePin(clientId: string, id: string, pinned: boolean): Promise<CrmResult> {
-  await requireUser();
+  await requireWriter();
   await db.update(note).set({ pinned }).where(eq(note.id, id));
   revalidateCrm(clientId);
   return { ok: true };
 }
 
 export async function deleteNote(clientId: string, id: string): Promise<CrmResult> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const [n] = await db.select({ createdBy: note.createdBy }).from(note).where(eq(note.id, id));
   if (n && n.createdBy !== me.id && me.role !== "admin") return { ok: false, error: "Удалять чужие заметки может только администратор" };
   await db.delete(note).where(eq(note.id, id));
@@ -135,7 +135,7 @@ export async function deleteNote(clientId: string, id: string): Promise<CrmResul
 
 // ---------------- Deals ----------------
 export async function saveDeal(id: string | null, form: FormData): Promise<CrmResult<{ id: string }>> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const parsed = dealFormSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return fe(parsed.error);
   const d = parsed.data;
@@ -169,7 +169,7 @@ export async function saveDeal(id: string | null, form: FormData): Promise<CrmRe
 
 /** Kanban drop: put the deal at `index` within `stageId`, renumbering that column. */
 export async function moveDeal(dealId: string, stageId: string, index: number): Promise<CrmResult> {
-  const me = await requireUser();
+  const me = await requireWriter();
   let changed: { clientId: string } | null = null;
   await db.transaction(async (tx) => {
     const [d] = await tx.select().from(deal).where(eq(deal.id, dealId));
@@ -197,7 +197,7 @@ export async function moveDeal(dealId: string, stageId: string, index: number): 
 }
 
 export async function deleteDeal(id: string): Promise<CrmResult> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const [d] = await db.update(deal).set({ deletedAt: new Date() }).where(eq(deal.id, id)).returning({ clientId: deal.clientId, title: deal.title });
   await audit(me.id, "deal.delete", "deal", id, { title: d?.title });
   revalidateCrm(d?.clientId);
@@ -206,7 +206,7 @@ export async function deleteDeal(id: string): Promise<CrmResult> {
 
 // ---------------- Tasks ----------------
 export async function saveTask(id: string | null, form: FormData): Promise<CrmResult> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const parsed = taskFormSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return fe(parsed.error);
   const d = parsed.data;
@@ -230,7 +230,7 @@ export async function saveTask(id: string | null, form: FormData): Promise<CrmRe
 }
 
 export async function toggleTask(id: string, done: boolean): Promise<CrmResult> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const [t] = await db.update(task).set({ status: done ? "done" : "open", completedAt: done ? new Date() : null })
     .where(and(eq(task.id, id), eq(task.status, done ? "open" : "done"))).returning();
   if (!t) return { ok: true };
@@ -251,7 +251,7 @@ export async function toggleTask(id: string, done: boolean): Promise<CrmResult> 
 }
 
 export async function deleteTask(id: string): Promise<CrmResult> {
-  await requireUser();
+  await requireWriter();
   const [t] = await db.delete(task).where(eq(task.id, id)).returning({ clientId: task.clientId });
   revalidateCrm(t?.clientId);
   return { ok: true, message: "Задача удалена" };
@@ -329,7 +329,8 @@ export async function globalSearch(q: string) {
   const { searchEverything } = await import("@/server/crm");
   if (q.trim().length < 2) return { clients: [], deals: [], tasks: [], docs: [], mail: [], billing: [] } as Awaited<ReturnType<typeof searchEverything>>;
   const { visibleAccountIds } = await import("@/server/mail/access");
-  return searchEverything(q, await visibleAccountIds(me));
+  const { ownerScope } = await import("@/server/scope");
+  return searchEverything(q, await visibleAccountIds(me), await ownerScope(me));
 }
 
 // ---------------- Merge duplicate clients ----------------

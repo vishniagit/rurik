@@ -64,7 +64,7 @@ export default async function SecurityPage({ searchParams }: PageProps<"/setting
             <CardDescription>Только для администраторов</CardDescription>
           </CardHeader>
           <CardContent>
-            <PolicySwitch required={policy.value.require2fa} />
+            <PolicySwitch required={policy.value.require2fa} ownClientsOnly={policy.value.ownClientsOnly} />
           </CardContent>
         </Card>
       ) : null}

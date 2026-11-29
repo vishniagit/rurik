@@ -52,3 +52,12 @@ export async function twoFactorChanged(enabled: boolean): Promise<R> {
   revalidatePath("/", "layout");
   return { ok: true };
 }
+
+export async function saveScopePolicy(ownClientsOnly: boolean): Promise<R> {
+  const me = await requireUser();
+  if (me.role !== "admin") return { ok: false, error: "Только для администратора" };
+  await setSetting("security", { ownClientsOnly }, {}, me.id);
+  await audit(me.id, "settings.security", "app_setting", "security", { ownClientsOnly });
+  revalidatePath("/", "layout");
+  return { ok: true, message: ownClientsOnly ? "Менеджеры видят только своих клиентов" : "Менеджеры видят всех клиентов" };
+}

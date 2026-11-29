@@ -3,7 +3,7 @@ import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-o
 import { db } from "@/db";
 import { client, mailAccount, mailMessage, mailThread, user } from "@/db/schema";
 
-export type ThreadFilters = { account?: string; box?: "inbox" | "sent" | "all" | "unread"; q?: string; clientId?: string; accountIds: string[] };
+export type ThreadFilters = { account?: string; box?: "inbox" | "sent" | "all" | "unread" | "open" | "mine"; q?: string; clientId?: string; accountIds: string[]; meId?: string };
 
 export async function listThreads(f: ThreadFilters, limit = 200) {
   if (!f.accountIds.length) return [];
@@ -11,6 +11,8 @@ export async function listThreads(f: ThreadFilters, limit = 200) {
   if (f.account) where.push(eq(mailThread.accountId, f.account));
   if (f.clientId) where.push(eq(mailThread.clientId, f.clientId));
   if (f.box === "unread") where.push(sql`${mailThread.unreadCount} > 0`);
+  if (f.box === "open") where.push(eq(mailThread.status, "open"), sql`exists (select 1 from ${mailMessage} m where m.thread_id = ${mailThread.id} and m.direction = 'in')`);
+  if (f.box === "mine") where.push(f.meId ? eq(mailThread.assigneeId, f.meId) : sql`false`);
   if (f.box === "inbox" || f.box === undefined) where.push(sql`exists (select 1 from ${mailMessage} m where m.thread_id = ${mailThread.id} and m.direction = 'in')`);
   if (f.box === "sent") where.push(sql`exists (select 1 from ${mailMessage} m where m.thread_id = ${mailThread.id} and m.direction = 'out')`);
   if (f.q?.trim()) {
@@ -24,7 +26,8 @@ export async function listThreads(f: ThreadFilters, limit = 200) {
     .select({
       id: mailThread.id, subject: mailThread.subject, lastMessageAt: mailThread.lastMessageAt, messageCount: mailThread.messageCount,
       unreadCount: mailThread.unreadCount, lastSnippet: mailThread.lastSnippet, lastFrom: mailThread.lastFrom, hasAttachments: mailThread.hasAttachments,
-      clientId: mailThread.clientId, clientName: client.name, accountEmail: mailAccount.email,
+      clientId: mailThread.clientId, clientName: client.name, accountEmail: mailAccount.email, status: mailThread.status,
+      assigneeName: sql<string | null>`(select u.name from "user" u where u.id = ${mailThread.assigneeId})`,
     })
     .from(mailThread)
     .innerJoin(mailAccount, eq(mailAccount.id, mailThread.accountId))

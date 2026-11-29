@@ -58,6 +58,13 @@ export async function requireUserForEnrollment(): Promise<CurrentUser> {
   return user;
 }
 
+/** For actions that change data: observers (read-only role) are sent back with a notice. */
+export async function requireWriter(): Promise<CurrentUser> {
+  const user = await requireUser();
+  if (user.role === "observer") redirect("/dashboard?readonly=1");
+  return user;
+}
+
 export async function requireRole(role: Role): Promise<CurrentUser> {
   const user = await requireUser();
   if (user.role !== role) redirect("/inbox?forbidden=1");

@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { clientOptions } from "@/server/crm";
 import { billingSummary, listBillingDocs, listProducts } from "@/server/billing/queries";
 import { SearchBox } from "./search-box";
+import { ownerScope } from "@/server/scope";
 
 export const metadata: Metadata = { title: "Финансы" };
 
@@ -21,10 +22,10 @@ const KINDS = [["", "Все"], ["invoice", "Счета"], ["quote", "КП"], ["a
 const STATES = [["", "Любой статус"], ["unpaid", "Не оплачены"], ["overdue", "Просрочены"], ["paid", "Оплачены"]] as const;
 
 export default async function BillingPage({ searchParams }: PageProps<"/billing">) {
-  await requireUser();
+  const me = await requireUser();
   const sp = await searchParams;
   const str = (v: unknown) => (typeof v === "string" ? v : undefined);
-  const f = { kind: str(sp.kind), state: str(sp.state), q: str(sp.q), clientId: str(sp.client) };
+  const f = { kind: str(sp.kind), state: str(sp.state), q: str(sp.q), clientId: str(sp.client), scopeOwner: await ownerScope(me) };
   const [rows, sum, clients, products, company] = await Promise.all([listBillingDocs(f), billingSummary(), clientOptions(), listProducts(), getSetting("company")]);
   const link = (patch: Record<string, string | undefined>) => {
     const p = new URLSearchParams(Object.entries({ kind: f.kind, state: f.state, q: f.q, client: f.clientId, ...patch }).filter(([, v]) => v) as [string, string][]);

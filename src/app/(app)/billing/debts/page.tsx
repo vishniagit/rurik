@@ -6,12 +6,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatMoney } from "@/lib/crm/constants";
 import { formatDate } from "@/lib/format";
 import { receivables } from "@/server/billing/queries";
+import { ownerScope } from "@/server/scope";
 
 export const metadata: Metadata = { title: "Должники" };
 
 export default async function DebtsPage() {
-  await requireUser();
-  const rows = await receivables();
+  const me = await requireUser();
+  const rows = await receivables(await ownerScope(me));
   const total = rows.reduce((s, r) => s + r.debt, 0);
   const overdue = rows.reduce((s, r) => s + r.overdue, 0);
   return (

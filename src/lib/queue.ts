@@ -13,6 +13,9 @@ export type JobMap = {
   "backup.run": { manual?: boolean };
   "automations.event": { event: import("@/server/automations/emit").AutomationEvent; payload: import("@/server/automations/emit").EventPayload };
   "automations.tick": Record<string, never>;
+  "mail.followups": Record<string, never>;
+  "document.contract": { documentId: string };
+  "contracts.daily": Record<string, never>;
   "billing.daily": Record<string, never>;
   "registry.refresh": Record<string, never>;
   "assistant.telegram": { userId: string; chatId: number; text: string; replyTo?: number };

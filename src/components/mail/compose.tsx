@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Loader2, Paperclip, Send, X } from "lucide-react";
+import { Clock, Loader2, Paperclip, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -29,6 +29,8 @@ export function ComposeForm({ accounts, init, onSent, compact }: {
   const [busy, setBusy] = useState(false);
   const [templates, setTemplates] = useState<{ id: string; name: string; subject: string; body: string }[] | null>(null);
   const formId = `compose-${init.replyTo ?? "new"}`;
+  const [more, setMore] = useState(false);
+  const [sendAt, setSendAt] = useState("");
   const applyTemplate = (t: { subject: string; body: string }) => {
     const form = document.getElementById(formId) as HTMLFormElement | null;
     if (!form) return;
@@ -91,6 +93,22 @@ export function ComposeForm({ accounts, init, onSent, compact }: {
         <Textarea id="c-text" name="text" rows={compact ? 5 : 9} defaultValue={init.text} aria-invalid={!!errors.text} />
         {errors.text ? <FieldError>{errors.text}</FieldError> : null}
       </Field>
+      {more ? (
+        <div className="grid gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor={`${formId}-at`}>Отправить позже (по Москве)</FieldLabel>
+            <Input id={`${formId}-at`} name="sendAt" type="datetime-local" value={sendAt} onChange={(e) => setSendAt(e.target.value)} aria-invalid={!!errors.sendAt} />
+            {errors.sendAt ? <FieldError>{errors.sendAt}</FieldError> : null}
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${formId}-fu`}>Напомнить, если не ответят</FieldLabel>
+            <select id={`${formId}-fu`} name="followupDays" defaultValue="0" className="h-9 rounded-md border bg-transparent px-2 text-sm dark:bg-input/30">
+              <option value="0">Не напоминать</option>
+              {[1, 2, 3, 5, 7, 14].map((d) => <option key={d} value={d}>Через {d} {d === 1 ? "день" : d < 5 ? "дня" : "дней"}</option>)}
+            </select>
+          </Field>
+        </div>
+      ) : null}
       {docs.length ? (
         <div className="flex flex-wrap gap-1.5">
           {docs.map((d) => (
@@ -102,7 +120,8 @@ export function ComposeForm({ accounts, init, onSent, compact }: {
         </div>
       ) : null}
       <div className="flex items-center gap-2">
-        <Button type="submit" disabled={pending || busy}>{pending ? <Loader2 className="animate-spin" /> : <Send />}Отправить</Button>
+        <Button type="submit" disabled={pending || busy}>{pending ? <Loader2 className="animate-spin" /> : sendAt ? <Clock /> : <Send />}{sendAt ? "Запланировать" : "Отправить"}</Button>
+        <Button type="button" variant="ghost" size="sm" aria-expanded={more} onClick={() => setMore(!more)}><Clock />Позже / напомнить</Button>
         <DropdownMenu onOpenChange={(o) => { if (o && !templates) void listTemplates().then(setTemplates); }}>
           <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="sm"><FileText />Шаблон</Button></DropdownMenuTrigger>
           <DropdownMenuContent>

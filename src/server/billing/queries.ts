@@ -4,13 +4,14 @@ import { db } from "@/db";
 import { bankImport, billingDoc, client, deal, payment, product, user } from "@/db/schema";
 import { todayMsk } from "./service";
 
-export type DocFilter = { kind?: string; state?: string; q?: string; clientId?: string; dealId?: string };
+export type DocFilter = { kind?: string; state?: string; q?: string; clientId?: string; dealId?: string; scopeOwner?: string | null };
 
 export async function listBillingDocs(f: DocFilter, limit = 300) {
   const today = todayMsk();
   const where: SQL[] = [isNull(billingDoc.deletedAt)];
   if (f.kind && ["quote", "invoice", "act", "contract"].includes(f.kind)) where.push(eq(billingDoc.kind, f.kind as "invoice"));
   if (f.clientId) where.push(eq(billingDoc.clientId, f.clientId));
+  if (f.scopeOwner) where.push(eq(client.ownerId, f.scopeOwner));
   if (f.dealId) where.push(eq(billingDoc.dealId, f.dealId));
   if (f.state === "unpaid") where.push(eq(billingDoc.kind, "invoice"), inArray(billingDoc.status, ["draft", "sent", "partial"]));
   if (f.state === "overdue") where.push(eq(billingDoc.kind, "invoice"), inArray(billingDoc.status, ["sent", "partial"]), sql`${billingDoc.dueDate} < ${today}`);
@@ -40,10 +41,10 @@ export async function billingSummary() {
   return { unpaid: Number(r.unpaid), overdue: Number(r.overdue), overdueCount: Number(r.overdueCount), drafts: Number(r.drafts), paidThisMonth: Number(m.s) };
 }
 
-export async function getBillingDoc(id: string) {
+export async function getBillingDoc(id: string, scopeOwner: string | null = null) {
   const [row] = await db.select({ doc: billingDoc, clientName: client.name, clientEmail: client.email, dealTitle: deal.title, authorName: user.name })
     .from(billingDoc).innerJoin(client, eq(client.id, billingDoc.clientId)).leftJoin(deal, eq(deal.id, billingDoc.dealId)).leftJoin(user, eq(user.id, billingDoc.createdBy))
-    .where(and(eq(billingDoc.id, id), isNull(billingDoc.deletedAt)));
+    .where(and(eq(billingDoc.id, id), isNull(billingDoc.deletedAt), scopeOwner ? eq(client.ownerId, scopeOwner) : undefined));
   if (!row) return null;
   const [payments, related, base] = await Promise.all([
     db.select().from(payment).where(eq(payment.invoiceId, id)).orderBy(asc(payment.date)),
@@ -79,7 +80,7 @@ export async function lastImports() {
 }
 
 /** Who owes how much: open invoices grouped by client, with the overdue part and the oldest due date. */
-export async function receivables() {
+export async function receivables(scopeOwner: string | null = null) {
   const today = todayMsk();
   const rows = await db.select({
     clientId: client.id, clientName: client.name, ownerName: user.name,
@@ -88,7 +89,7 @@ export async function receivables() {
     invoices: sql<number>`count(*)`,
     oldestDue: sql<string | null>`min(${billingDoc.dueDate})`,
   }).from(billingDoc).innerJoin(client, eq(client.id, billingDoc.clientId)).leftJoin(user, eq(user.id, client.ownerId))
-    .where(and(eq(billingDoc.kind, "invoice"), isNull(billingDoc.deletedAt), inArray(billingDoc.status, ["sent", "partial"])))
+    .where(and(eq(billingDoc.kind, "invoice"), isNull(billingDoc.deletedAt), inArray(billingDoc.status, ["sent", "partial"]), scopeOwner ? eq(client.ownerId, scopeOwner) : undefined))
     .groupBy(client.id, client.name, user.name)
     .orderBy(sql`sum(${billingDoc.total} - ${billingDoc.paidTotal}) filter (where ${billingDoc.dueDate} < ${today}) desc nulls last`, sql`sum(${billingDoc.total} - ${billingDoc.paidTotal}) desc`);
   return rows.map((r) => ({ ...r, debt: Number(r.debt), overdue: Number(r.overdue), invoices: Number(r.invoices) }));

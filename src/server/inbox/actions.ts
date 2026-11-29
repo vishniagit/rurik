@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { aiFeedback, client, inboxItem } from "@/db/schema";
 import { aiSuggestionSchema, type AiSuggestion } from "@/lib/ai/schema";
-import { requireRole, requireUser } from "@/lib/auth/session";
+import { requireRole, requireUser, requireWriter } from "@/lib/auth/session";
 import { getSetting, setSetting } from "@/lib/settings/store";
 import { audit } from "@/server/activity";
 import { applySuggestion, type ClientChoice } from "./apply";
@@ -16,7 +16,7 @@ type R = { ok: boolean; error?: string; message?: string; id?: string; fieldErro
 const rv = () => { revalidatePath("/inbox", "layout"); revalidatePath("/clients", "layout"); revalidatePath("/tasks"); revalidatePath("/calendar"); };
 
 export async function addManualItem(text: string, documentIds: string[] = []): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const body = text.trim();
   if (!body && !documentIds.length) return { ok: false, error: "Напишите текст или приложите файл" };
   const title = body.split("\n")[0].slice(0, 120) || "Файлы для разбора";
@@ -26,7 +26,7 @@ export async function addManualItem(text: string, documentIds: string[] = []): P
 }
 
 export async function reanalyzeItem(id: string): Promise<R> {
-  await requireUser();
+  await requireWriter();
   const [it] = await db.select({ status: inboxItem.status }).from(inboxItem).where(eq(inboxItem.id, id));
   if (!it || it.status === "done") return { ok: false, error: "Элемент уже разобран" };
   await db.update(inboxItem).set({ status: "analyzing", aiError: null }).where(eq(inboxItem.id, id));
@@ -41,7 +41,7 @@ export async function reanalyzeItem(id: string): Promise<R> {
 }
 
 export async function dismissItem(id: string, dismissed = true): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   await db.update(inboxItem).set({ status: dismissed ? "dismissed" : "new", processedBy: me.id, processedAt: new Date() }).where(eq(inboxItem.id, id));
   rv();
   return { ok: true, message: dismissed ? "Отклонено" : "Возвращено" };
@@ -58,7 +58,7 @@ const acceptSchema = z.object({
 });
 
 export async function acceptItem(id: string, payload: unknown): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const parsed = acceptSchema.safeParse(payload);
   if (!parsed.success) return { ok: false, error: "Проверьте поля разбора" };
   const { suggestion, actionIndexes, clientChoice } = parsed.data;
@@ -96,7 +96,7 @@ async function feedbackNotes(title: string, ai: AiSuggestion | null, s: AiSugges
 }
 
 export async function acceptConfident(ids: string[]): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   const rows = await db.select().from(inboxItem).where(inArray(inboxItem.id, z.array(z.uuid()).parse(ids)));
   let n = 0;
   for (const r of rows) {

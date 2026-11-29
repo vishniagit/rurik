@@ -8,7 +8,7 @@ const dayEnd = sql`(date_trunc('day', now() at time zone 'Europe/Moscow') + inte
 const monthStart = sql`date_trunc('month', now() at time zone 'Europe/Moscow') at time zone 'Europe/Moscow'`;
 
 /** Counters shown as badges in the navigation. */
-export async function navCounts(userId: string, role: "admin" | "manager" = "manager") {
+export async function navCounts(userId: string, role: string = "manager") {
   const { visibleAccountIds } = await import("@/server/mail/access");
   const { visibleInboxWhere } = await import("@/server/inbox/queries");
   const ids = await visibleAccountIds({ id: userId, role });

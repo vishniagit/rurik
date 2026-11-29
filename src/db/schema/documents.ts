@@ -1,9 +1,15 @@
 import { sql } from "drizzle-orm";
-import { bigint, index, integer, pgTable, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { bigint, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { user } from "./auth";
 import { client, deal } from "./crm";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true });
+
+export type ContractTerms = {
+  number: string | null; signedOn: string | null; endsOn: string | null; autoRenewal: boolean; noticeDays: number | null;
+  amount: number | null; counterparty: string | null; counterpartyInn: string | null; subject: string | null;
+  source: "ai" | "manual"; checkedAt: string;
+};
 
 export const folder = pgTable("folder", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -32,6 +38,10 @@ export const document = pgTable(
     pages: integer("pages"),
     source: text("source").$type<"upload" | "email" | "telegram">().notNull().default("upload"),
     sourceRef: text("source_ref"),
+    /** Contract terms (found by Claude in the text or set by hand): drive the «истекает договор» reminders. */
+    contract: jsonb("contract").$type<ContractTerms | null>(),
+    contractEnd: date("contract_end"),
+    contractRemindedAt: ts("contract_reminded_at"),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: ts("created_at").defaultNow().notNull(),
     updatedAt: ts("updated_at").defaultNow().notNull().$onUpdate(() => new Date()),
@@ -39,6 +49,7 @@ export const document = pgTable(
   },
   (t) => [
     index("document_client_idx").on(t.clientId),
+    index("document_contract_end_idx").on(t.contractEnd),
     index("document_folder_idx").on(t.folderId),
     index("document_fts_idx").using("gin", sql`to_tsvector('russian', coalesce(${t.title}, '') || ' ' || coalesce(${t.textContent}, ''))`),
     index("document_title_trgm").using("gin", sql`${t.title} gin_trgm_ops`),

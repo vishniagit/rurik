@@ -5,6 +5,9 @@ import { clientOptions } from "@/server/crm";
 import { documentLinks, getDocument, listFolders } from "@/server/documents/queries";
 import { docKind } from "@/server/documents/storage";
 import { DocumentViewer } from "./document-viewer";
+import { ContractCard } from "@/components/documents/contract-card";
+import { looksLikeContract } from "@/server/documents/contracts";
+import { todayMsk } from "@/server/billing/service";
 
 export async function generateMetadata({ params }: PageProps<"/documents/[id]">): Promise<Metadata> {
   const { id } = await params;
@@ -30,6 +33,8 @@ export default async function DocumentPage({ params }: PageProps<"/documents/[id
       folders={folders.map((f) => ({ id: f.id, name: f.name }))}
       clients={clients}
       links={links}
+      contract={<ContractCard docId={d.id} terms={d.contract} maybeContract={looksLikeContract(d.title, d.textContent)}
+        daysLeft={d.contractEnd ? Math.round((new Date(`${d.contractEnd}T12:00:00Z`).getTime() - new Date(`${todayMsk()}T12:00:00Z`).getTime()) / 86_400_000) : null} />}
     />
   );
 }

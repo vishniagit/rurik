@@ -7,6 +7,7 @@ import { visibleAccountIds } from "@/server/mail/access";
 import { DealBilling } from "@/components/billing/deal-billing";
 import { listBillingDocs, listProducts } from "@/server/billing/queries";
 import { getSetting } from "@/lib/settings/store";
+import { ownerScope } from "@/server/scope";
 import { db } from "@/db";
 import { dealItem } from "@/db/schema";
 import { asc, eq } from "drizzle-orm";
@@ -22,7 +23,7 @@ export default async function DealPage({ params }: PageProps<"/deals/[id]">) {
   const me = await requireUser();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const d = await getDeal(id, await visibleAccountIds(me));
+  const d = await getDeal(id, await visibleAccountIds(me), await ownerScope(me));
   if (!d) notFound();
   const [stages, users, clients, items, products, bdocs, company] = await Promise.all([
     listStages(), activeUsers(), clientOptions(),

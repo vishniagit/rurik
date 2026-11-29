@@ -34,7 +34,7 @@ const fmtTime = (d: Date) => new Intl.DateTimeFormat("ru-RU", { timeZone: "Europ
 
 async function linkedUser(chatId: number) {
   const [row] = await db
-    .select({ userId: telegramAccount.userId, name: user.name, banned: user.banned })
+    .select({ userId: telegramAccount.userId, name: user.name, banned: user.banned, role: user.role })
     .from(telegramAccount)
     .innerJoin(user, eq(user.id, telegramAccount.userId))
     .where(eq(telegramAccount.chatId, chatId));
@@ -162,7 +162,7 @@ export async function answerAssistant(d: { userId: string; chatId: number; text:
     .where(and(eq(assistantChat.userId, u.id), like(assistantChat.title, "Telegram:%"), g2(assistantChat.updatedAt, new Date(Date.now() - 2 * 3_600_000))))
     .orderBy(d2(assistantChat.updatedAt)).limit(1);
   try {
-    const r = await askAssistant({ me: { id: u.id, name: u.name, role: u.role === "admin" ? "admin" : "manager" }, chatId: recent?.id ?? null, message: d.text });
+    const r = await askAssistant({ me: { id: u.id, name: u.name, role: u.role ?? "manager" }, chatId: recent?.id ?? null, message: d.text });
     if (!recent) await db.update(assistantChat).set({ title: `Telegram: ${d.text.slice(0, 70)}` }).where(eq(assistantChat.id, r.chatId));
     const plain = r.answer.length > 3500 ? `${r.answer.slice(0, 3500)}…` : r.answer;
     const attr = (v: string) => esc(v).replace(/"/g, "&quot;");
@@ -227,7 +227,7 @@ function buildBot(token: string, proxy: string | null) {
     (ctx as Context & { ryurik?: typeof u }).ryurik = u;
     return next();
   });
-  const me = (ctx: Context) => (ctx as Context & { ryurik: { userId: string; name: string } }).ryurik;
+  const me = (ctx: Context) => (ctx as Context & { ryurik: { userId: string; name: string; role: string | null } }).ryurik;
 
   b.command("today", async (ctx) => ctx.reply(await todayText(me(ctx).userId), { parse_mode: "HTML" }));
   b.command("find", async (ctx) => {
@@ -251,6 +251,7 @@ function buildBot(token: string, proxy: string | null) {
   b.on("callback_query:data", async (ctx) => {
     const [cmd, itemId] = ctx.callbackQuery.data.split(":");
     const u = me(ctx);
+    if (u.role === "observer") return void ctx.answerCallbackQuery({ text: "Роль «Наблюдатель» — только просмотр" });
     const [item] = await db.select().from(inboxItem).where(eq(inboxItem.id, itemId));
     if (!item || !["suggested", "new", "error"].includes(item.status)) return void ctx.answerCallbackQuery({ text: "Уже разобрано" });
     if (cmd === "acc" && item.ai) {
@@ -271,6 +272,7 @@ function buildBot(token: string, proxy: string | null) {
     const tg = (await getSetting("telegram")).value;
     if (!tg.intakeEnabled) return void ctx.reply("Приём сообщений в Рюрик сейчас выключен администратором.");
     const u = me(ctx);
+    if (u.role === "observer") return void ctx.reply("У вас роль «Наблюдатель»: можно спрашивать (? вопрос, /today, /find), но не добавлять данные.");
     const msg = ctx.message;
     const caption = msg.caption ?? "";
     const token = currentToken!;

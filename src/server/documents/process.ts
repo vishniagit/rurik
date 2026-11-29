@@ -115,5 +115,11 @@ export async function processDocument(documentId: string) {
     textStatus: status === "done" && !clean ? "none" : status,
     hasThumb, hasPreview, pages,
   }).where(eq(document.id, documentId));
+  // Contracts: let Claude find the end date and amount (no-op without an AI key).
+  const { looksLikeContract } = await import("./contracts");
+  if (clean && !doc.contract && looksLikeContract(doc.title, clean)) {
+    const { enqueue } = await import("@/lib/queue");
+    await enqueue("document.contract", { documentId }, { jobId: `contract-${documentId}-${ver.version}`, attempts: 2 }).catch(() => undefined);
+  }
   return { status, chars: clean.length, hasThumb, hasPreview, pages };
 }

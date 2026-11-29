@@ -9,6 +9,7 @@ import { maxUploadBytes, storeDocument, UploadError } from "@/server/documents/s
 export async function POST(req: Request) {
   const user = await apiUser(req);
   if (!user) return NextResponse.json({ error: "Нужен вход" }, { status: 401 });
+  if (user.role === "observer") return NextResponse.json({ error: "Наблюдатель не может загружать файлы" }, { status: 403 });
   const url = new URL(req.url);
   const filename = url.searchParams.get("filename");
   if (!filename || !req.body) return NextResponse.json({ error: "Нет файла" }, { status: 400 });

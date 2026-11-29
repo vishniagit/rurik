@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { requireUser } from "@/lib/auth/session";
 import { listDocuments, listFolders } from "@/server/documents/queries";
@@ -15,7 +16,8 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
   const [docs, folders, clients] = await Promise.all([listDocuments(filters), listFolders(), clientOptions()]);
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
-      <PageHeader title="Документы" description="Договоры, счета, сканы, фото и любые файлы — с поиском по тексту" />
+      <PageHeader title="Документы" description="Договоры, счета, сканы, фото и любые файлы — с поиском по тексту"
+        actions={<Link href="/documents/contracts" className="text-sm text-primary hover:underline">Договоры и сроки →</Link>} />
       <DocumentsView
         docs={docs.map((d) => ({ ...d, createdAt: d.createdAt.toISOString() }))}
         folders={folders}

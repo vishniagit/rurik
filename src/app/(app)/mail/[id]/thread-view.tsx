@@ -10,6 +10,7 @@ import { ClientPicker } from "@/components/crm/client-picker";
 import { formatSize } from "@/components/documents/doc-icon";
 import { EmailBody } from "@/components/mail/email-body";
 import { ComposeForm, type ComposeInit } from "@/components/mail/compose";
+import { ThreadWorkflow } from "@/components/mail/thread-workflow";
 import { UserAvatar } from "@/components/app/user-avatar";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -29,8 +30,9 @@ type Msg = {
 
 const fmtAddr = (a: Addr[]) => a.map((x) => (x.name ? `${x.name} <${x.address}>` : x.address)).join(", ");
 
-export function ThreadView({ thread, messages, accounts, clients, allowRemote, context }: {
-  thread: { id: string; subject: string; clientId: string | null; clientName: string | null; accountId: string; accountEmail: string; unreadCount: number; archived: boolean };
+export function ThreadView({ thread, messages, accounts, clients, allowRemote, context, users, followupDue }: {
+  thread: { id: string; subject: string; clientId: string | null; clientName: string | null; accountId: string; accountEmail: string; unreadCount: number; archived: boolean; status: "open" | "closed"; assigneeId: string | null };
+  users: { id: string; name: string }[]; followupDue: string | null;
   messages: Msg[]; accounts: { id: string; email: string }[]; clients: { id: string; name: string }[]; allowRemote: boolean; context: ClientContext | null;
 }) {
   const router = useRouter();
@@ -64,6 +66,7 @@ export function ThreadView({ thread, messages, accounts, clients, allowRemote, c
       <Link href="/mail" className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground lg:hidden"><ArrowLeft className="size-4" />Почта</Link>
       <header className="flex flex-col gap-3">
         <h2 className="text-xl font-semibold tracking-tight">{thread.subject || "(без темы)"}</h2>
+        <ThreadWorkflow threadId={thread.id} status={thread.status} assigneeId={thread.assigneeId} users={users} followupDue={followupDue} composing={!!compose} />
         <div className="flex flex-wrap items-center gap-2">
           {thread.clientId && !linking ? (
             <Link href={`/clients/${thread.clientId}`} className="inline-flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground hover:underline">

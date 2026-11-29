@@ -9,6 +9,7 @@ export async function POST(req: Request) {
   // Relative Location: the app may be reached by IP, domain or localhost — stay on the same origin.
   const go = (path: string) => new Response(null, { status: 303, headers: { location: path } });
   if (!u) return go("/login?next=/inbox");
+  if (u.role === "observer") return go("/dashboard?readonly=1");
   const form = await req.formData().catch(() => null);
   if (!form) return go("/inbox");
   const title = String(form.get("title") ?? "").trim();

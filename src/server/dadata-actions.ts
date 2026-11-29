@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireRole, requireUser } from "@/lib/auth/session";
+import { requireRole, requireUser, requireWriter } from "@/lib/auth/session";
 import { checkStatus, getSetting, setSetting } from "@/lib/settings/store";
 import { checkDadata, DadataError, findBank, findParty, type BankInfo, type PartyInfo } from "@/lib/integrations/dadata";
 import { enrichClientInternal } from "@/server/registry";
@@ -42,7 +42,7 @@ export async function lookupBank(bic: string): Promise<R<BankInfo>> {
 }
 
 export async function refreshClientRegistry(clientId: string): Promise<R> {
-  const me = await requireUser();
+  const me = await requireWriter();
   try {
     const r = await enrichClientInternal(clientId, me.id, { overwrite: true });
     if ("skipped" in r) return { ok: false, error: r.skipped === "no key" ? "DaData не подключён" : r.skipped === "no inn" ? "У клиента не указан ИНН" : "В реестре не найден" };

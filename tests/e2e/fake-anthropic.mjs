@@ -96,6 +96,11 @@ createServer((req, res) => {
       const body = JSON.parse(raw || "{}");
       const sys = typeof body.system === "string" ? body.system : (body.system ?? []).map((b) => b.text).join("\n");
       if (Array.isArray(body.tools) && body.tools.length && /помощник в CRM «Рюрик»/.test(sys)) return send(200, assistantReply(body));
+      if (/извлекаешь условия из договоров/.test(sys)) {
+        const end = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(new Date(Date.now() + 20 * 86_400_000));
+        const terms = { isContract: true, number: "7/2026", signedOn: "2026-01-15", endsOn: end, autoRenewal: true, noticeDays: 30, amount: 480000, counterparty: "ООО Арендатор", counterpartyInn: null, subject: "Аренда офиса" };
+        return send(200, { id: "msg_fake_c", type: "message", role: "assistant", model: body.model, stop_reason: "end_turn", stop_sequence: null, content: [{ type: "text", text: JSON.stringify(terms) }], usage: { input_tokens: 800, output_tokens: 90 } });
+      }
       const content = body.messages?.[0]?.content ?? [];
       const text = typeof content === "string" ? content : content.map((b) => (b.type === "text" ? b.text : "")).join("\n");
       const out = text.includes("Данные о клиенте") ? "• Клиент в работе, открыта одна сделка.\n• Следующий шаг: позвонить и согласовать спецификацию." : JSON.stringify(suggest(text));

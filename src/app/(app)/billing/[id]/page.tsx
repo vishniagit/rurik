@@ -9,6 +9,7 @@ import { db } from "@/db";
 import { contact, documentVersion, document } from "@/db/schema";
 import { and, desc, eq } from "drizzle-orm";
 import { BillingDocView } from "./doc-view";
+import { ownerScope } from "@/server/scope";
 
 export async function generateMetadata({ params }: PageProps<"/billing/[id]">): Promise<Metadata> {
   await requireUser();
@@ -21,7 +22,7 @@ export default async function BillingDocPage({ params }: PageProps<"/billing/[id
   const me = await requireUser();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const d = await getBillingDoc(id);
+  const d = await getBillingDoc(id, await ownerScope(me));
   if (!d) notFound();
   const [accounts, primary, file, products, company] = await Promise.all([
     mailAccountsForUser(me.id),

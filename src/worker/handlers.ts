@@ -20,6 +20,10 @@ export const handlers: Partial<Record<JobName, Handler>> = {
   "reminders.tick": (() => remindersTick()) as Handler,
   "backup.run": (() => runBackup()) as Handler,
   "automations.event": (async (d: JobMap["automations.event"]) => (await import("@/server/automations/engine")).runEvent(d.event, d.payload)) as Handler,
+  "mail.send": (async (d: JobMap["mail.send"]) => (await import("@/server/mail/workflow")).sendOutbox(d.outboxId)) as Handler,
+  "document.contract": (async (d: JobMap["document.contract"]) => (await import("@/server/documents/contracts")).analyzeContract(d.documentId)) as Handler,
+  "contracts.daily": (async () => (await import("@/server/documents/contracts")).contractsTick()) as Handler,
+  "mail.followups": (async () => (await import("@/server/mail/workflow")).followupsTick()) as Handler,
   "automations.tick": (async () => (await import("@/server/automations/engine")).automationsTick()) as Handler,
   "billing.daily": (async () => (await import("@/server/billing/service")).overdueTick()) as Handler,
   "registry.refresh": (async () => (await import("@/server/registry")).registryRefreshTick()) as Handler,
@@ -30,6 +34,8 @@ export async function registerSchedules(q: Queue) {
   const mail = (await getSetting("mail")).value;
   await q.upsertJobScheduler("mail-sync", { every: mail.syncIntervalMin * 60_000 }, { name: "mail.sync", data: {} });
   await q.upsertJobScheduler("reminders", { every: 60_000 }, { name: "reminders.tick", data: {} });
+  await q.upsertJobScheduler("contracts-daily", { pattern: "15 9 * * *", tz: "Europe/Moscow" }, { name: "contracts.daily", data: {} });
+  await q.upsertJobScheduler("mail-followups", { every: 15 * 60_000 }, { name: "mail.followups", data: {} });
   await q.upsertJobScheduler("automations", { every: 60 * 60_000 }, { name: "automations.tick", data: {} });
   await q.upsertJobScheduler("billing-daily", { pattern: "0 10 * * *", tz: "Europe/Moscow" }, { name: "billing.daily", data: {} });
   await q.upsertJobScheduler("registry", { pattern: "30 4 * * *", tz: "Europe/Moscow" }, { name: "registry.refresh", data: {} });

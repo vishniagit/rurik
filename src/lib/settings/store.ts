@@ -48,7 +48,7 @@ export type SettingsMap = {
     secret: Record<string, never>;
   };
   security: {
-    value: { require2fa: boolean };
+    value: { require2fa: boolean; ownClientsOnly: boolean };
     secret: Record<string, never>;
   };
   dadata: {
@@ -112,7 +112,7 @@ const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
     keepDaily: 7, keepWeekly: 4, keepMonthly: 6,
   },
   alerts: { enabled: true, telegram: true, push: true, diskMinPct: 10, mailLagHours: 2, workerDownMin: 5, backupMaxAgeHours: 30, failedJobsMax: 20 },
-  security: { require2fa: false },
+  security: { require2fa: false, ownClientsOnly: false },
   dadata: { autoEnrich: true },
   company: {
     name: "", legalName: "", inn: "", kpp: "", ogrn: "", address: "", bankName: "", bic: "", corrAccount: "", account: "",

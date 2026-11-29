@@ -50,7 +50,7 @@ const EVENT_ICONS: Record<string, React.ElementType> = {
 export type Registry = { director: string | null; directorPost: string | null; okved: string | null; status: string | null; checkedAt: string | null };
 
 export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline, users, stages, sources, clients, documents, threads, mailAccounts, registry, canLookup, finance }: {
-  me: { id: string; role: "admin" | "manager" };
+  me: { id: string; role: string };
   registry: Registry; canLookup: boolean;
   finance: React.ReactNode;
   client: ClientInitial & { ownerName: string | null; createdAt: string };

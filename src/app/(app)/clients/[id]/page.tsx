@@ -7,6 +7,7 @@ import { listThreads, mailAccountsForUser } from "@/server/mail/queries";
 import { visibleAccountIds } from "@/server/mail/access";
 import { ClientCard } from "./client-card";
 import { getSetting } from "@/lib/settings/store";
+import { ownerScope } from "@/server/scope";
 import { ClientFinance } from "@/components/billing/client-finance";
 
 export async function generateMetadata({ params }: PageProps<"/clients/[id]">): Promise<Metadata> {
@@ -19,7 +20,7 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
   const me = await requireUser();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const c = await getClient(id);
+  const c = await getClient(id, await ownerScope(me));
   if (!c) notFound();
   const [dd, users, stages, sources, clients, docs, threads, accounts] = await Promise.all([
     getSetting("dadata"),
