@@ -5,18 +5,12 @@ import { db } from "@/db";
 import { session, user } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { requireUser } from "@/lib/auth/session";
+import { describeAgent } from "@/lib/user-agent";
 import { getSetting } from "@/lib/settings/store";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PolicySwitch, SessionsList, TwoFactorCard } from "./security-forms";
 
 export const metadata: Metadata = { title: "Безопасность" };
-
-function describeAgent(ua: string | null) {
-  if (!ua) return "Неизвестное устройство";
-  const browser = /Edg\//.test(ua) ? "Edge" : /YaBrowser/.test(ua) ? "Яндекс Браузер" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Браузер";
-  const os = /iPhone|iPad/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : "";
-  return [browser, os].filter(Boolean).join(" · ");
-}
 
 export default async function SecurityPage({ searchParams }: PageProps<"/settings/security">) {
   const me = await requireUser();

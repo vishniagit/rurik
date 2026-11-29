@@ -7,7 +7,7 @@ export async function login(page: Page, email = ADMIN.email, password = ADMIN.pa
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Пароль").fill(password);
-  await page.getByRole("button", { name: "Войти" }).click();
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard/);
 }
 

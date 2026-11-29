@@ -20,6 +20,7 @@ import { appLink } from "@/server/notify";
 import { transcribe } from "./transcribe";
 import { EXTRA_COMMANDS, registerExtra } from "./extra";
 import { handleVoice, voiceButton } from "./voice";
+import { answerLogin, offerLogin } from "./login";
 
 let bot: Bot | null = null;
 let currentToken: string | null = null;
@@ -201,15 +202,39 @@ function buildBot(token: string, proxy: string | null) {
   b.command("start", async (ctx) => {
     if (ctx.chat.type !== "private") return void ctx.reply("Подключать Telegram можно только в личном чате с ботом.");
     const code = ctx.match?.trim();
+    if (code?.startsWith("login_")) {
+      const id = code.slice(6);
+      const offer = await offerLogin(ctx.chat.id, id);
+      if (!offer.options) return void ctx.reply(offer.text);
+      const kb = new InlineKeyboard();
+      for (const n of offer.options) kb.text(String(n), `lg:${id}:${n}`);
+      return void ctx.reply(offer.text, { reply_markup: kb.row().text("Это не я", `lg:${id}:no`) });
+    }
     if (code) {
       const [row] = await db.select().from(telegramLinkCode).where(eq(telegramLinkCode.code, code));
       if (!row || row.expiresAt < new Date()) return void ctx.reply("Код устарел. Получите новую ссылку в Рюрике: Настройки → Профиль → Telegram.");
+      const [target] = await db.select({ banned: user.banned }).from(user).where(eq(user.id, row.userId));
+      if (!target || target.banned) return void ctx.reply("Учётная запись отключена. Обратитесь к администратору.");
+      // A link sent by someone else must not quietly move this chat to their account.
+      const current = await linkedUser(ctx.chat.id);
+      if (current && current.userId !== row.userId) return void ctx.reply(`Этот Telegram уже привязан к учётной записи «${current.name}». Если это нужно изменить, сначала отключите его: Настройки → Профиль → Telegram.`);
+      const [previous] = await db.select({ chatId: telegramAccount.chatId }).from(telegramAccount).where(eq(telegramAccount.userId, row.userId));
+      if (previous && previous.chatId !== ctx.chat.id) {
+        await ctx.api.sendMessage(previous.chatId, "⚠️ К вашей учётной записи в Рюрике привязан другой Telegram, этот отключён. Если это сделали не вы, сообщите администратору.").catch(() => undefined);
+      }
       await db.delete(telegramAccount).where(eq(telegramAccount.chatId, ctx.chat.id));
       await db.insert(telegramAccount).values({ userId: row.userId, chatId: ctx.chat.id, username: ctx.from?.username, firstName: ctx.from?.first_name })
         .onConflictDoUpdate({ target: telegramAccount.userId, set: { chatId: ctx.chat.id, username: ctx.from?.username, firstName: ctx.from?.first_name, linkedAt: new Date() } });
       await db.delete(telegramLinkCode).where(eq(telegramLinkCode.userId, row.userId));
       const [u] = await db.select({ name: user.name }).from(user).where(eq(user.id, row.userId));
-      return void ctx.reply(`Готово, ${u?.name ?? ""}! Telegram подключён к Рюрику.\n\nПрисылайте сюда текст, голосовые, фото и файлы о клиентах — я разберу и разложу по карточкам. Команды: /task — поставить задачу, /today — дела на сегодня, /help — все возможности.`);
+      // The link also opens the door to the web app, so the owner and (for invitations) the admins are told.
+      const who = `${ctx.from?.first_name ?? ""}${ctx.from?.username ? ` (@${ctx.from.username})` : ""}`;
+      const { notifyUsers, adminIds } = await import("@/server/notify");
+      const invite = code.startsWith("inv");
+      await notifyUsers(invite ? await adminIds() : [row.userId], "assigned",
+        `🔗 К учётной записи «${esc(u?.name ?? "")}» привязан Telegram: ${esc(who)}${invite ? " (по приглашению)" : ""}`, invite ? "/settings/users" : "/settings").catch(() => undefined);
+      const site = (await getSetting("telegram")).value.webLogin ? `\n\nВход на сайт: ${process.env.APP_URL ?? ""} → «Войти через Telegram» (нужен VPN).` : "";
+      return void ctx.reply(`Готово, ${u?.name ?? ""}! Telegram подключён к Рюрику.${site}\n\nПрисылайте сюда текст, голосовые, фото и файлы о клиентах — я разберу и разложу по карточкам. Команды: /task — поставить задачу, /today — дела на сегодня, /help — все возможности.`);
     }
     const linked = await linkedUser(ctx.chat.id);
     return void ctx.reply(linked ? "Вы уже подключены. /help — что я умею." : "Это бот Рюрика. Чтобы подключиться, откройте Рюрик → Настройки → Профиль → «Подключить Telegram».");
@@ -226,6 +251,14 @@ function buildBot(token: string, proxy: string | null) {
     "• ? вопрос (или /ask вопрос) — спросить помощника: «? кто должен больше всех», «? что с Ромашкой»",
     "• Уведомления о письмах, задачах и встречах настраиваются в профиле Рюрика.",
   ].join("\n")));
+
+  // Before the access check below: signing in must work even while two-factor enrolment is still required.
+  b.callbackQuery(/^lg:([A-Za-z0-9_-]{16}):(\d{2}|no)$/, async (ctx) => {
+    if (ctx.chat?.type !== "private") return;
+    const r = await answerLogin(ctx.chat.id, ctx.match[1], ctx.match[2]);
+    await ctx.answerCallbackQuery().catch(() => undefined);
+    await ctx.editMessageText(r.text).catch(() => undefined);
+  });
 
   b.use(async (ctx, next) => {
     if (!ctx.chat || ctx.chat.type !== "private") return;

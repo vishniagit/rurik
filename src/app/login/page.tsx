@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Logo } from "@/components/brand/logo";
 import { getCurrentUser } from "@/lib/auth/session";
+import { telegramLoginBot } from "@/server/telegram/login";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Вход" };
@@ -23,8 +24,8 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         </div>
         <div className="rounded-2xl border bg-card p-6 shadow-sm sm:p-8">
           <h1 className="text-lg font-semibold tracking-tight">Вход в Рюрик</h1>
-          <p className="mt-1 mb-6 text-sm text-muted-foreground">Учётную запись выдаёт администратор.</p>
-          <LoginForm next={nextPath} />
+          <p className="mt-1 mb-6 text-sm text-muted-foreground">Учётную запись или приглашение в Telegram выдаёт администратор.</p>
+          <LoginForm next={nextPath} telegram={!!(await telegramLoginBot())} />
         </div>
       </div>
     </main>

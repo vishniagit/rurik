@@ -12,7 +12,7 @@ test("wrong password shows a Russian error", async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("Email").fill(ADMIN.email);
   await page.getByLabel("Пароль").fill("definitely-wrong");
-  await page.getByRole("button", { name: "Войти" }).click();
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
   await expect(page.locator("[data-slot=field-error]")).toHaveText("Неверный email или пароль.");
 });
 

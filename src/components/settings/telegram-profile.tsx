@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { Bot, ExternalLink, Send, Unlink } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { createTelegramLink, saveTelegramPrefs, sendTestTelegram, unlinkTelegram } from "@/server/telegram/actions";
@@ -38,9 +39,17 @@ export function TelegramProfile({ botUsername, linked, prefs }: { botUsername: s
             <Button variant="ghost" size="sm" onClick={() => router.refresh()}>Я подключился</Button>
           </div>
         ) : (
-          <Button className="w-fit" disabled={pending} onClick={() => start(async () => { const r = await createTelegramLink(); if (r.url) setLink(r.url); else toast.error(r.error); })}>
-            <Bot />Подключить Telegram
-          </Button>
+          <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
+            e.preventDefault();
+            const password = String(new FormData(e.currentTarget).get("password") ?? "");
+            start(async () => { const r = await createTelegramLink(password); if (r.url) setLink(r.url); else toast.error(r.error); });
+          }}>
+            <div className="grid gap-1">
+              <label htmlFor="tg-password" className="text-xs text-muted-foreground">Ваш пароль для подключения</label>
+              <Input id="tg-password" name="password" type="password" autoComplete="current-password" required className="w-60" />
+            </div>
+            <Button type="submit" disabled={pending}><Bot />Подключить Telegram</Button>
+          </form>
         )}
       </div>
     );

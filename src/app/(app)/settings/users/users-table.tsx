@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { ArrowRightLeft, Copy, KeyRound, MoreHorizontal, UserPlus, UserRoundCheck, UserRoundX } from "lucide-react";
+import { ArrowRightLeft, Copy, KeyRound, MoreHorizontal, Send, Unlink, UserPlus, X, UserRoundCheck, UserRoundX } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,8 +20,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ROLE_LABELS, type Role } from "@/lib/auth/permissions";
 import { UserAvatar } from "@/components/app/user-avatar";
 import { createUser, resetUserPassword, setUserActive, setUserRole, transferUserWork, type ActionResult } from "../actions";
+import { createTelegramInvite, revokeTelegramInvite, unlinkUserTelegram } from "@/server/telegram/actions";
 
-export type UserRow = { id: string; name: string; email: string; role: Role; active: boolean; createdAt: string };
+export type UserRow = { id: string; name: string; email: string; role: Role; active: boolean; createdAt: string; telegram: string | null; invited: boolean };
 
 const dateFmt = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Moscow" });
 
@@ -41,6 +42,7 @@ export function UsersTable({ users, meId }: { users: UserRow[]; meId: string }) 
     setSecretOpen(true);
   };
   const [pending, startTransition] = useTransition();
+  const [invite, setInvite] = useState<Invite | null>(null);
 
   const act = (fn: () => Promise<ActionResult<unknown>>) => startTransition(async () => report(await fn()));
 
@@ -79,6 +81,8 @@ export function UsersTable({ users, meId }: { users: UserRow[]; meId: string }) 
                         {!u.active ? <Badge variant="outline">Отключён</Badge> : null}
                       </div>
                       <div className="truncate text-xs text-muted-foreground">{u.email}</div>
+                      {u.telegram ? <div className="truncate text-xs text-muted-foreground">Telegram: {u.telegram}</div> : null}
+                      {u.invited ? <div className="truncate text-xs text-muted-foreground">Приглашение в Telegram ждёт</div> : null}
                       <div className="text-xs text-muted-foreground sm:hidden">{ROLE_LABELS[u.role]}</div>
                     </div>
                   </div>
@@ -114,6 +118,30 @@ export function UsersTable({ users, meId }: { users: UserRow[]; meId: string }) 
                         <KeyRound />
                         Сбросить пароль
                       </DropdownMenuItem>
+                      {u.active ? (
+                        <DropdownMenuItem onSelect={() => startTransition(async () => {
+                          const res = await createTelegramInvite(u.id);
+                          if (res.ok && res.url && res.qr) setInvite({ name: u.name, url: res.url, qr: res.qr, linked: u.telegram });
+                          else toast.error(res.error ?? "Не получилось");
+                        })}>
+                          <Send />
+                          Пригласить в Telegram
+                        </DropdownMenuItem>
+                      ) : null}
+                      {u.invited ? (
+                        <DropdownMenuItem onSelect={() => startTransition(async () => { const res = await revokeTelegramInvite(u.id); (res.ok ? toast.success : toast.error)(res.message ?? res.error ?? ""); })}>
+                          <X />
+                          Отозвать приглашение
+                        </DropdownMenuItem>
+                      ) : null}
+                      {u.telegram ? (
+                        <DropdownMenuItem onSelect={() => {
+                          if (confirm(`Отвязать Telegram у «${u.name}»?`)) startTransition(async () => { const res = await unlinkUserTelegram(u.id); (res.ok ? toast.success : toast.error)(res.message ?? res.error ?? ""); });
+                        }}>
+                          <Unlink />
+                          Отвязать Telegram
+                        </DropdownMenuItem>
+                      ) : null}
                       <DropdownMenuItem onSelect={() => setTransfer(u)}>
                         <ArrowRightLeft />
                         Передать дела…
@@ -170,6 +198,7 @@ export function UsersTable({ users, meId }: { users: UserRow[]; meId: string }) 
         onCreated={(email, password) => setSecret({ title: "Пользователь создан", email, password })}
       />
       <SecretDialog secret={secret} open={secretOpen} onClose={() => setSecretOpen(false)} />
+      {invite ? <InviteDialog invite={invite} onClose={() => setInvite(null)} /> : null}
     </div>
   );
 }
@@ -247,7 +276,7 @@ function SecretDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{secret?.title}</DialogTitle>
-          <DialogDescription>Передайте пароль пользователю. Больше он показан не будет.</DialogDescription>
+          <DialogDescription>Передайте пароль пользователю. Больше он показан не будет. Чтобы сотрудник входил через Telegram, пригласите его из меню «⋯».</DialogDescription>
         </DialogHeader>
         {secret ? <SecretValue key={secret.password} email={secret.email} password={secret.password} /> : null}
         <DialogFooter>
@@ -278,6 +307,35 @@ function SecretValue({ email, password }: { email: string; password: string }) {
         </Button>
       </div>
     </div>
+  );
+}
+
+type Invite = { name: string; url: string; qr: string; linked: string | null };
+
+function InviteDialog({ invite, onClose }: { invite: Invite; onClose: () => void }) {
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Приглашение: {invite.name}</DialogTitle>
+          <DialogDescription>
+            Отправьте ссылку лично этому человеку: кто откроет её первым, тот и получит доступ под этим именем. Действует 72 часа, один раз.
+            {invite.linked ? ` Сейчас привязан ${invite.linked} — приглашение заменит его.` : ""}
+          </DialogDescription>
+        </DialogHeader>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={invite.qr} alt="QR-код приглашения" width={180} height={180} className="justify-self-center rounded-lg bg-white p-1" />
+        <Input readOnly value={invite.url} aria-label="Ссылка приглашения" data-testid="invite-link" onFocus={(e) => e.currentTarget.select()} />
+        <DialogFooter>
+          <Button variant="outline" onClick={() => {
+            // Over plain http (the VPN address) the clipboard API is missing.
+            if (!navigator.clipboard) return void toast.error("Выделите ссылку и скопируйте вручную");
+            void navigator.clipboard.writeText(invite.url).then(() => toast.success("Ссылка скопирована"));
+          }}><Copy />Копировать</Button>
+          <Button onClick={onClose}>Готово</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

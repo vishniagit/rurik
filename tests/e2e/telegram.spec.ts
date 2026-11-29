@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { login } from "./helpers";
+import { ADMIN, login } from "./helpers";
 
 const TG = "http://127.0.0.1:3198";
 const TOKEN = "123456789:AAH-test-token-abcdefghijklmnopqrstu";
@@ -38,6 +38,10 @@ test("telegram bot: link account, text and voice intake with AI, accept button, 
 
   // Link from the profile.
   await page.goto("/settings");
+  await page.getByLabel("Ваш пароль для подключения").fill("not-the-password-1");
+  await page.getByRole("button", { name: "Подключить Telegram" }).click();
+  await expect(page.getByText("Неверный пароль")).toBeVisible();
+  await page.getByLabel("Ваш пароль для подключения").fill(ADMIN.password);
   await page.getByRole("button", { name: "Подключить Telegram" }).click();
   const href = await page.getByRole("link", { name: /Открыть @ryurik_test_bot/ }).getAttribute("href");
   const code = new URL(href!).searchParams.get("start")!;

@@ -1,25 +1,28 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, ShieldCheck } from "lucide-react";
+import { Loader2, Send, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { authClient } from "@/lib/auth/client";
 import { loginErrorMessage } from "@/lib/auth/messages";
+import { TelegramStep } from "./telegram-step";
 
-export function LoginForm({ next }: { next: string }) {
+export function LoginForm({ next, telegram }: { next: string; telegram: boolean }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
-  const [step, setStep] = useState<"password" | "totp" | "backup">("password");
+  const [step, setStep] = useState<"password" | "totp" | "backup" | "telegram">("password");
   const [pending, startTransition] = useTransition();
 
-  const done = () => {
+  const done = useCallback(() => {
     router.replace(next);
     router.refresh();
-  };
+  }, [router, next]);
+  const twoFactor = useCallback(() => setStep("totp"), []);
+  const back = useCallback(() => { setError(null); setStep("password"); }, []);
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -60,6 +63,8 @@ export function LoginForm({ next }: { next: string }) {
       done();
     });
   }
+
+  if (step === "telegram") return <TelegramStep onDone={done} onTwoFactor={twoFactor} onBack={back} />;
 
   if (step !== "password") {
     return (
@@ -115,6 +120,11 @@ export function LoginForm({ next }: { next: string }) {
           {pending ? <Loader2 className="animate-spin" /> : null}
           Войти
         </Button>
+        {telegram ? (
+          <Button type="button" size="lg" variant="outline" className="w-full" onClick={() => { setError(null); setStep("telegram"); }}>
+            <Send />Войти через Telegram
+          </Button>
+        ) : null}
       </FieldGroup>
     </form>
   );

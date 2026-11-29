@@ -6,7 +6,8 @@ import { and, eq, or, isNull } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { requireRole, requireUser } from "@/lib/auth/session";
 import { db } from "@/db";
-import { user as userTable } from "@/db/schema";
+import { telegramAccount, user as userTable } from "@/db/schema";
+import { dropTelegram, dropTelegramCodes } from "@/server/telegram/revoke";
 import {
   canRemoveAdmin, changePasswordSchema, createUserSchema, generatePassword, nameSchema, roleSchema,
   toFieldErrors, type FieldErrors,
@@ -53,7 +54,10 @@ export async function changeOwnPassword(_: unknown, form: FormData): Promise<Act
   } catch (e) {
     return { ok: false, fieldErrors: { currentPassword: apiError(e, "Не удалось сменить пароль") } };
   }
-  return { ok: true, message: "Пароль изменён. Другие устройства вышли из аккаунта." };
+  const me = await requireUser();
+  await dropTelegramCodes(me.id);
+  const [linked] = await db.select({ id: telegramAccount.userId }).from(telegramAccount).where(eq(telegramAccount.userId, me.id));
+  return { ok: true, message: `Пароль изменён. Другие устройства вышли из аккаунта.${linked ? " Telegram остаётся привязанным — если подозреваете чужой доступ, отключите его ниже." : ""}` };
 }
 
 // ---------- Users (admin) ----------
@@ -95,6 +99,7 @@ export async function setUserActive(userId: string, active: boolean): Promise<Ac
       return { ok: false, error: "Нельзя отключить последнего администратора" };
     }
     await auth.api.banUser({ headers: h, body: { userId, banReason: "Отключён администратором" } });
+    await dropTelegramCodes(userId);
   } else {
     await auth.api.unbanUser({ headers: h, body: { userId } });
   }
@@ -108,7 +113,10 @@ export async function resetUserPassword(userId: string): Promise<ActionResult<{ 
   const h = await headers();
   await auth.api.setUserPassword({ headers: h, body: { userId, newPassword: password } });
   await auth.api.revokeUserSessions({ headers: h, body: { userId } });
-  return { ok: true, message: "Пароль сброшен", data: { password } };
+  // A reset means «somebody else may have had access»: Telegram sign-in goes too.
+  await dropTelegram(userId);
+  revalidatePath("/settings/users");
+  return { ok: true, message: "Пароль сброшен, Telegram отвязан", data: { password } };
 }
 
 /** Hand over everything a person was responsible for (on leave or after deactivation). */

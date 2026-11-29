@@ -12,7 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { formatDateTime } from "@/lib/format";
 import { saveTelegramSettings } from "@/server/telegram/actions";
 
-type S = { intakeEnabled: boolean; transcribeVoice: boolean; voiceCommands: boolean; whisperModel: "base" | "small" | "medium"; whisperDevice: "cpu" | "gpu" };
+type S = { intakeEnabled: boolean; transcribeVoice: boolean; voiceCommands: boolean; webLogin: boolean; whisperModel: "base" | "small" | "medium"; whisperDevice: "cpu" | "gpu" };
 const MODEL_LABEL = { base: "Быстрая (base) — качество ниже", small: "Сбалансированная (small) — рекомендуется", medium: "Точная (medium) — медленнее" };
 
 export function TelegramSettingsForm({ settings, bot, whisperBinary, models, linked, gpuAvailable }: {
@@ -48,6 +48,13 @@ export function TelegramSettingsForm({ settings, bot, whisperBinary, models, lin
                   Речь распознаётся прямо на CompDeb (whisper.cpp), никуда не отправляется.
                   {whisperBinary ? "" : " Модуль распознавания не установлен."}
                 </FieldDescription>
+              </div>
+            </Field>
+            <Field orientation="horizontal">
+              <Switch id="tg-login" checked={v.webLogin} onCheckedChange={(x) => setV({ ...v, webLogin: x })} />
+              <div>
+                <FieldLabel htmlFor="tg-login">Вход через Telegram</FieldLabel>
+                <FieldDescription>На странице входа появится кнопка: сотрудник подтверждает вход в боте, выбирая число с экрана. Двухфакторный код спрашивается так же, как при входе по паролю.</FieldDescription>
               </div>
             </Field>
             <Field orientation="horizontal">

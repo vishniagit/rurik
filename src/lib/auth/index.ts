@@ -5,6 +5,7 @@ import { admin, twoFactor } from "better-auth/plugins";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { ac, roles } from "./permissions";
+import { telegramLogin } from "./telegram-plugin";
 
 export const auth = betterAuth({
   appName: "Рюрик",
@@ -39,6 +40,9 @@ export const auth = betterAuth({
     customRules: {
       // E2E runs log in many times from one IP; production keeps the strict limit.
       "/sign-in/email": { window: 60, max: process.env.RYURIK_E2E === "1" ? 1000 : 5 },
+      // The Telegram flow: the page polls every 2 seconds, then signs in once.
+      "/telegram-login/status": false,
+      "/sign-in/username": { window: 60, max: process.env.RYURIK_E2E === "1" ? 1000 : 10 },
     },
   },
   advanced: {
@@ -58,6 +62,7 @@ export const auth = betterAuth({
       totpOptions: { digits: 6, period: 30 },
       backupCodeOptions: { amount: 10, length: 10 },
     }),
+    telegramLogin(),
     nextCookies(),
   ],
 });

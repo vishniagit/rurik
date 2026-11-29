@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { login } from "./helpers";
+import { ADMIN, login } from "./helpers";
 
 const TG = "http://127.0.0.1:3198";
 const TOKEN = "123456789:AAH-test-token-abcdefghijklmnopqrstu";
@@ -40,6 +40,7 @@ async function linkTelegram(page: Page, request: APIRequestContext) {
     page.once("dialog", (d) => void d.accept());
     await page.locator('[data-slot="card"]').filter({ hasText: "Подключён как" }).getByRole("button", { name: "Отключить" }).click();
   }
+  await page.getByLabel("Ваш пароль для подключения").fill(ADMIN.password);
   await page.getByRole("button", { name: "Подключить Telegram" }).click();
   const href = await page.getByRole("link", { name: /Открыть @ryurik_test_bot/ }).getAttribute("href");
   const code = new URL(href!).searchParams.get("start")!;

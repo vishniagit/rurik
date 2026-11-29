@@ -1,6 +1,6 @@
 import nodemailer from "nodemailer";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { login } from "./helpers";
+import { ADMIN, login } from "./helpers";
 
 const MAILBOX = "sales@ryurik.test";
 const AI_KEY = "sk-ant-test-key-0123456789abcdefghij";
@@ -266,6 +266,7 @@ test("voice control: a spoken command is confirmed by a button and creates a tas
     page.once("dialog", (d) => void d.accept());
     await unlink.click();
   }
+  await card.getByLabel("Ваш пароль для подключения").fill(ADMIN.password);
   await connect.click();
   const href = await page.getByRole("link", { name: /Открыть @ryurik_test_bot/ }).getAttribute("href");
   const code = new URL(href!).searchParams.get("start")!;
