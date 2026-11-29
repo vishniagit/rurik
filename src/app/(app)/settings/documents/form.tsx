@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { HardDrive, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,35 +9,15 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { formatSize } from "@/components/documents/doc-icon";
 import { saveDocumentSettings } from "@/server/documents/actions";
 
-export function DocumentSettingsForm({ settings, stats }: {
-  settings: { maxUploadMb: number; ocrEnabled: boolean; ocrLangs: string };
-  stats: { files: number; bytes: number; dir: string; free: number | null; total: number | null };
-}) {
+export function DocumentSettingsForm({ settings }: { settings: { maxUploadMb: number; ocrEnabled: boolean; ocrLangs: string } }) {
   const [ocr, setOcr] = useState(settings.ocrEnabled);
   const [langs, setLangs] = useState(settings.ocrLangs);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, start] = useTransition();
-  const used = stats.total && stats.free !== null ? (stats.total - stats.free) / stats.total : null;
   return (
     <div className="grid gap-4">
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2"><HardDrive className="size-5" />Хранилище</CardTitle>
-          <CardDescription>Файлы лежат на CompDeb в {stats.dir}</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3 text-sm">
-          <div>{stats.files} {stats.files === 1 ? "файл" : "файлов"} (с версиями) · {formatSize(stats.bytes)}</div>
-          {used !== null ? (
-            <div className="grid gap-1.5">
-              <div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(used * 100)}%` }} /></div>
-              <div className="text-xs text-muted-foreground">Свободно на диске: {formatSize(stats.free!)} из {formatSize(stats.total!)}</div>
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
       <Card>
         <form onSubmit={(e) => {
           e.preventDefault();

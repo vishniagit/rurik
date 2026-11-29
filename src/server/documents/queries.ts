@@ -1,9 +1,10 @@
 import "server-only";
-import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { client, deal, document, documentVersion, folder, inboxItem, mailMessage, user } from "@/db/schema";
+import { currentHiddenFolders, documentFolderVisible } from "./folders";
 
-export type DocFilters = { q?: string; folder?: string; clientId?: string; kind?: string };
+export type DocFilters = { q?: string; folder?: string; clientId?: string; kind?: string; consultationId?: string };
 
 const KIND_SQL: Record<string, SQL> = {
   pdf: sql`${document.mime} = 'application/pdf'`,
@@ -17,8 +18,13 @@ export async function listDocuments(f: DocFilters) {
   const { currentScope, clientIdVisible } = await import("@/server/scope");
   const scope = await currentScope();
   if (scope) where.push(clientIdVisible(document.clientId, scope.owner)!);
+  const hidden = documentFolderVisible(await currentHiddenFolders());
+  if (hidden) where.push(hidden);
   if (f.folder === "none") where.push(isNull(document.folderId));
-  else if (f.folder && /^[0-9a-f-]{36}$/.test(f.folder)) where.push(eq(document.folderId, f.folder));
+  else if (f.folder === "suggested") where.push(isNull(document.clientId), sql`${document.suggestedClientId} is not null`);
+  // A folder shows everything inside it, subfolders included.
+  else if (f.folder && /^[0-9a-f-]{36}$/.test(f.folder)) where.push(sql`${document.folderId} in (select id from folder where id = ${f.folder} or parent_id = ${f.folder})`);
+  if (f.consultationId) where.push(eq(document.consultationId, f.consultationId));
   if (f.clientId) where.push(eq(document.clientId, f.clientId));
   if (f.kind && KIND_SQL[f.kind]) where.push(KIND_SQL[f.kind]);
   let rank: SQL | undefined;
@@ -33,7 +39,11 @@ export async function listDocuments(f: DocFilters) {
     .select({
       id: document.id, title: document.title, mime: document.mime, size: document.size, version: document.version, hasThumb: document.hasThumb,
       textStatus: document.textStatus, folderId: document.folderId, clientId: document.clientId, clientName: client.name, source: document.source,
-      createdAt: document.createdAt, authorName: user.name, pages: document.pages,
+      createdAt: document.createdAt, authorName: user.name, pages: document.pages, summary: document.summary,
+      // The reason may quote another manager's client.
+      linkReason: scope ? sql<string | null>`case when ${document.clientId} is null and ${document.suggestedClientId} not in (select id from client where owner_id = ${scope.owner}) then null else ${document.linkReason} end` : document.linkReason,
+      folderName: sql<string | null>`(select f.name from folder f where f.id = ${document.folderId})`,
+      suggestedName: sql<string | null>`(select c.name from client c where c.id = ${document.suggestedClientId}${scope ? sql` and c.owner_id = ${scope.owner}` : sql``})`,
       snippet: f.q?.trim()
         ? sql<string | null>`ts_headline('russian', coalesce(${document.textContent}, ''), websearch_to_tsquery('russian', ${f.q.trim()}), 'MaxFragments=1,MaxWords=18,MinWords=6,StartSel=«,StopSel=»')`
         : sql<string | null>`null`,
@@ -46,13 +56,42 @@ export async function listDocuments(f: DocFilters) {
     .limit(300);
 }
 
+/** Folders this person may see; for managers limited to their clients, only those clients' folders. */
 export async function listFolders() {
+  const [hidden, { currentScope }] = await Promise.all([currentHiddenFolders(), import("@/server/scope")]);
+  const scope = await currentScope();
+  const where: SQL[] = [];
+  if (hidden.length) where.push(notInArray(folder.id, hidden));
+  if (scope) where.push(sql`(${folder.clientId} is null or ${folder.clientId} in (select id from client where owner_id = ${scope.owner}))`);
   return db
-    .select({ id: folder.id, name: folder.name, parentId: folder.parentId, count: sql<number>`count(${document.id})::int` })
+    .select({
+      id: folder.id, name: folder.name, parentId: folder.parentId, kind: folder.kind, clientId: folder.clientId,
+      access: folder.access, accessUserIds: folder.accessUserIds, count: sql<number>`count(${document.id})::int`,
+    })
     .from(folder)
     .leftJoin(document, and(eq(document.folderId, folder.id), isNull(document.deletedAt)))
+    .where(where.length ? and(...where) : undefined)
     .groupBy(folder.id)
     .orderBy(asc(folder.name));
+}
+
+export async function suggestedCount() {
+  const where: SQL[] = [isNull(document.deletedAt), isNull(document.clientId), sql`${document.suggestedClientId} is not null`];
+  const hidden = documentFolderVisible(await currentHiddenFolders());
+  if (hidden) where.push(hidden);
+  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(document).where(and(...where));
+  return r.n;
+}
+
+export async function listTrash() {
+  const { currentScope, clientIdVisible } = await import("@/server/scope");
+  const scope = await currentScope();
+  const where: SQL[] = [sql`${document.deletedAt} is not null`];
+  if (scope) where.push(clientIdVisible(document.clientId, scope.owner)!);
+  const hidden = documentFolderVisible(await currentHiddenFolders());
+  if (hidden) where.push(hidden);
+  return db.select({ id: document.id, title: document.title, size: document.size, deletedAt: document.deletedAt, clientName: client.name })
+    .from(document).leftJoin(client, eq(client.id, document.clientId)).where(and(...where)).orderBy(desc(document.deletedAt)).limit(500);
 }
 
 export async function getDocument(id: string) {
@@ -69,7 +108,15 @@ export async function getDocument(id: string) {
     .leftJoin(user, eq(user.id, documentVersion.createdBy))
     .where(eq(documentVersion.documentId, id))
     .orderBy(desc(documentVersion.version));
-  return { ...d.document, clientName: d.clientName, authorName: d.authorName, versions };
+  const [suggested] = d.document.suggestedClientId
+    ? await db.select({ name: client.name, ownerId: client.ownerId }).from(client).where(eq(client.id, d.document.suggestedClientId)) : [];
+  const { currentScope } = await import("@/server/scope");
+  const scope = await currentScope();
+  const foreign = !!scope && !!suggested && suggested.ownerId !== scope.owner;
+  return {
+    ...d.document, clientName: d.clientName, authorName: d.authorName, versions,
+    suggestedName: foreign ? null : suggested?.name ?? null, linkReason: foreign ? null : d.document.linkReason,
+  };
 }
 
 export async function storageStats() {

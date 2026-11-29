@@ -60,7 +60,7 @@ export function BackupsView({ settings, backups, dir }: { settings: S; backups: 
       <Card>
         <CardHeader>
           <CardTitle>Копии</CardTitle>
-          <CardDescription>Восстановление: <code className="text-xs">docker exec -i ryurik-dev-postgres-1 pg_restore -U ryurik -d ryurik --clean &lt; db.dump</code>, файлы — rsync из папки files обратно в /srv/ryurik/files.</CardDescription>
+          <CardDescription>Восстановление: <code className="text-xs">docker exec -i ryurik-dev-postgres-1 pg_restore -U ryurik -d ryurik --clean &lt; db.dump</code>, файлы — rsync из папки files обратно в хранилище (путь указан в «Хранилище и документы»).</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-1 text-sm">
           {backups.length === 0 ? <p className="text-muted-foreground">Копий пока нет</p> : backups.map((b) => (

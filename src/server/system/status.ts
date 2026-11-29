@@ -6,7 +6,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { mailAccount, mailSyncState } from "@/db/schema";
 import { queue, redisConnection } from "@/lib/queue";
-import { FILES_DIR } from "@/server/documents/storage";
+import { filesDir } from "@/server/documents/storage";
 
 import { HEARTBEAT_KEY } from "./heartbeat";
 
@@ -28,7 +28,7 @@ export async function systemStatus() {
       queue().getJobCounts("waiting", "active", "delayed", "failed", "completed"),
       queue().getFailed(0, 9),
       db.execute<{ size: string }>(sql`select pg_size_pretty(pg_database_size(current_database())) as size`),
-      statfs(FILES_DIR).catch(() => null),
+      statfs(filesDir()).catch(() => null),
       db.select({ email: mailAccount.email, folder: mailSyncState.folder, syncedAt: mailSyncState.syncedAt, error: mailSyncState.error })
         .from(mailSyncState).innerJoin(mailAccount, sql`${mailAccount.id} = ${mailSyncState.accountId}`),
       gitCommit(),

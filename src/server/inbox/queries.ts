@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { client, document, inboxItem, user } from "@/db/schema";
+import { currentHiddenFolders, documentFolderVisible } from "@/server/documents/folders";
 
 export type InboxView = "new" | "done" | "dismissed";
 
@@ -38,7 +39,8 @@ export async function getInboxItem(id: string, accountIds: string[]) {
     .where(and(eq(inboxItem.id, id), visibleInboxWhere(accountIds)));
   if (!row) return null;
   const docs = row.item.documentIds.length
-    ? await db.select({ id: document.id, title: document.title, mime: document.mime, hasThumb: document.hasThumb, size: document.size }).from(document).where(inArray(document.id, row.item.documentIds))
+    ? await db.select({ id: document.id, title: document.title, mime: document.mime, hasThumb: document.hasThumb, size: document.size }).from(document)
+        .where(and(inArray(document.id, row.item.documentIds), documentFolderVisible(await currentHiddenFolders())))
     : [];
   return { ...row.item, clientName: row.clientName, userName: row.userName, docs };
 }

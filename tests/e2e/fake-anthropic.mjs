@@ -102,6 +102,15 @@ createServer((req, res) => {
       const body = JSON.parse(raw || "{}");
       const sys = typeof body.system === "string" ? body.system : (body.system ?? []).map((b) => b.text).join("\n");
       if (Array.isArray(body.tools) && body.tools.length && /помощник в CRM «Рюрик»/.test(sys)) return send(200, assistantReply(body));
+      if (/раскладываешь файлы/.test(sys)) {
+        // «Про клиента: <название>. точно|неуверен» in the file decides the answer.
+        const said = String(body.messages?.[0]?.content ?? "");
+        const list = /Клиенты \(JSON\):\n(\[.*?\])\n/s.exec(said);
+        const hint = /Про клиента: ([^.\n]+)\. (точно|неуверен)/.exec(said);
+        const hit = hint && list ? JSON.parse(list[1]).find((c) => c.name.startsWith(hint[1])) : null;
+        const confidence = hit ? (hint[2] === "точно" ? 0.95 : 0.55) : 0;
+        return send(200, plain(body.model, JSON.stringify({ clientId: hit?.id ?? null, confidence, reason: hit ? "по смыслу текста" : "клиент не назван", summary: "Сводка файла для проверки.", category: /консультац/i.test(said) ? "Консультации" : "Материалы" })));
+      }
       if (/разбираешь голосовые команды/.test(sys)) return send(200, plain(body.model, JSON.stringify(voiceReply)));
       if (/пишешь ответы клиентам/.test(sys)) {
         const said = String(body.messages?.[0]?.content ?? "");

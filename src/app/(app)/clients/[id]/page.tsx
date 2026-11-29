@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
 import { activeUsers, clientOptions, dictionary, getClient, listStages } from "@/server/crm";
-import { listDocuments } from "@/server/documents/queries";
+import { listDocuments, listFolders } from "@/server/documents/queries";
 import { listThreads, mailAccountsForUser } from "@/server/mail/queries";
 import { visibleAccountIds } from "@/server/mail/access";
 import { ClientCard } from "./client-card";
@@ -42,7 +42,8 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
       clients={clients}
       threads={threads.map((t) => ({ id: t.id, subject: t.subject, lastFrom: t.lastFrom, lastSnippet: t.lastSnippet, lastMessageAt: t.lastMessageAt.toISOString(), unreadCount: t.unreadCount, messageCount: t.messageCount }))}
       mailAccounts={accounts.map((a) => ({ id: a.id, email: a.email }))}
-      documents={docs.map((d) => ({ id: d.id, title: d.title, mime: d.mime, size: d.size, hasThumb: d.hasThumb, createdAt: d.createdAt.toISOString() }))}
+      documents={docs.map((d) => ({ id: d.id, title: d.title, mime: d.mime, size: d.size, hasThumb: d.hasThumb, createdAt: d.createdAt.toISOString(), folderName: d.folderName }))}
+      folderId={(await listFolders()).find((f) => f.kind === "client" && f.clientId === c.id)?.id ?? null}
       client={{
         id: c.id, kind: c.kind, name: c.name, legalName: c.legalName, inn: c.inn, kpp: c.kpp, ogrn: c.ogrn, phone: c.phone, email: c.email,
         website: c.website, address: c.address, description: c.description, status: c.status, source: c.source, tags: c.tags,

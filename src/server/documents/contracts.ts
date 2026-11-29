@@ -59,14 +59,21 @@ export async function analyzeContract(documentId: string, opts: { force?: boolea
     source: "ai", checkedAt: new Date().toISOString(),
   };
   let clientId = d.clientId;
-  if (!clientId && terms.counterpartyInn) {
+  // As with any automatic link: only files our own people put in.
+  if (!clientId && terms.counterpartyInn && (d.source === "upload" || (d.source === "telegram" && d.createdBy))) {
     const [c] = await db.select({ id: client.id }).from(client).where(and(eq(client.inn, terms.counterpartyInn), isNull(client.deletedAt)));
     clientId = c?.id ?? null;
   }
   const endChanged = (d.contract?.endsOn ?? null) !== terms.endsOn;
-  await db.update(document).set({ contract: terms, contractEnd: terms.endsOn, clientId, ...(endChanged ? { contractRemindedAt: null } : {}) }).where(eq(document.id, documentId));
+  await db.update(document).set({ contract: terms, contractEnd: terms.endsOn, ...(endChanged ? { contractRemindedAt: null } : {}) }).where(eq(document.id, documentId));
+  // Only into an empty place: a link made while Claude was reading stays.
+  if (clientId && !d.clientId) await db.update(document).set({ clientId }).where(and(eq(document.id, documentId), isNull(document.clientId)));
+  const { fileDocument } = await import("./folders");
+  await fileDocument(documentId);
   if (clientId && terms.endsOn) {
-    await logActivity({ clientId, type: "contract_terms", summary: `Договор «${d.title}» действует до ${terms.endsOn.split("-").reverse().join(".")}`, refType: "document", refId: documentId });
+    const { timelineTitle } = await import("./folders");
+    const [now] = await db.select({ folderId: document.folderId }).from(document).where(eq(document.id, documentId));
+    await logActivity({ clientId, type: "contract_terms", summary: `Договор «${await timelineTitle(now?.folderId, d.title)}» действует до ${terms.endsOn.split("-").reverse().join(".")}`, refType: "document", refId: documentId });
   }
   return { contract: true, endsOn: terms.endsOn };
 }
@@ -85,12 +92,15 @@ export async function contractsTick() {
     const end = d.contractEnd!;
     const days = Math.round((new Date(`${end}T12:00:00Z`).getTime() - new Date(`${today}T12:00:00Z`).getTime()) / 86_400_000);
     const { adminIds } = await import("@/server/notify");
-    const who = ownerId ?? d.createdBy ?? (await adminIds())[0] ?? null;
+    // A contract in a closed folder is announced to admins only, and gets no task that others could read.
+    const { isRestricted } = await import("./folders");
+    const closed = await isRestricted(d.folderId);
+    const who = closed ? (await adminIds())[0] ?? null : ownerId ?? d.createdBy ?? (await adminIds())[0] ?? null;
     const auto = d.contract?.autoRenewal ? " (продлевается автоматически" + (d.contract.noticeDays ? `, уведомить за ${d.contract.noticeDays} дн.` : "") + ")" : "";
-    await notifyUsers([who], "assigned", `📄 Через ${days} дн. заканчивается договор <b>${escHtml(d.title)}</b>${clientName ? ` — ${escHtml(clientName)}` : ""}${escHtml(auto)}`, `/documents/${d.id}`).catch(() => undefined);
+    await notifyUsers(closed ? await adminIds() : [who], "assigned", `📄 Через ${days} дн. заканчивается договор <b>${escHtml(d.title)}</b>${clientName ? ` — ${escHtml(clientName)}` : ""}${escHtml(auto)}`, `/documents/${d.id}`).catch(() => undefined);
     const title = `Продлить или закрыть договор «${d.title}»`.slice(0, 300);
     const [openTask] = await db.select({ id: task.id }).from(task).where(and(eq(task.title, title), eq(task.status, "open"))).limit(1);
-    if (!d.contractRemindedAt && !openTask) {
+    if (!d.contractRemindedAt && !openTask && !closed) {
       await db.insert(task).values({
         title, description: `Действует до ${end.split("-").reverse().join(".")}${auto}`,
         dueAt: moscowToUtc(addDays(end, -7) < today ? today : addDays(end, -7), "23:59"), assigneeId: who, clientId: d.clientId, dealId: d.dealId, priority: "high",
@@ -108,6 +118,9 @@ export async function listContracts(filter: "active" | "expiring" | "expired" | 
   const { currentScope, clientIdVisible } = await import("@/server/scope");
   const scope = await currentScope();
   if (scope) where.push(clientIdVisible(document.clientId, scope.owner)!);
+  const { currentHiddenFolders, documentFolderVisible } = await import("./folders");
+  const hidden = documentFolderVisible(await currentHiddenFolders());
+  if (hidden) where.push(hidden);
   if (filter === "active") where.push(or(isNull(document.contractEnd), gte(document.contractEnd, today))!);
   if (filter === "expiring") where.push(gte(document.contractEnd, today), lte(document.contractEnd, addDays(today, 30)));
   if (filter === "expired") where.push(sql`${document.contractEnd} < ${today}`);

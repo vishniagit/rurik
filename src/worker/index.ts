@@ -28,6 +28,8 @@ const worker = new Worker(
 worker.on("completed", (job, res) => console.log(`[ok] ${job.name} ${job.id}`, res ? JSON.stringify(res).slice(0, 200) : ""));
 worker.on("failed", (job, err) => console.error(`[fail] ${job?.name} ${job?.id}: ${err.message}`));
 
+void import("@/server/documents/location").then((m) => m.forgetInterruptedMove()).catch((e) => console.error("storage move state", e));
+
 registerSchedules(queue())
   .then(() => console.log("Рюрик worker started"))
   .catch((e) => console.error("schedule registration failed", e));

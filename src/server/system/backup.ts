@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { spawn } from "node:child_process";
 import { checkStatus, getSetting, setSetting } from "@/lib/settings/store";
-import { FILES_DIR } from "@/server/documents/storage";
+import { filesDir, storageAvailable } from "@/server/documents/storage";
 
 const run = promisify(execFile);
 export const BACKUP_DIR = process.env.BACKUP_DIR ?? "/srv/ryurik/backups";
@@ -53,9 +53,11 @@ export async function runBackup() {
       p.on("error", (e) => reject(new Error(`pg_dump: ${e.message}`)));
       p.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`pg_dump: ${err.slice(0, 300) || code}`))));
     });
-    if (cfg.includeFiles && existsSync(FILES_DIR)) {
+    // An unmounted disk would give an empty copy that then pushes the good ones out.
+    if (cfg.includeFiles && !storageAvailable()) throw new Error("Хранилище файлов недоступно (диск не подключён?) — копия не сделана, старые копии сохранены");
+    if (cfg.includeFiles && existsSync(filesDir())) {
       const prev = (await listBackups()).find((b) => b.name !== name && b.hasFiles && b.complete);
-      await run("rsync", ["-a", "--delete", ...(prev ? [`--link-dest=${join(BACKUP_DIR, prev.name, "files")}`] : []), `${FILES_DIR}/`, join(dir, "files") + "/"], { timeout: 3_600_000 });
+      await run("rsync", ["-a", "--delete", ...(prev ? [`--link-dest=${join(BACKUP_DIR, prev.name, "files")}`] : []), `${filesDir()}/`, join(dir, "files") + "/"], { timeout: 3_600_000 });
     }
     // Keys live in ONE separate file next to the backups (not inside each copy), so a copied backup folder alone can't decrypt secrets.
     if (existsSync(join(process.cwd(), ".env"))) {

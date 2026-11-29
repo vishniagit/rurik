@@ -115,6 +115,11 @@ export async function processDocument(documentId: string) {
     textStatus: status === "done" && !clean ? "none" : status,
     hasThumb, hasPreview, pages,
   }).where(eq(document.id, documentId));
+  // Whose file it is, what it is about, and which folder it goes to.
+  {
+    const { enqueue } = await import("@/lib/queue");
+    await enqueue("document.link", { documentId }, { jobId: `link-${documentId}-${ver.version}-${Date.now()}`, attempts: 2 }).catch(() => undefined);
+  }
   // Contracts: let Claude find the end date and amount (no-op without an AI key).
   const { looksLikeContract } = await import("./contracts");
   // Files from strangers (client bot, no client yet) don't spend Claude tokens.

@@ -4,7 +4,7 @@ import { copyFile, link, mkdir, readFile, rm, stat, writeFile } from "node:fs/pr
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { checkStatus, getSetting, setSetting, type SettingsMap } from "@/lib/settings/store";
-import { FILES_DIR } from "@/server/documents/storage";
+import { filesDir, storageAvailable } from "@/server/documents/storage";
 
 const run = promisify(execFile);
 export const KEYS_DIR = process.env.KEYS_DIR ?? "/srv/ryurik/keys";
@@ -157,8 +157,9 @@ export async function offsiteBackup(localDir: string, backupDir: string, include
     await link(join(localDir, "db.dump"), join(stage, "db.dump")).catch(() => copyFile(join(localDir, "db.dump"), join(stage, "db.dump")));
     const env = join(backupDir, "keys", "env.backup");
     if (existsSync(env)) await copyFile(env, join(stage, "env.backup"));
+    if (includeFiles && !storageAvailable()) throw new Error("Хранилище файлов недоступно — копия вне ноутбука не отправлена, старые снимки сохранены");
     await ensureRepo(v, cfg.secret);
-    const paths = [stage, ...(includeFiles && existsSync(FILES_DIR) ? [FILES_DIR] : [])];
+    const paths = [stage, ...(includeFiles && existsSync(filesDir()) ? [filesDir()] : [])];
     await restic(v, cfg.secret, ["backup", "--tag", TAG, "--host", "ryurik", "--json", "--quiet", ...paths], 6 * 3_600_000);
     await restic(v, cfg.secret, [
       "forget", "--tag", TAG, "--keep-daily", String(v.keepDaily), "--keep-weekly", String(v.keepWeekly), "--keep-monthly", String(v.keepMonthly), "--prune",

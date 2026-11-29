@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-type Target = { folderId?: string | null; clientId?: string | null; dealId?: string | null; documentId?: string | null };
+type Target = { folderId?: string | null; clientId?: string | null; dealId?: string | null; documentId?: string | null; consultationId?: string | null };
 type Progress = { name: string; pct: number };
 
 function uploadOne(file: File, target: Target, onProgress: (pct: number) => void) {

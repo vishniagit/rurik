@@ -1,22 +1,51 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, readFileSync } from "node:fs";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-export const FILES_DIR = resolve(process.env.FILES_DIR ?? "/srv/ryurik/files");
+export const DEFAULT_FILES_DIR = resolve(process.env.FILES_DIR ?? "/srv/ryurik/files");
+/** Written after a move (Настройки → Хранилище); read by the web app and the worker alike. */
+export const LOCATION_FILE = `${DEFAULT_FILES_DIR}.location`;
+/** Proves that a moved storage is really there: an unmounted disk leaves an empty folder without it. */
+export const MARKER = ".ryurik-storage";
 
-/** Absolute path for a storage key, refusing anything that escapes FILES_DIR. */
+let cached: { at: number; dir: string } | null = null;
+
+/** Where the files are now. */
+export function filesDir() {
+  if (cached && Date.now() - cached.at < 2000) return cached.dir;
+  let dir = DEFAULT_FILES_DIR;
+  try {
+    const chosen = readFileSync(/* turbopackIgnore: true */ LOCATION_FILE, "utf8").trim();
+    if (chosen) dir = resolve(chosen);
+  } catch {
+    // never moved
+  }
+  cached = { at: Date.now(), dir };
+  return dir;
+}
+
+export const forgetFilesDir = () => { cached = null; };
+
+export function storageAvailable() {
+  const dir = filesDir();
+  return dir === DEFAULT_FILES_DIR || existsSync(/* turbopackIgnore: true */ join(dir, MARKER));
+}
+
+/** Absolute path for a storage key, refusing anything that escapes the storage folder. */
 export function storagePath(key: string) {
-  const p = resolve(FILES_DIR, key);
-  if (!p.startsWith(FILES_DIR + "/")) throw new Error("bad storage key");
+  const root = filesDir();
+  const p = resolve(/* turbopackIgnore: true */ root, key);
+  if (!p.startsWith(root + "/")) throw new Error("bad storage key");
   return p;
 }
 export const derivedPath = (docId: string, kind: "thumb.webp" | "preview.pdf") => storagePath(`derived/${docId.slice(0, 2)}/${docId}.${kind}`);
 
 /** Stream a web ReadableStream to disk, enforcing a byte limit; returns key, size, sha256. */
 export async function saveStream(body: ReadableStream<Uint8Array> | NodeJS.ReadableStream, maxBytes: number) {
+  if (!storageAvailable()) throw new Error("STORAGE_OFFLINE");
   const now = new Date();
   const key = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${randomUUID()}`;
   const final = storagePath(key);

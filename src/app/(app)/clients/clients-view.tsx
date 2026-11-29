@@ -131,7 +131,7 @@ export function ClientsView({ rows, users, sources, tags, filters, canLookup }: 
               </TableBody>
             </Table>
           </Card>
-          <div className="grid gap-2 md:hidden">
+          <div className="grid grid-cols-1 gap-2 md:hidden">
             {rows.map((r) => (
               <Link key={r.id} href={`/clients/${r.id}`} className="flex items-center gap-3 rounded-xl border bg-card p-3 active:bg-muted">
                 <KindIcon kind={r.kind} />

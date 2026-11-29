@@ -3,6 +3,7 @@ import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { billingDoc, client, deal, document, task } from "@/db/schema";
 import { getSetting } from "@/lib/settings/store";
+import { hiddenFolderIds } from "@/server/documents/folders";
 
 /**
  * When «менеджер видит только своих клиентов» is on, managers are limited to clients they own
@@ -66,6 +67,8 @@ export async function billingInScope(me: { id: string; role: string }, docId: st
 }
 
 export async function documentInScope(me: { id: string; role: string }, docId: string) {
-  const [d] = await db.select({ clientId: document.clientId }).from(document).where(eq(document.id, docId));
-  return !d || (await clientInScope(me, d.clientId));
+  const [d] = await db.select({ clientId: document.clientId, folderId: document.folderId }).from(document).where(eq(document.id, docId));
+  if (!d) return true;
+  if (d.folderId && (await hiddenFolderIds(me)).includes(d.folderId)) return false;
+  return clientInScope(me, d.clientId);
 }

@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth/session";
 import { getSetting } from "@/lib/settings/store";
 import { getConsultation } from "@/server/consulting/service";
 import { ownerScope } from "@/server/scope";
+import { listDocuments } from "@/server/documents/queries";
 import { ConsultationView } from "./view";
 
 export const metadata: Metadata = { title: "Консультация" };
@@ -18,8 +19,10 @@ export default async function ConsultationPage({ params }: PageProps<"/consultat
   const c = row.c;
   const [options, crm] = await Promise.all([consultingOptions(me.id), getSetting("crm")]);
   const msk = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow", dateStyle: "short", timeStyle: "short" }).format(c.startAt);
+  const files = await listDocuments({ consultationId: c.id });
   return (
     <ConsultationView
+      files={files.map((f) => ({ id: f.id, title: f.title, size: f.size }))}
       readOnly={me.role === "observer"} isAdmin={me.role === "admin"} options={options} noShowBillable={crm.value.noShowBillable}
       c={{
         id: c.id, clientId: c.clientId, typeId: c.typeId, consultantId: c.consultantId, date: msk.slice(0, 10), time: msk.slice(11, 16), durationMin: c.durationMin,

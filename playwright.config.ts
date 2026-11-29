@@ -18,6 +18,7 @@ const TEST_ENV = {
   KEYS_DIR: "/srv/ryurik/backups-e2e/keys-ssh",
   RESTIC_CACHE_DIR: "/srv/ryurik/backups-e2e/restic-cache",
   TELEGRAM_SYNC_MS: "2000",
+  DOCUMENTS_SYNC_MS: "3000",
   BACKUP_DIR: "/srv/ryurik/backups-e2e",
 };
 const PORT = 3100;

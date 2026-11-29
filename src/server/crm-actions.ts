@@ -368,7 +368,8 @@ export async function globalSearch(q: string) {
   if (q.trim().length < 2) return { clients: [], deals: [], tasks: [], docs: [], mail: [], billing: [], articles: [] } as Awaited<ReturnType<typeof searchEverything>>;
   const { visibleAccountIds } = await import("@/server/mail/access");
   const { ownerScope } = await import("@/server/scope");
-  return searchEverything(q, await visibleAccountIds(me), await ownerScope(me));
+  const { hiddenFolderIds } = await import("@/server/documents/folders");
+  return searchEverything(q, await visibleAccountIds(me), await ownerScope(me), await hiddenFolderIds(me));
 }
 
 // ---------------- Merge duplicate clients ----------------
@@ -396,6 +397,7 @@ export async function mergeClients(sourceId: string, targetId: string): Promise<
     await tx.update(client).set({ deletedAt: new Date() }).where(eq(client.id, sourceId));
     await logActivity({ clientId: targetId, type: "client_updated", summary: `Объединён с «${src.name}»`, actorId: me.id }, tx);
   });
+  await (await import("@/server/documents/folders")).mergeClientFolders(sourceId, targetId);
   await audit(me.id, "client.merge", "client", targetId, { from: src.name, fromId: sourceId });
   revalidateCrm(targetId);
   return { ok: true, message: `«${src.name}» объединён с «${dst.name}»` };

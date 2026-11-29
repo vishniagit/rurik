@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { ArrowLeft, Ban, Building2, CheckCircle2, Loader2, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, Ban, Building2, CheckCircle2, Loader2, Paperclip, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,14 +14,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConsultationDialog, type ConsultationInitial, type ConsultingOptions } from "@/components/consulting/consultation-dialog";
 import { billAmount, FORMAT_LABELS, formatMinutes, STATUS_LABELS } from "@/lib/consulting/labels";
 import { formatDateTime } from "@/lib/format";
+import { formatSize } from "@/components/documents/doc-icon";
+import { UploadButtons } from "@/components/documents/uploader";
 import { cancelConsultationAction, deleteConsultation, finishConsultationAction } from "@/server/consulting/actions";
 
 type C = ConsultationInitial & {
   status: "planned" | "done" | "cancelled" | "no_show"; summary: string | null; nextSteps: string | null; startAt: string; billingDocId: string | null; packageId: string | null; packageMinutes: number | null;
 };
 
-export function ConsultationView({ c, clientName, consultantName, invoiceNumber, packageTitle, options, readOnly, isAdmin, noShowBillable }: {
-  c: C; clientName: string; consultantName: string | null; invoiceNumber: string | null; packageTitle: string | null;
+export function ConsultationView({ files, c, clientName, consultantName, invoiceNumber, packageTitle, options, readOnly, isAdmin, noShowBillable }: {
+  files: { id: string; title: string; size: number }[]; c: C; clientName: string; consultantName: string | null; invoiceNumber: string | null; packageTitle: string | null;
   options: ConsultingOptions; readOnly: boolean; isAdmin: boolean; noShowBillable: boolean;
 }) {
   const router = useRouter();
@@ -90,6 +92,22 @@ export function ConsultationView({ c, clientName, consultantName, invoiceNumber,
               <Button type="submit" className="w-fit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : null}Сохранить итоги</Button>
             </form>
           )}
+        </CardContent>
+      </Card>
+      <Card data-testid="consultation-files">
+        <CardHeader className="flex flex-row items-center justify-between">
+          <div>
+            <CardTitle className="text-base">Материалы</CardTitle>
+            <CardDescription>Лежат в папке клиента, в подпапке «Консультации»</CardDescription>
+          </div>
+          {!readOnly ? <UploadButtons compact target={{ consultationId: c.id }} /> : null}
+        </CardHeader>
+        <CardContent className="grid gap-1 text-sm">
+          {files.length === 0 ? <p className="text-muted-foreground">Файлов нет</p> : files.map((f) => (
+            <Link key={f.id} href={`/documents/${f.id}`} className="-mx-2 flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/60">
+              <Paperclip className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{f.title}</span><span className="text-xs text-muted-foreground">{formatSize(f.size)}</span>
+            </Link>
+          ))}
         </CardContent>
       </Card>
       {editing ? <ConsultationDialog open onOpenChange={setEditing} options={options} initial={c} /> : null}

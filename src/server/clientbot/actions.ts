@@ -23,6 +23,7 @@ export async function sendChatMessage(chatId: string, text: string, documentId?:
   if (!(await visible(me, chatId))) return { ok: false, error: "Чат не найден" };
   const t = text.trim();
   if (!t && !documentId) return { ok: false, error: "Пустое сообщение" };
+  if (documentId && !(await (await import("@/server/scope")).documentInScope(me, documentId))) return { ok: false, error: "Нет доступа к этому файлу" };
   if (t.length > 4000) return { ok: false, error: "Слишком длинное сообщение" };
   try {
     const { sendToClient } = await import("./bot");

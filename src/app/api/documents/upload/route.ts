@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { folder } from "@/db/schema";
 import { apiUser } from "@/server/api-auth";
+import { getConsultation } from "@/server/consulting/service";
+import { hiddenFolderIds } from "@/server/documents/folders";
+import { clientInScope, dealInScope, documentInScope, ownerScope } from "@/server/scope";
 import { maxUploadBytes, storeDocument, UploadError } from "@/server/documents/service";
 
 /**
@@ -19,11 +25,27 @@ export async function POST(req: Request) {
     const v = url.searchParams.get(k);
     return v && /^[0-9a-f-]{36}$/.test(v) ? v : null;
   };
+  // Nothing may be added to a file, client, folder or deal the person cannot see.
+  const me = { id: user.id, role: user.role ?? "manager" };
+  const target = { documentId: uuid("documentId"), folderId: uuid("folderId"), clientId: uuid("clientId"), dealId: uuid("dealId"), consultationId: uuid("consultationId") };
+  let folderClient: string | null = null;
+  if (target.folderId) {
+    const [f] = await db.select({ clientId: folder.clientId }).from(folder).where(eq(folder.id, target.folderId));
+    if (!f || (await hiddenFolderIds(me)).includes(target.folderId)) return NextResponse.json({ error: "Нет доступа к этой папке" }, { status: 403 });
+    folderClient = f.clientId;
+  }
+  if (target.consultationId) {
+    const c = await getConsultation(target.consultationId, await ownerScope(me));
+    if (!c) return NextResponse.json({ error: "Нет доступа к этой консультации" }, { status: 403 });
+    target.clientId = c.c.clientId;
+    target.dealId = c.c.dealId;
+  }
+  target.clientId ??= folderClient;
+  if ((target.documentId && !(await documentInScope(me, target.documentId))) || !(await clientInScope(me, target.clientId)) || !(await dealInScope(me, target.dealId))) {
+    return NextResponse.json({ error: "Нет доступа" }, { status: 403 });
+  }
   try {
-    const id = await storeDocument({
-      stream: req.body, filename, mime: req.headers.get("content-type"), userId: user.id,
-      documentId: uuid("documentId"), folderId: uuid("folderId"), clientId: uuid("clientId"), dealId: uuid("dealId"),
-    });
+    const id = await storeDocument({ stream: req.body, filename, mime: req.headers.get("content-type"), userId: user.id, ...target });
     return NextResponse.json({ id });
   } catch (e) {
     if (e instanceof UploadError) return NextResponse.json({ error: e.message }, { status: 413 });

@@ -8,7 +8,7 @@ const PAGES = [
   "/settings/calendar", "/settings/templates", "/settings/documents", "/settings/import", "/settings/backups", "/settings/audit", "/settings/system",
   "/billing", "/billing/payments", "/billing/debts", "/billing/products", "/assistant", "/settings/security", "/settings/company",
   "/settings/automations", "/settings/alerts", "/chats", "/documents/contracts", "/mail?box=scheduled", "/mail?box=snoozed",
-  "/consultations", "/consultations?view=all", "/knowledge", "/settings/crm", "/settings/mail-rules", "/settings/network",
+  "/consultations", "/consultations?view=all", "/knowledge", "/settings/crm", "/settings/mail-rules", "/settings/network", "/documents/trash", "/documents?folder=suggested",
 ];
 
 for (const scheme of ["dark", "light"] as const) {
@@ -25,7 +25,8 @@ for (const scheme of ["dark", "light"] as const) {
       expect(res?.status(), path).toBeLessThan(400);
       await page.waitForLoadState("networkidle");
       if (errors.length) problems.push(`${path}: JS error ${errors[0]}`);
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      // Against the device width: on a phone an overflowing page widens window.innerWidth along with itself.
+      const overflow = await page.evaluate((width) => document.documentElement.scrollWidth - width, page.viewportSize()!.width);
       if (overflow > 1) problems.push(`${path}: horizontal overflow ${overflow}px`);
       const { violations } = await new AxeBuilder({ page }).analyze();
       for (const v of violations.filter((x) => ["serious", "critical"].includes(x.impact ?? ""))) {

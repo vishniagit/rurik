@@ -19,7 +19,7 @@ const GROUPS: { title: string; admin?: boolean; items: { href: string; label: st
     items: [
       { href: "/settings/crm", label: "CRM и консультации" }, { href: "/settings/company", label: "Реквизиты и документы" }, { href: "/settings/automations", label: "Автоматизации" },
       { href: "/settings/pipeline", label: "Воронка" }, { href: "/settings/calendar", label: "Календарь" }, { href: "/settings/templates", label: "Шаблоны писем" },
-      { href: "/settings/documents", label: "Документы" }, { href: "/settings/import", label: "Импорт и экспорт" },
+      { href: "/settings/documents", label: "Хранилище и документы" }, { href: "/settings/import", label: "Импорт и экспорт" },
     ],
   },
   {

@@ -49,14 +49,14 @@ const EVENT_ICONS: Record<string, React.ElementType> = {
 
 export type Registry = { director: string | null; directorPost: string | null; okved: string | null; status: string | null; checkedAt: string | null };
 
-export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline, users, stages, sources, clients, documents, threads, mailAccounts, registry, canLookup, finance }: {
+export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes, timeline, users, stages, sources, clients, documents, threads, mailAccounts, registry, canLookup, finance }: {
   me: { id: string; role: string };
   registry: Registry; canLookup: boolean;
   finance: React.ReactNode;
   client: ClientInitial & { ownerName: string | null; createdAt: string };
   contacts: Contact[]; deals: Deal[]; tasks: TaskRow[]; notes: Note[]; timeline: Ev[];
   users: Opt[]; stages: { id: string; name: string; color: string }[]; sources: string[]; clients: Opt[];
-  documents: { id: string; title: string; mime: string; size: number; hasThumb: number; createdAt: string }[];
+  documents: { id: string; title: string; mime: string; size: number; hasThumb: number; createdAt: string; folderName: string | null }[]; folderId: string | null;
   threads: { id: string; subject: string; lastFrom: string | null; lastSnippet: string | null; lastMessageAt: string; unreadCount: number; messageCount: number }[];
   mailAccounts: { id: string; email: string }[];
 }) {
@@ -194,8 +194,9 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
           </TabsContent>
           <TabsContent value="docs" className="mt-4">
             <DropZone target={{ clientId: client.id }} className="grid gap-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm text-muted-foreground">Перетащите файлы сюда или</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {folderId ? <Link href={`/documents?folder=${folderId}`} className="text-sm text-primary hover:underline">Папка клиента →</Link> : null}
+                <span className="ml-auto text-sm text-muted-foreground">Перетащите файлы сюда или</span>
                 <UploadButtons compact target={{ clientId: client.id }} />
               </div>
               {documents.length === 0 ? <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">Документов пока нет</p> : (
@@ -203,7 +204,7 @@ export function ClientCard({ me, client, contacts, deals, tasks, notes, timeline
                   {documents.map((d) => (
                     <Link key={d.id} href={`/documents/${d.id}`} className="overflow-hidden rounded-xl border bg-card hover:shadow-sm">
                       <DocThumb id={d.id} mime={d.mime} title={d.title} hasThumb={d.hasThumb} className="aspect-[4/3] border-b" />
-                      <div className="p-2"><div className="truncate text-sm font-medium">{d.title}</div><div className="text-xs text-muted-foreground">{formatSize(d.size)} · {formatDate(d.createdAt)}</div></div>
+                      <div className="p-2"><div className="truncate text-sm font-medium">{d.title}</div><div className="truncate text-xs text-muted-foreground">{d.folderName ? `${d.folderName} · ` : ""}{formatSize(d.size)} · {formatDate(d.createdAt)}</div></div>
                     </Link>
                   ))}
                 </div>

@@ -1,12 +1,13 @@
 "use server";
 
-import { clientInScope } from "@/server/scope";
+import { clientInScope, documentInScope } from "@/server/scope";
+import { isRestricted } from "@/server/documents/folders";
 
 import { revalidatePath } from "next/cache";
 import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { aiFeedback, client, inboxItem } from "@/db/schema";
+import { aiFeedback, client, document, inboxItem } from "@/db/schema";
 import { aiSuggestionSchema, type AiSuggestion } from "@/lib/ai/schema";
 import { requireRole, requireUser, requireWriter } from "@/lib/auth/session";
 import { getSetting, setSetting } from "@/lib/settings/store";
@@ -22,7 +23,13 @@ export async function addManualItem(text: string, documentIds: string[] = []): P
   const body = text.trim();
   if (!body && !documentIds.length) return { ok: false, error: "Напишите текст или приложите файл" };
   const title = body.split("\n")[0].slice(0, 120) || "Файлы для разбора";
-  const id = await createInboxItem({ source: "manual", title, body, fromLabel: me.name, userId: me.id, documentIds: z.array(z.uuid()).parse(documentIds) });
+  const ids = z.array(z.uuid()).max(30).parse(documentIds);
+  for (const docId of ids) {
+    // «Входящие» and its summary are seen by everyone, so only files open to the sender and to others go in.
+    const [d] = await db.select({ folderId: document.folderId }).from(document).where(eq(document.id, docId));
+    if (!d || !(await documentInScope(me, docId)) || (await isRestricted(d.folderId))) return { ok: false, error: "Нет доступа к одному из файлов" };
+  }
+  const id = await createInboxItem({ source: "manual", title, body, fromLabel: me.name, userId: me.id, documentIds: ids });
   rv();
   return { ok: true, id, message: "Добавлено во входящие" };
 }

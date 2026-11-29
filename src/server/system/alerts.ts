@@ -7,7 +7,7 @@ import { QUEUE, queue, redisConnection } from "@/lib/queue";
 import { getSetting } from "@/lib/settings/store";
 import { httpFetch } from "@/lib/integrations/http";
 import { escHtml } from "@/lib/html";
-import { FILES_DIR } from "@/server/documents/storage";
+import { filesDir, storageAvailable } from "@/server/documents/storage";
 import { HEARTBEAT_KEY } from "./heartbeat";
 
 export type AlertCheck = { id: string; ok: boolean; title: string; detail: string };
@@ -63,7 +63,9 @@ export async function runChecks(redis: IORedis): Promise<AlertCheck[]> {
       s.error ? s.error.slice(0, 300) : `Последняя синхронизация ${Number.isFinite(lag) ? `${Math.round(lag)} ч назад` : "не было"}`);
   }
 
-  for (const [id, path] of [["disk", FILES_DIR]] as const) {
+  add("storage", storageAvailable(), "Хранилище файлов недоступно", `Папка ${filesDir()} не подключена: файлы не открываются и не принимаются, копии не делаются.`);
+
+  for (const [id, path] of [["disk", filesDir()]] as const) {
     const fs = await statfs(path).catch(() => null);
     if (!fs) continue;
     const pct = (Number(fs.bavail) / Number(fs.blocks)) * 100;

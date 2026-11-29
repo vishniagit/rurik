@@ -16,6 +16,8 @@ export default async function globalSetup() {
   // Fresh GreenMail (test mail server) for mail specs.
   execFileSync("docker", ["compose", "-f", "compose.dev.yaml", "--env-file", ".env", "--profile", "test", "up", "-d", "--force-recreate", "greenmail", "radicale"], { stdio: "ignore" });
   rmSync(TEST_FILES, { recursive: true, force: true });
+  rmSync(`${TEST_FILES}.location`, { force: true });
+  rmSync("/srv/ryurik/storage-e2e", { recursive: true, force: true });
   rmSync("/srv/ryurik/backups-e2e", { recursive: true, force: true });
   mkdirSync(TEST_FILES, { recursive: true });
   await sql`DELETE FROM pipeline_stage WHERE name NOT IN ('Новая', 'Переговоры', 'Предложение', 'Счёт выставлен', 'Успешно', 'Проиграна')`;

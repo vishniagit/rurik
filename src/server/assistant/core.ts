@@ -16,6 +16,7 @@ import { searchEverything } from "@/server/crm";
 import { visibleAccountIds } from "@/server/mail/access";
 import { todayMsk } from "@/server/billing/service";
 import { ownerScope } from "@/server/scope";
+import { documentFolderVisible, hiddenFolderIds } from "@/server/documents/folders";
 import { clientPackages, listConsultations } from "@/server/consulting/service";
 
 export type Me = { id: string; name: string; role: string };
@@ -44,7 +45,7 @@ function buildTools(me: Me, accountIds: string[], status: AssistantStatus, propo
       inputSchema: z.object({ query: z.string().min(2).describe("Что искать: название компании, фамилия, ИНН, слово из документа") }),
       run: async ({ query }) => {
         status(`Ищу «${query}»`);
-        return out(await searchEverything(query, accountIds, scopeOwner));
+        return out(await searchEverything(query, accountIds, scopeOwner, await hiddenFolderIds(me)));
       },
     }),
     betaZodTool({
@@ -166,7 +167,7 @@ function buildTools(me: Me, accountIds: string[], status: AssistantStatus, propo
       run: async ({ documentId }) => {
         status("Читаю документ");
         const [d] = await db.select({ title: document.title, text: document.textContent, clientId: document.clientId, owner: client.ownerId }).from(document)
-          .leftJoin(client, eq(client.id, document.clientId)).where(and(eq(document.id, documentId), isNull(document.deletedAt)));
+          .leftJoin(client, eq(client.id, document.clientId)).where(and(eq(document.id, documentId), isNull(document.deletedAt), documentFolderVisible(await hiddenFolderIds(me))));
         if (!d || (scopeOwner && d.clientId && d.owner !== scopeOwner)) return "Документ не найден";
         return mask(`«${d.title}» (/documents/${documentId})\n${(d.text ?? "(текст не распознан)").slice(0, 6000)}`);
       },

@@ -100,9 +100,19 @@ export type SettingsMap = {
     secret: Record<string, never>;
   };
   documents: {
-    value: { maxUploadMb: number; ocrEnabled: boolean; ocrLangs: string };
+    value: {
+      maxUploadMb: number; ocrEnabled: boolean; ocrLangs: string;
+      /** Find the client of an unlinked file by its text, and file it. */
+      autoLink: boolean; autoLinkConfidence: number; summaries: boolean;
+      /** Subfolders of a client folder. */
+      categories: string[];
+      /** 0 = no limit. `quotas` overrides the common one per person, in MB. */
+      userQuotaMb: number; totalQuotaGb: number; quotas: Record<string, number>;
+      trashDays: number;
+    };
     secret: Record<string, never>;
   };
+  storageMove: { value: { state: "idle" | "running" | "done" | "failed"; target?: string; message?: string; at?: string }; secret: Record<string, never> };
   domain: {
     value: { domain?: string; targetIp?: string; zoneName?: string; recordId?: string; lastCheck?: CheckStatus; appliedAt?: string };
     secret: { cloudflareToken?: string };
@@ -116,7 +126,12 @@ const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
   domain: { targetIp: "10.77.0.14" },
   network: { mode: "any", allow: [] },
   netstate: { addresses: [] },
-  documents: { maxUploadMb: 200, ocrEnabled: true, ocrLangs: "rus+eng" },
+  storageMove: { state: "idle" },
+  documents: {
+    maxUploadMb: 200, ocrEnabled: true, ocrLangs: "rus+eng", autoLink: true, autoLinkConfidence: 0.85, summaries: true,
+    categories: ["Договоры", "Счета и акты", "Консультации", "Переписка", "Материалы", "Прочее"],
+    userQuotaMb: 0, totalQuotaGb: 0, quotas: {}, trashDays: 30,
+  },
   backup: { enabled: true, hour: 3, keepDays: 14, includeFiles: true },
   offsite: {
     enabled: false, type: "sftp", host: "10.10.1.88", port: 22, user: "ryurik-bk", path: "/mnt/archive/ryurik/restic", jump: "vishnia@10.77.0.2",

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { Folder, FolderOpen, FolderPlus, Inbox as InboxIcon, Loader2, MoreHorizontal, Pencil, Search, Trash2 } from "lucide-react";
+import { Check, Folder, FolderOpen, FolderPlus, Inbox as InboxIcon, Lightbulb, Loader2, Lock, MoreHorizontal, Pencil, Search, Trash2, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -12,20 +12,27 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DocThumb, formatSize } from "@/components/documents/doc-icon";
 import { DropZone, UploadButtons } from "@/components/documents/uploader";
+import { AccessDialog } from "./access-dialog";
 import { plural } from "@/lib/crm/constants";
 import { TimeAgo } from "@/components/app/time-ago";
 import { cn } from "@/lib/utils";
-import { createFolder, deleteFolder, renameFolder } from "@/server/documents/actions";
+import { answerSuggestion, createFolder, deleteFolder, renameFolder } from "@/server/documents/actions";
 
 type Doc = {
   id: string; title: string; mime: string; size: number; version: number; hasThumb: number; textStatus: string; folderId: string | null;
   clientId: string | null; clientName: string | null; source: string; createdAt: string; authorName: string | null; pages: number | null; snippet: string | null;
+  summary: string | null; suggestedName: string | null; linkReason: string | null;
 };
-type FolderRow = { id: string; name: string; parentId: string | null; count: number };
+type FolderRow = {
+  id: string; name: string; parentId: string | null; count: number;
+  kind: "custom" | "clients" | "client" | "category"; clientId: string | null; access: "all" | "admins" | "users"; accessUserIds: string[];
+};
 
-export function DocumentsView({ docs, folders, clients, filters }: {
+export function DocumentsView({ docs, folders, clients, filters, suggested, users, isAdmin, canEdit }: {
   docs: Doc[]; folders: FolderRow[]; clients: { id: string; name: string }[]; filters: { q?: string; folder?: string; kind?: string; clientId?: string };
+  suggested: number; users: { id: string; name: string }[]; isAdmin: boolean; canEdit: boolean;
 }) {
+  const [accessFor, setAccessFor] = useState<FolderRow | null>(null);
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -43,39 +50,74 @@ export function DocumentsView({ docs, folders, clients, filters }: {
   }, [q]);
 
   const currentFolder = folders.find((f) => f.id === filters.folder);
-  const target = { folderId: currentFolder?.id ?? null, clientId: filters.clientId ?? null };
+  const root = folders.find((f) => f.kind === "clients");
+  const atRoot = !!currentFolder && currentFolder.kind === "clients" && !filters.q;
+  const inClients = !!currentFolder && currentFolder.kind !== "custom";
+  const clientFolder = currentFolder?.kind === "client" ? currentFolder : currentFolder?.kind === "category" ? folders.find((f) => f.id === currentFolder.parentId) : undefined;
+  const subfolders = clientFolder ? folders.filter((f) => f.parentId === clientFolder.id) : [];
+  const withInner = (f: FolderRow) => f.count + folders.filter((x) => x.parentId === f.id).reduce((n, x) => n + x.count, 0);
+  const clientFolders = folders.filter((f) => f.kind === "client").filter((f) => !q.trim() || f.name.toLowerCase().includes(q.trim().toLowerCase()));
+  const target = { folderId: currentFolder && !atRoot ? currentFolder.id : null, clientId: filters.clientId ?? null };
   const act = (fn: () => Promise<{ ok: boolean; error?: string; message?: string }>) =>
     start(async () => { const r = await fn(); if (!r.ok) toast.error(r.error ?? "Ошибка"); else if (r.message) toast.success(r.message); router.refresh(); });
 
   return (
-    <div className="grid gap-5 md:grid-cols-[13rem_1fr]">
-      <nav aria-label="Папки" className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
+    <div className="grid grid-cols-1 gap-5 md:grid-cols-[13rem_minmax(0,1fr)]">
+      <nav aria-label="Папки" className="flex min-w-0 gap-1 overflow-x-auto md:flex-col md:overflow-visible">
         <FolderLink active={!filters.folder} onClick={() => set("folder")} icon={FolderOpen} label="Все документы" />
         <FolderLink active={filters.folder === "none"} onClick={() => set("folder", "none")} icon={InboxIcon} label="Без папки" />
-        {folders.map((f) => (
+        {suggested ? <FolderLink active={filters.folder === "suggested"} onClick={() => set("folder", "suggested")} icon={Lightbulb} label="Подсказки" count={suggested} /> : null}
+        {root ? <FolderLink active={inClients} onClick={() => set("folder", root.id)} icon={Users} label="Клиенты" /> : null}
+        {folders.filter((f) => f.kind === "custom").map((f) => (
           <div key={f.id} className="group flex shrink-0 items-center">
-            <FolderLink active={filters.folder === f.id} onClick={() => set("folder", f.id)} icon={Folder} label={f.name} count={f.count} />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" aria-label={`Папка ${f.name}: действия`}><MoreHorizontal /></Button></DropdownMenuTrigger>
-              <DropdownMenuContent>
-                <DropdownMenuItem onSelect={() => { const n = prompt("Новое название папки", f.name); if (n) act(() => renameFolder(f.id, n)); }}><Pencil />Переименовать</DropdownMenuItem>
-                <DropdownMenuItem variant="destructive" onSelect={() => confirm(`Удалить папку «${f.name}»? Файлы останутся.`) && act(() => deleteFolder(f.id))}><Trash2 />Удалить</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <FolderLink active={filters.folder === f.id} onClick={() => set("folder", f.id)} icon={f.access === "all" ? Folder : Lock} label={f.name} count={f.count} />
+            {canEdit ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" aria-label={`Папка ${f.name}: действия`}><MoreHorizontal /></Button></DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  <DropdownMenuItem onSelect={() => { const n = prompt("Новое название папки", f.name); if (n) act(() => renameFolder(f.id, n)); }}><Pencil />Переименовать</DropdownMenuItem>
+                  {isAdmin ? <DropdownMenuItem onSelect={() => setAccessFor(f)}><Lock />Доступ</DropdownMenuItem> : null}
+                  <DropdownMenuItem variant="destructive" onSelect={() => confirm(`Удалить папку «${f.name}»? Файлы останутся.`) && act(() => deleteFolder(f.id))}><Trash2 />Удалить</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
           </div>
         ))}
-        <Button variant="ghost" size="sm" className="shrink-0 justify-start text-muted-foreground" onClick={() => { const n = prompt("Название папки"); if (n) act(() => createFolder(n)); }}>
-          <FolderPlus />Новая папка
-        </Button>
+        {canEdit ? (
+          <Button variant="ghost" size="sm" className="shrink-0 justify-start text-muted-foreground" onClick={() => { const n = prompt("Название папки"); if (n) act(() => createFolder(n)); }}>
+            <FolderPlus />Новая папка
+          </Button>
+        ) : null}
+        <Link href="/documents/trash" className="flex shrink-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground md:w-full"><Trash2 className="size-4" />Корзина</Link>
       </nav>
 
       <DropZone target={target} className="flex min-w-0 flex-col gap-4">
+        {inClients && root ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <nav aria-label="Путь" className="flex flex-wrap items-center gap-1.5">
+              <button type="button" className="text-primary hover:underline" onClick={() => set("folder", root.id)}>Клиенты</button>
+              {clientFolder ? <><span aria-hidden>/</span><button type="button" className="text-primary hover:underline" onClick={() => set("folder", clientFolder.id)}>{clientFolder.name}</button></> : null}
+              {currentFolder?.kind === "category" ? <><span aria-hidden>/</span><span className="font-medium">{currentFolder.name}</span></> : null}
+            </nav>
+            {clientFolder?.clientId ? <Link href={`/clients/${clientFolder.clientId}`} className="ml-auto text-primary hover:underline">Карточка клиента →</Link> : null}
+            {isAdmin && currentFolder ? <Button variant="ghost" size="sm" onClick={() => setAccessFor(currentFolder)}><Lock />Доступ{currentFolder.access === "all" ? "" : ": ограничен"}</Button> : null}
+          </div>
+        ) : null}
+        {clientFolder && subfolders.length ? (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Подпапки">
+            {subfolders.map((f) => (
+              <Button key={f.id} variant={filters.folder === f.id ? "default" : "outline"} size="sm" onClick={() => set("folder", filters.folder === f.id ? clientFolder.id : f.id)}>
+                {f.access === "all" ? <Folder /> : <Lock />}{f.name}<span className="tabular opacity-70">{f.count}</span>
+              </Button>
+            ))}
+          </div>
+        ) : null}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Поиск по названию и тексту внутри файлов…" className="h-9 pl-8" aria-label="Поиск документов" />
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Select value={filters.kind ?? "all"} onValueChange={(v) => set("kind", v)}>
               <SelectTrigger aria-label="Тип файлов" className="h-9 w-auto"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -93,11 +135,43 @@ export function DocumentsView({ docs, folders, clients, filters }: {
             <UploadButtons target={target} />
           </div>
         </div>
-        <p className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
+        {atRoot ? (
+          clientFolders.length ? (
+            <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {clientFolders.map((f) => (
+                <li key={f.id}>
+                  <button type="button" data-testid="client-folder" onClick={() => { setQ(""); set("folder", f.id); }} className="flex w-full items-center gap-3 rounded-xl border bg-card p-3 text-left hover:bg-muted/50">
+                    {f.access === "all" ? <Folder className="size-6 shrink-0 text-primary" /> : <Lock className="size-6 shrink-0 text-primary" />}
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{f.name}</span>
+                    <span className="text-xs text-muted-foreground tabular">{withInner(f)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">Папки клиентов появятся через пару минут после добавления клиентов</p>
+        ) : null}
+        <p className={cn("flex items-center gap-2 text-sm text-muted-foreground", atRoot && "hidden")} aria-live="polite">
           {pending ? <Loader2 className="size-3.5 animate-spin" /> : null}
           {docs.length} {plural(docs.length, "документ", "документа", "документов")}{currentFolder ? ` в папке «${currentFolder.name}»` : ""} · перетащите файлы сюда, чтобы загрузить
         </p>
-        {docs.length === 0 ? (
+        {atRoot ? null : filters.folder === "suggested" && docs.length ? (
+          <ul className="grid gap-2">
+            {docs.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3" data-testid="suggestion">
+                <div className="min-w-0 flex-1">
+                  <Link href={`/documents/${d.id}`} className="block truncate text-sm font-medium hover:underline">{d.title}</Link>
+                  <div className="text-xs text-muted-foreground">Похоже на «{d.suggestedName}»{d.linkReason ? ` — ${d.linkReason}` : ""}</div>
+                </div>
+                {canEdit ? (
+                  <>
+                    <Button size="sm" onClick={() => act(() => answerSuggestion(d.id, true))}><Check />Да, это он</Button>
+                    <Button size="sm" variant="ghost" onClick={() => act(() => answerSuggestion(d.id, false))}><X />Нет</Button>
+                  </>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : docs.length === 0 ? (
           <Empty className="border border-dashed bg-card/40 py-16">
             <EmptyHeader>
               <EmptyMedia variant="icon" className="size-12 rounded-2xl bg-accent text-accent-foreground [&_svg]:size-6"><FolderOpen /></EmptyMedia>
@@ -125,6 +199,7 @@ export function DocumentsView({ docs, folders, clients, filters }: {
           </div>
         )}
       </DropZone>
+      {accessFor ? <AccessDialog folder={accessFor} users={users} onClose={() => setAccessFor(null)} /> : null}
     </div>
   );
 }

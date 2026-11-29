@@ -163,7 +163,8 @@ export async function allTags() {
 }
 
 /** Global search for the command palette: clients, deals, tasks, documents (incl. text inside), mail. */
-export async function searchEverything(q: string, accountIds: string[] = [], scopeOwner: string | null = null) {
+export async function searchEverything(q: string, accountIds: string[] = [], scopeOwner: string | null = null, hiddenFolders: string[] = []) {
+  const { documentFolderVisible } = await import("@/server/documents/folders");
   const { document, mailThread, billingDoc } = await import("@/db/schema");
   const like = `%${escapeLike(q.trim())}%`;
   const tsq = sql`websearch_to_tsquery('russian', ${q.trim()})`;
@@ -178,7 +179,7 @@ export async function searchEverything(q: string, accountIds: string[] = [], sco
     db.select({ id: task.id, title: task.title, clientId: task.clientId }).from(task).where(and(eq(task.status, "open"), ilike(task.title, like),
       scopeOwner ? sql`(${task.clientId} is null or ${task.clientId} in (select id from client where owner_id = ${scopeOwner}))` : undefined)).limit(5),
     db.select({ id: document.id, title: document.title }).from(document)
-      .where(and(isNull(document.deletedAt), scopeOwner ? sql`(${document.clientId} is null or ${document.clientId} in (select id from client where owner_id = ${scopeOwner}))` : undefined, or(ilike(document.title, like), sql`to_tsvector('russian', coalesce(${document.title}, '') || ' ' || coalesce(${document.textContent}, '')) @@ ${tsq}`)))
+      .where(and(isNull(document.deletedAt), documentFolderVisible(hiddenFolders), scopeOwner ? sql`(${document.clientId} is null or ${document.clientId} in (select id from client where owner_id = ${scopeOwner}))` : undefined, or(ilike(document.title, like), sql`to_tsvector('russian', coalesce(${document.title}, '') || ' ' || coalesce(${document.textContent}, '')) @@ ${tsq}`)))
       .orderBy(desc(document.createdAt)).limit(5),
     db.select({ id: mailThread.id, subject: mailThread.subject, lastFrom: mailThread.lastFrom }).from(mailThread)
       .where(and(accountIds.length ? inArray(mailThread.accountId, accountIds) : sql`false`, or(ilike(mailThread.subject, like), ilike(mailThread.lastFrom, like)))).orderBy(desc(mailThread.lastMessageAt)).limit(5),
@@ -193,6 +194,7 @@ export async function searchEverything(q: string, accountIds: string[] = [], sco
 
 export async function getDeal(id: string, accountIds: string[] = [], scopeOwner: string | null = null) {
   const { calendarEvent, document, mailThread } = await import("@/db/schema");
+  const { currentHiddenFolders, documentFolderVisible } = await import("@/server/documents/folders");
   const [d] = await db
     .select({ deal, clientName: client.name, stageName: pipelineStage.name, stageColor: pipelineStage.color, stageKind: pipelineStage.kind, ownerName: user.name })
     .from(deal)
@@ -205,7 +207,7 @@ export async function getDeal(id: string, accountIds: string[] = [], scopeOwner:
     db.select({ task, assigneeName: user.name }).from(task).leftJoin(user, eq(user.id, task.assigneeId)).where(eq(task.dealId, id)).orderBy(asc(task.status), sql`${task.dueAt} asc nulls last`),
     db.select().from(calendarEvent).where(eq(calendarEvent.dealId, id)).orderBy(desc(calendarEvent.startAt)),
     db.select({ id: document.id, title: document.title, mime: document.mime, size: document.size, hasThumb: document.hasThumb, createdAt: document.createdAt })
-      .from(document).where(and(eq(document.dealId, id), isNull(document.deletedAt))).orderBy(desc(document.createdAt)),
+      .from(document).where(and(eq(document.dealId, id), isNull(document.deletedAt), documentFolderVisible(await currentHiddenFolders()))).orderBy(desc(document.createdAt)),
     db.select({ note, authorName: user.name }).from(note).leftJoin(user, eq(user.id, note.createdBy)).where(eq(note.dealId, id)).orderBy(desc(note.createdAt)),
     db.select({ activity, actorName: user.name }).from(activity).leftJoin(user, eq(user.id, activity.actorId)).where(eq(activity.dealId, id)).orderBy(desc(activity.createdAt)).limit(100),
     db.select({ id: mailThread.id, subject: mailThread.subject, lastMessageAt: mailThread.lastMessageAt, lastFrom: mailThread.lastFrom })

@@ -11,13 +11,33 @@ export type ContractTerms = {
   source: "ai" | "manual"; checkedAt: string;
 };
 
-export const folder = pgTable("folder", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  name: text("name").notNull(),
-  parentId: uuid("parent_id").references((): AnyPgColumn => folder.id, { onDelete: "cascade" }),
-  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
-  createdAt: ts("created_at").defaultNow().notNull(),
-});
+/**
+ * «custom» — made by people. «clients» — the root «Клиенты», «client» — a client's folder, «category» — its subfolders;
+ * the last three are kept by the system.
+ */
+export type FolderKind = "custom" | "clients" | "client" | "category";
+export type FolderAccess = "all" | "admins" | "users";
+
+export const folder = pgTable(
+  "folder",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    parentId: uuid("parent_id").references((): AnyPgColumn => folder.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<FolderKind>().notNull().default("custom"),
+    clientId: uuid("client_id").references(() => client.id, { onDelete: "cascade" }),
+    /** Who may see the folder and everything inside it. Admins always do. */
+    access: text("access").$type<FolderAccess>().notNull().default("all"),
+    accessUserIds: text("access_user_ids").array().notNull().default(sql`'{}'::text[]`),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: ts("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("folder_root_idx").on(t.kind).where(sql`kind = 'clients'`),
+    uniqueIndex("folder_client_idx").on(t.clientId).where(sql`kind = 'client'`),
+    uniqueIndex("folder_category_idx").on(t.parentId, t.name).where(sql`kind = 'category'`),
+  ],
+);
 
 export const document = pgTable(
   "document",
@@ -27,6 +47,17 @@ export const document = pgTable(
     folderId: uuid("folder_id").references(() => folder.id, { onDelete: "set null" }),
     clientId: uuid("client_id").references(() => client.id, { onDelete: "set null" }),
     dealId: uuid("deal_id").references(() => deal.id, { onDelete: "set null" }),
+    consultationId: uuid("consultation_id"),
+    /** Short digest of the content and the subfolder it belongs to. */
+    summary: text("summary"),
+    category: text("category"),
+    /** A client the system thinks of but is not sure enough to link. */
+    suggestedClientId: uuid("suggested_client_id").references(() => client.id, { onDelete: "set null" }),
+    /** Why the client was linked or suggested, in words. */
+    linkReason: text("link_reason"),
+    linkedBy: text("linked_by").$type<"rule" | "ai">(),
+    /** Set once the system has looked for a client, so it does not ask Claude twice. */
+    analyzedAt: ts("analyzed_at"),
     mime: text("mime").notNull(),
     size: bigint("size", { mode: "number" }).notNull(),
     version: integer("version").notNull().default(1),
@@ -49,6 +80,7 @@ export const document = pgTable(
   },
   (t) => [
     index("document_client_idx").on(t.clientId),
+    index("document_consultation_idx").on(t.consultationId),
     index("document_contract_end_idx").on(t.contractEnd),
     index("document_folder_idx").on(t.folderId),
     index("document_fts_idx").using("gin", sql`to_tsvector('russian', coalesce(${t.title}, '') || ' ' || coalesce(${t.textContent}, ''))`),

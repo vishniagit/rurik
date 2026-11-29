@@ -22,6 +22,10 @@ export const handlers: Partial<Record<JobName, Handler>> = {
   "automations.event": (async (d: JobMap["automations.event"]) => (await import("@/server/automations/engine")).runEvent(d.event, d.payload)) as Handler,
   "mail.send": (async (d: JobMap["mail.send"]) => (await import("@/server/mail/workflow")).sendOutbox(d.outboxId)) as Handler,
   "document.contract": (async (d: JobMap["document.contract"]) => (await import("@/server/documents/contracts")).analyzeContract(d.documentId)) as Handler,
+  "document.link": (async (d: { documentId: string }) => (await import("@/server/documents/linking")).linkDocument(d.documentId)) as Handler,
+  "documents.sync": (async () => (await import("@/server/documents/folders")).syncClientFolders()) as Handler,
+  "documents.purge": (async () => (await import("@/server/documents/trash")).purgeExpired()) as Handler,
+  "storage.move": (async (d: { target: string }) => (await import("@/server/documents/location")).moveStorage(d.target)) as Handler,
   "network.watch": (async () => (await import("@/server/network/watch")).networkWatch()) as Handler,
   "mail.unsnooze": (async () => (await import("@/server/mail/workflow")).unsnoozeTick()) as Handler,
   "consulting.daily": (async () => (await import("@/server/consulting/service")).consultingDaily()) as Handler,
@@ -38,6 +42,8 @@ export async function registerSchedules(q: Queue) {
   const mail = (await getSetting("mail")).value;
   await q.upsertJobScheduler("mail-sync", { every: mail.syncIntervalMin * 60_000 }, { name: "mail.sync", data: {} });
   await q.upsertJobScheduler("reminders", { every: 60_000 }, { name: "reminders.tick", data: {} });
+  await q.upsertJobScheduler("documents-sync", { every: Number(process.env.DOCUMENTS_SYNC_MS ?? 120_000) }, { name: "documents.sync", data: {} });
+  await q.upsertJobScheduler("documents-purge", { pattern: "40 3 * * *", tz: "Europe/Moscow" }, { name: "documents.purge", data: {} });
   await q.upsertJobScheduler("network-watch", { every: 5 * 60_000 }, { name: "network.watch", data: {} });
   await q.upsertJobScheduler("mail-unsnooze", { every: 5 * 60_000 }, { name: "mail.unsnooze", data: {} });
   await q.upsertJobScheduler("consulting-daily", { pattern: "30 18 * * 1-6", tz: "Europe/Moscow" }, { name: "consulting.daily", data: {} });

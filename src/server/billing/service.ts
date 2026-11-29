@@ -93,6 +93,7 @@ export async function renderBillingDoc(id: string, userId: string | null) {
   const pdf = await docxToPdf(docx);
   const title = docTitle(doc.kind, doc.number, doc.date);
   const documentId = await storeDocument({
+    exemptQuota: true,
     stream: Readable.from(pdf), filename: `${title.replace(/[№/\\]/g, "").replace(/\s+/g, " ")}.pdf`, mime: "application/pdf", userId,
     documentId: doc.documentId, clientId: doc.clientId, dealId: doc.dealId, title,
   });

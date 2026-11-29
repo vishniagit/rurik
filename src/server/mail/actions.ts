@@ -13,6 +13,7 @@ import { getSetting, setSetting } from "@/lib/settings/store";
 import { audit, logActivity } from "@/server/activity";
 import { refreshThread } from "./sync";
 import { sendMail } from "./send";
+import { documentInScope } from "@/server/scope";
 import { canSeeMessage, canSeeThread } from "./access";
 
 type R = { ok: boolean; error?: string; message?: string; fieldErrors?: Record<string, string>; threadId?: string };
@@ -72,6 +73,11 @@ export async function sendMessage(form: FormData): Promise<R> {
   const me = await requireWriter();
   const parsed = sendSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { ok: false, fieldErrors: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) };
+  // The parsed list is what gets attached, so that is what is checked.
+  {
+    const who = await requireWriter();
+    for (const id of parsed.data.documentIds) if (!(await documentInScope(who, id))) return { ok: false, error: "Нет доступа к одному из вложений" };
+  }
   const d = parsed.data;
   const [acc] = await db.select({ owner: mailAccount.ownerUserId }).from(mailAccount).where(eq(mailAccount.id, d.accountId));
   if (!acc || (acc.owner && acc.owner !== me.id && me.role !== "admin")) return { ok: false, error: "Нет доступа к этому ящику" };

@@ -7,12 +7,14 @@ import { docKind } from "@/server/documents/storage";
 import { DocumentViewer } from "./document-viewer";
 import { documentInScope } from "@/server/scope";
 import { ContractCard } from "@/components/documents/contract-card";
+import { FilingCard } from "@/components/documents/filing-card";
 import { looksLikeContract } from "@/server/documents/contracts";
 import { todayMsk } from "@/server/billing/service";
 
 export async function generateMetadata({ params }: PageProps<"/documents/[id]">): Promise<Metadata> {
+  const me = await requireUser();
   const { id } = await params;
-  const d = /^[0-9a-f-]{36}$/.test(id) ? await getDocument(id) : null;
+  const d = /^[0-9a-f-]{36}$/.test(id) && (await documentInScope(me, id)) ? await getDocument(id) : null;
   return { title: d?.title ?? "Документ" };
 }
 
@@ -31,9 +33,13 @@ export default async function DocumentPage({ params }: PageProps<"/documents/[id
         tags: d.tags, pages: d.pages, source: d.source, createdAt: d.createdAt.toISOString(), authorName: d.authorName,
       }}
       versions={d.versions.map(({ version: v, authorName }) => ({ version: v.version, filename: v.filename, size: v.size, createdAt: v.createdAt.toISOString(), authorName }))}
-      folders={folders.map((f) => ({ id: f.id, name: f.name }))}
+      folders={folders.filter((f) => f.kind !== "clients").map((f) => {
+        const parent = folders.find((x) => x.id === f.parentId && x.kind !== "clients");
+        return { id: f.id, name: parent ? `${parent.name} / ${f.name}` : f.name };
+      })}
       clients={clients}
       links={links}
+      filing={<FilingCard docId={d.id} summary={d.summary} linkedBy={d.linkedBy} linkReason={d.linkReason} suggestedName={d.suggestedName} hasClient={!!d.clientId} canEdit={me.role !== "observer"} />}
       contract={<ContractCard docId={d.id} terms={d.contract} maybeContract={looksLikeContract(d.title, d.textContent)}
         daysLeft={d.contractEnd ? Math.round((new Date(`${d.contractEnd}T12:00:00Z`).getTime() - new Date(`${todayMsk()}T12:00:00Z`).getTime()) / 86_400_000) : null} />}
     />

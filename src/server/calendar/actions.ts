@@ -90,6 +90,7 @@ export async function deleteEvent(id: string): Promise<R> {
 /** Import VEVENTs from an .ics attachment (calendar invitation) stored in documents. */
 export async function importIcsDocument(documentId: string, clientId?: string | null): Promise<R> {
   const me = await requireWriter();
+  if (!(await (await import("@/server/scope")).documentInScope(me, documentId))) return { ok: false, error: "Нет доступа к этому файлу" };
   const [row] = await db.select({ v: documentVersion }).from(document)
     .innerJoin(documentVersion, and(eq(documentVersion.documentId, document.id), eq(documentVersion.version, document.version)))
     .where(eq(document.id, documentId));

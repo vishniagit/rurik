@@ -20,6 +20,10 @@ export type JobMap = {
   "consulting.daily": Record<string, never>;
   "mail.unsnooze": Record<string, never>;
   "network.watch": Record<string, never>;
+  "document.link": { documentId: string };
+  "documents.sync": Record<string, never>;
+  "documents.purge": Record<string, never>;
+  "storage.move": { target: string };
   "billing.daily": Record<string, never>;
   "registry.refresh": Record<string, never>;
   "assistant.telegram": { userId: string; chatId: number; text: string; replyTo?: number };
