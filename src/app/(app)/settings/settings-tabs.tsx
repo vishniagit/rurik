@@ -25,7 +25,7 @@ const GROUPS: { title: string; admin?: boolean; items: { href: string; label: st
   {
     title: "Система", admin: true,
     items: [
-      { href: "/settings/backups", label: "Резервные копии" }, { href: "/settings/alerts", label: "Оповещения" },
+      { href: "/settings/network", label: "Сеть и доступ" }, { href: "/settings/backups", label: "Резервные копии" }, { href: "/settings/alerts", label: "Оповещения" },
       { href: "/settings/audit", label: "Журнал действий" }, { href: "/settings/system", label: "Состояние" },
     ],
   },

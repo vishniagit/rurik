@@ -6,16 +6,23 @@ import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { ac, roles } from "./permissions";
 import { telegramLogin } from "./telegram-plugin";
+import { isOwnHost } from "@/server/network/addresses";
 
 export const auth = betterAuth({
   appName: "Рюрик",
   baseURL: process.env.APP_URL,
   secret: process.env.BETTER_AUTH_SECRET,
-  trustedOrigins: [
-    process.env.APP_URL ?? "http://localhost:3000",
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-  ],
+  // Besides APP_URL: the same computer opened by any of its addresses or its «.local» name. Names from public DNS
+  // are not accepted, so another site cannot pose as Рюрик.
+  trustedOrigins: (request) => {
+    const own = request?.headers.get("host") ?? "";
+    return [
+      process.env.APP_URL ?? "http://localhost:3000",
+      "http://localhost:3000",
+      "http://127.0.0.1:3000",
+      ...(own && isOwnHost(own) ? [`http://${own}`, `https://${own}`] : []),
+    ];
+  },
   database: drizzleAdapter(db, { provider: "pg", schema, usePlural: false }),
   emailAndPassword: {
     enabled: true,

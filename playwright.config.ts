@@ -53,11 +53,11 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      command: `pnpm build && pnpm exec next start -H 127.0.0.1 -p ${PORT}`,
+      command: "pnpm build && node server.mjs",
       url: `http://127.0.0.1:${PORT}/login`,
       timeout: 240_000,
       reuseExistingServer: false,
-      env: { ...TEST_ENV, APP_URL: `http://127.0.0.1:${PORT}`, NEXT_DIST_DIR: ".next-e2e" },
+      env: { ...TEST_ENV, APP_URL: `http://127.0.0.1:${PORT}`, NEXT_DIST_DIR: ".next-e2e", NODE_ENV: "production", HOST: "127.0.0.1", PORT: String(PORT) },
     },
     {
       command: "node --conditions=react-server --import tsx src/worker/index.ts",

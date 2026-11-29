@@ -14,6 +14,8 @@ export type SettingsMap = {
     };
     secret: { apiKey?: string };
   };
+  network: { value: { mode: "any" | "local" | "list"; allow: string[] }; secret: Record<string, never> };
+  netstate: { value: { addresses: string[] }; secret: Record<string, never> };
   telegram: {
     value: {
       botUsername?: string; botName?: string; proxyUrl?: string; lastCheck?: CheckStatus;
@@ -112,6 +114,8 @@ const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
   ai: { model: "claude-opus-5-5", enabled: true, autoApply: false, autoApplyConfidence: 0.9, instructions: "", analyzeEmails: true, monthlyBudgetUsd: 0, maskPii: false, assistantEnabled: true },
   telegram: { intakeEnabled: true, transcribeVoice: true, voiceCommands: true, webLogin: true, whisperModel: "small", whisperDevice: "cpu" },
   domain: { targetIp: "10.77.0.14" },
+  network: { mode: "any", allow: [] },
+  netstate: { addresses: [] },
   documents: { maxUploadMb: 200, ocrEnabled: true, ocrLangs: "rus+eng" },
   backup: { enabled: true, hour: 3, keepDays: 14, includeFiles: true },
   offsite: {

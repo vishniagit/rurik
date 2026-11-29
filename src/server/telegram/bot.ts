@@ -21,6 +21,7 @@ import { transcribe } from "./transcribe";
 import { EXTRA_COMMANDS, registerExtra } from "./extra";
 import { handleVoice, voiceButton } from "./voice";
 import { answerLogin, offerLogin } from "./login";
+import { siteAddresses } from "@/server/network/addresses";
 
 let bot: Bot | null = null;
 let currentToken: string | null = null;
@@ -233,7 +234,9 @@ function buildBot(token: string, proxy: string | null) {
       const invite = code.startsWith("inv");
       await notifyUsers(invite ? await adminIds() : [row.userId], "assigned",
         `🔗 К учётной записи «${esc(u?.name ?? "")}» привязан Telegram: ${esc(who)}${invite ? " (по приглашению)" : ""}`, invite ? "/settings/users" : "/settings").catch(() => undefined);
-      const site = (await getSetting("telegram")).value.webLogin ? `\n\nВход на сайт: ${process.env.APP_URL ?? ""} → «Войти через Telegram» (нужен VPN).` : "";
+      const office = siteAddresses().filter((a) => a.kind === "lan").map((a) => a.url);
+      const where = [office.length ? `${office.join(" или ")} (в офисной сети)` : "", `${process.env.APP_URL ?? ""} (по VPN)`].filter(Boolean).join("\n");
+      const site = (await getSetting("telegram")).value.webLogin ? `\n\nВход на сайт → «Войти через Telegram»:\n${where}` : "";
       return void ctx.reply(`Готово, ${u?.name ?? ""}! Telegram подключён к Рюрику.${site}\n\nПрисылайте сюда текст, голосовые, фото и файлы о клиентах — я разберу и разложу по карточкам. Команды: /task — поставить задачу, /today — дела на сегодня, /help — все возможности.`);
     }
     const linked = await linkedUser(ctx.chat.id);

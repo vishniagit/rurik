@@ -22,6 +22,7 @@ export const handlers: Partial<Record<JobName, Handler>> = {
   "automations.event": (async (d: JobMap["automations.event"]) => (await import("@/server/automations/engine")).runEvent(d.event, d.payload)) as Handler,
   "mail.send": (async (d: JobMap["mail.send"]) => (await import("@/server/mail/workflow")).sendOutbox(d.outboxId)) as Handler,
   "document.contract": (async (d: JobMap["document.contract"]) => (await import("@/server/documents/contracts")).analyzeContract(d.documentId)) as Handler,
+  "network.watch": (async () => (await import("@/server/network/watch")).networkWatch()) as Handler,
   "mail.unsnooze": (async () => (await import("@/server/mail/workflow")).unsnoozeTick()) as Handler,
   "consulting.daily": (async () => (await import("@/server/consulting/service")).consultingDaily()) as Handler,
   "calendar.sync": (async () => (await import("@/server/calendar/caldav")).syncAllCalendars()) as Handler,
@@ -37,6 +38,7 @@ export async function registerSchedules(q: Queue) {
   const mail = (await getSetting("mail")).value;
   await q.upsertJobScheduler("mail-sync", { every: mail.syncIntervalMin * 60_000 }, { name: "mail.sync", data: {} });
   await q.upsertJobScheduler("reminders", { every: 60_000 }, { name: "reminders.tick", data: {} });
+  await q.upsertJobScheduler("network-watch", { every: 5 * 60_000 }, { name: "network.watch", data: {} });
   await q.upsertJobScheduler("mail-unsnooze", { every: 5 * 60_000 }, { name: "mail.unsnooze", data: {} });
   await q.upsertJobScheduler("consulting-daily", { pattern: "30 18 * * 1-6", tz: "Europe/Moscow" }, { name: "consulting.daily", data: {} });
   await q.upsertJobScheduler("calendar-sync", { every: 10 * 60_000 }, { name: "calendar.sync", data: {} });

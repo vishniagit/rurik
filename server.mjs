@@ -1,0 +1,74 @@
+// Рюрик web server: Next.js behind a small gate that knows the visitor's real address and applies «Сеть и доступ».
+import { createServer } from "node:http";
+import { isIP } from "node:net";
+import next from "next";
+import postgres from "postgres";
+import { isAllowed, isLoopback, normalizeIp } from "./src/lib/network-access.mjs";
+
+const port = Number(process.env.PORT || 3000);
+const host = process.env.HOST || "0.0.0.0";
+const app = next({ dev: false, port });
+const handle = app.getRequestHandler();
+await app.prepare(); // also loads .env
+
+const sql = postgres(process.env.DATABASE_URL, { max: 1, idle_timeout: 30, connect_timeout: 5 });
+/** Until the database has answered once, only local networks get in. */
+let policy = { mode: "local", allow: [] };
+let readAt = 0;
+let reading = null;
+
+async function currentPolicy() {
+  if (Date.now() - readAt < 3000) return policy;
+  reading ??= sql`select value from app_setting where key = 'network'`
+    .then(([row]) => {
+      const v = row?.value ?? {};
+      policy = { mode: ["any", "local", "list"].includes(v.mode) ? v.mode : "any", allow: Array.isArray(v.allow) ? v.allow : [] };
+      readAt = Date.now();
+    })
+    .catch((e) => {
+      console.error("network policy: keeping the previous one —", e.message);
+      readAt = Date.now();
+    })
+    .finally(() => { reading = null; });
+  await reading;
+  return policy;
+}
+
+/** The address to judge and to log. Only a proxy on this computer (Caddy) may name someone else. */
+function visitor(req) {
+  const socket = normalizeIp(req.socket.remoteAddress ?? "");
+  let client = socket;
+  if (isLoopback(socket)) {
+    const forwarded = normalizeIp(String(req.headers["x-forwarded-for"] ?? "").split(",").at(-1) ?? "");
+    if (isIP(forwarded)) client = forwarded;
+  } else {
+    delete req.headers["x-forwarded-host"];
+    delete req.headers["x-forwarded-proto"];
+  }
+  req.headers["x-forwarded-for"] = client;
+  delete req.headers["x-real-ip"];
+  return client;
+}
+
+const server = createServer((req, res) => {
+  const client = visitor(req);
+  currentPolicy()
+    .then((p) => {
+      if (isAllowed(client, p)) return handle(req, res);
+      res.writeHead(403, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      res.end(`<!doctype html><meta charset="utf-8"><title>Доступ закрыт</title><body style="font-family:system-ui;padding:2rem"><h1>Доступ закрыт</h1><p>С адреса ${client} Рюрик не открывается. Разрешить его может администратор: Настройки → Сеть и доступ.</p>`);
+    })
+    .catch((e) => {
+      console.error(e);
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+});
+
+server.listen(port, host, () => console.log(`Рюрик: http://${host}:${port}`));
+for (const signal of ["SIGTERM", "SIGINT"]) {
+  process.on(signal, () => {
+    server.close();
+    setTimeout(() => process.exit(0), 300);
+  });
+}
