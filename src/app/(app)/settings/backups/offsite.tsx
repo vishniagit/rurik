@@ -14,7 +14,7 @@ import { backupKey, checkOffsiteNow, saveOffsiteSettings } from "@/server/system
 
 type Status = { ok: boolean; at: string; message: string };
 export type OffsiteValue = {
-  enabled: boolean; type: "sftp" | "s3" | "local"; host: string; port: number; user: string; path: string;
+  enabled: boolean; type: "sftp" | "s3" | "local"; host: string; port: number; user: string; path: string; jump: string;
   s3Endpoint: string; s3Bucket: string; s3Prefix: string; localPath: string;
   keepDaily: number; keepWeekly: number; keepMonthly: number;
   lastRun?: Status; lastCheck?: Status; snapshots?: number; repoSize?: number;
@@ -45,7 +45,7 @@ export function OffsiteCard({ initial, hasPassword, hasS3Keys }: { initial: Offs
 
   const save = () => start(async () => {
     const r = await saveOffsiteSettings({
-      enabled: v.enabled, type: v.type, host: v.host, port: v.port, user: v.user, path: v.path, s3Endpoint: v.s3Endpoint, s3Bucket: v.s3Bucket,
+      enabled: v.enabled, type: v.type, host: v.host, port: v.port, user: v.user, path: v.path, jump: v.jump ?? "", s3Endpoint: v.s3Endpoint, s3Bucket: v.s3Bucket,
       s3Prefix: v.s3Prefix, localPath: v.localPath, keepDaily: v.keepDaily, keepWeekly: v.keepWeekly, keepMonthly: v.keepMonthly,
       resticPassword: password || undefined, s3AccessKey: s3.access || undefined, s3SecretKey: s3.secret || undefined,
     });
@@ -82,10 +82,15 @@ export function OffsiteCard({ initial, hasPassword, hasS3Keys }: { initial: Offs
                 <Field><FieldLabel htmlFor="os-user">Пользователь</FieldLabel><Input id="os-user" value={v.user} onChange={str("user")} /></Field>
                 <Field><FieldLabel htmlFor="os-path">Папка на сервере</FieldLabel><Input id="os-path" value={v.path} onChange={str("path")} /></Field>
               </div>
+              <Field>
+                <FieldLabel htmlFor="os-jump">Через промежуточный сервер (необязательно)</FieldLabel>
+                <Input id="os-jump" value={v.jump ?? ""} onChange={str("jump")} placeholder="пользователь@адрес" />
+                <FieldDescription>Если сервер копий виден только из офисной сети — через какой компьютер к нему идти.</FieldDescription>
+              </Field>
               <div className="grid gap-2 rounded-lg border bg-muted/30 p-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <KeyRound className="size-4 text-muted-foreground" aria-hidden />
-                  <span>Ключ доступа: добавьте его на сервер копий в <code className="text-xs">~/.ssh/authorized_keys</code> пользователя.</span>
+                  <span>Ключ доступа: добавьте его в <code className="text-xs">~/.ssh/authorized_keys</code> пользователя на сервере копий (и на промежуточном сервере, если он указан).</span>
                   <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => start(async () => { const r = await backupKey(); if (r.key) setPubKey(r.key); else toast.error(r.error ?? ""); })}>
                     Показать ключ
                   </Button>

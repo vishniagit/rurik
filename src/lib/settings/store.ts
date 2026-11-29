@@ -29,6 +29,8 @@ export type SettingsMap = {
     value: {
       enabled: boolean; type: "sftp" | "s3" | "local";
       host: string; port: number; user: string; path: string;
+      /** Optional intermediate SSH server «user@host[:port]» (the backup host is only reachable through it). */
+      jump: string;
       s3Endpoint: string; s3Bucket: string; s3Prefix: string; localPath: string;
       keepDaily: number; keepWeekly: number; keepMonthly: number;
       lastRun?: CheckStatus; lastCheck?: CheckStatus; snapshots?: number; repoSize?: number;
@@ -105,7 +107,7 @@ const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
   documents: { maxUploadMb: 200, ocrEnabled: true, ocrLangs: "rus+eng" },
   backup: { enabled: true, hour: 3, keepDays: 14, includeFiles: true },
   offsite: {
-    enabled: false, type: "sftp", host: "10.77.0.1", port: 22, user: "ryurik-bk", path: "/srv/ryurik-backup/restic",
+    enabled: false, type: "sftp", host: "10.10.1.88", port: 22, user: "ryurik-bk", path: "/mnt/archive/ryurik/restic", jump: "vishnia@10.77.0.2",
     s3Endpoint: "https://storage.yandexcloud.net", s3Bucket: "", s3Prefix: "ryurik", localPath: "",
     keepDaily: 7, keepWeekly: 4, keepMonthly: 6,
   },

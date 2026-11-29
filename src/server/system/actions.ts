@@ -43,7 +43,7 @@ export async function retryFailedJobs(): Promise<R> {
 const offsiteSchema = z.object({
   enabled: z.boolean(), type: z.enum(["sftp", "s3", "local"]),
   host: z.string().trim().max(253).regex(/^([A-Za-z0-9][A-Za-z0-9.-]*)?$/, "Сервер — имя или IP-адрес"), port: z.number().int().min(1).max(65535), user: z.string().trim().max(64).regex(/^[a-zA-Z0-9._-]*$/, "Недопустимое имя"),
-  path: z.string().trim().max(300), s3Endpoint: z.string().trim().max(300), s3Bucket: z.string().trim().max(100), s3Prefix: z.string().trim().max(200),
+  path: z.string().trim().max(300), jump: z.string().trim().max(300).default(""), s3Endpoint: z.string().trim().max(300), s3Bucket: z.string().trim().max(100), s3Prefix: z.string().trim().max(200),
   localPath: z.string().trim().max(300),
   keepDaily: z.number().int().min(1).max(90), keepWeekly: z.number().int().min(0).max(52), keepMonthly: z.number().int().min(0).max(36),
   resticPassword: z.string().max(200).optional(), s3AccessKey: z.string().max(200).optional(), s3SecretKey: z.string().max(200).optional(),

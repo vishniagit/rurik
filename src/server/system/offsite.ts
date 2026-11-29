@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, link, mkdir, readFile, rm, stat } from "node:fs/promises";
+import { copyFile, link, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { checkStatus, getSetting, setSetting, type SettingsMap } from "@/lib/settings/store";
@@ -34,6 +34,7 @@ export function validateTarget(v: Offsite, s: OffsiteSecret): string | null {
     if (!USER_RE.test(v.user)) return "Недопустимое имя пользователя";
     if (!PATH_RE.test(v.path) || v.path.includes("..")) return "Папка — абсолютный путь из латиницы, цифр, «.», «_», «-» и «/»";
     if (!Number.isInteger(v.port) || v.port < 1 || v.port > 65535) return "Неверный порт";
+    if (v.jump?.trim() && !parseJump(v.jump)) return "Промежуточный сервер — в виде пользователь@адрес или пользователь@адрес:порт";
   }
   if (v.type === "s3" && (!/^https?:\/\//.test(v.s3Endpoint) || !v.s3Bucket || !s.s3AccessKey || !s.s3SecretKey)) return "Укажите адрес S3, бакет и ключи доступа";
   if (v.type === "local" && (!PATH_RE.test(v.localPath) || v.localPath.includes(".."))) return "Папка — абсолютный путь из латиницы, цифр, «.», «_», «-» и «/»";
@@ -50,15 +51,32 @@ export async function backupPublicKey() {
   return (await readFile(`${SSH_KEY}.pub`, "utf8")).trim();
 }
 
+function sshConfig(v: Offsite) {
+  const common = [
+    `  IdentityFile ${SSH_KEY}`, "  IdentitiesOnly yes", "  BatchMode yes", "  ConnectTimeout 15", "  ServerAliveInterval 30",
+    "  StrictHostKeyChecking accept-new", `  UserKnownHostsFile ${join(KEYS_DIR, "known_hosts")}`,
+  ];
+  const jump = parseJump(v.jump);
+  return [
+    "Host ryurik-backup-target", `  HostName ${v.host}`, `  User ${v.user}`, `  Port ${v.port || 22}`, ...common,
+    ...(jump ? ["  ProxyJump ryurik-backup-jump", "", "Host ryurik-backup-jump", `  HostName ${jump.host}`, `  User ${jump.user}`, `  Port ${jump.port}`, ...common] : []),
+    "",
+  ].join("\n");
+}
+
+/** «user@host[:port]» of an intermediate SSH server, or null. */
+export function parseJump(s: string | undefined) {
+  const m = /^([a-z_][a-z0-9._-]{0,31})@([A-Za-z0-9][A-Za-z0-9.-]{0,252})(?::(\d{1,5}))?$/i.exec((s ?? "").trim());
+  return m ? { user: m[1], host: m[2], port: Number(m[3] ?? 22) } : null;
+}
+
 async function restic(v: Offsite, s: OffsiteSecret, args: string[], timeout = 600_000) {
   const extra: string[] = [];
   if (v.type === "sftp") {
-    const ssh = [
-      "ssh", "-i", SSH_KEY, "-p", String(v.port || 22), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
-      "-o", "StrictHostKeyChecking=accept-new", "-o", `UserKnownHostsFile=${join(KEYS_DIR, "known_hosts")}`, "-o", "ServerAliveInterval=30",
-      `${v.user}@${v.host}`, "-s", "sftp",
-    ].join(" ");
-    extra.push("-o", `sftp.command=${ssh}`);
+    // All connection details go into an ssh config file (validated values only), so nothing user-typed lands on a command line.
+    const config = join(KEYS_DIR, "ssh_config");
+    await writeFile(config, sshConfig(v), { mode: 0o600 });
+    extra.push("-o", `sftp.command=ssh -F ${config} ryurik-backup-target -s sftp`);
   }
   const env: Record<string, string | undefined> = {
     PATH: process.env.PATH, HOME: process.env.HOME,
