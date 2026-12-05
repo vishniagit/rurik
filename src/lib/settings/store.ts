@@ -57,6 +57,11 @@ export type SettingsMap = {
     value: { enabled: boolean; botUsername?: string; botName?: string; lastCheck?: CheckStatus; greeting: string; offHoursReply: string; askPhone: boolean };
     secret: { token?: string };
   };
+  /** Demo data added from Настройки → Импорт и экспорт; the exact rows to remove later. */
+  demo: {
+    value: { clients: string[]; events: string[]; createdAt?: string };
+    secret: Record<string, never>;
+  };
   security: {
     value: { require2fa: boolean; ownClientsOnly: boolean };
     secret: Record<string, never>;
@@ -157,10 +162,13 @@ const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
     invoiceNote: "Оплата данного счёта означает согласие с условиями оказания услуг.",
   },
   push: {},
+  demo: { clients: [], events: [] },
   templates: { items: [
-    { id: "kp", name: "Коммерческое предложение", subject: "Коммерческое предложение", body: "Добрый день, {контакт}!\n\nНаправляем коммерческое предложение для {клиент}. Цены действуют до конца месяца.\nБудем рады ответить на вопросы." },
-    { id: "invoice", name: "Счёт на оплату", subject: "Счёт на оплату", body: "Добрый день!\n\nВо вложении счёт на оплату для {клиент}. Просим подтвердить получение." },
-    { id: "thanks", name: "Спасибо за заказ", subject: "Спасибо за заказ", body: "Добрый день, {контакт}!\n\nСпасибо за заказ. Отгрузка запланирована, сообщим трек-номер дополнительно." },
+    { id: "kp", name: "Коммерческое предложение", subject: "Коммерческое предложение", body: "Добрый день, {контакт}!\n\nНаправляем коммерческое предложение для {клиент}: состав работ, сроки и стоимость.\nЕсли удобно, обсудим детали на короткой встрече — предложите время.\n\nС уважением," },
+    { id: "invoice", name: "Счёт на оплату", subject: "Счёт на оплату", body: "Добрый день!\n\nВо вложении счёт на оплату для {клиент}. Просим подтвердить получение.\n\nС уважением," },
+    { id: "booking", name: "Подтверждение консультации", subject: "Консультация: подтверждение", body: "Добрый день, {контакт}!\n\nПодтверждаем консультацию. Пожалуйста, заранее пришлите документы и вопросы, которые хотите разобрать, — так встреча пройдёт быстрее.\n\nЕсли планы изменятся, предупредите нас, пожалуйста, за день.\n\nС уважением," },
+    { id: "summary", name: "Итоги консультации", subject: "Итоги консультации", body: "Добрый день, {контакт}!\n\nСпасибо за встречу. Коротко фиксируем, о чём договорились:\n\n1. …\n2. …\n\nСледующий шаг: …\n\nС уважением," },
+    { id: "reminder", name: "Напоминание об оплате", subject: "Напоминание об оплате", body: "Добрый день!\n\nНапоминаем об оплате счёта для {клиент}. Если оплата уже прошла, пришлите, пожалуйста, платёжное поручение — мы отметим её у себя.\n\nС уважением," },
   ] },
   calendar: { defaultRemindMinutes: 30, dayStartHour: 8, dayEndHour: 20, defaultDurationMin: 60 },
   mail: { syncIntervalMin: 2, loadRemoteImages: false, autoLinkClients: true },

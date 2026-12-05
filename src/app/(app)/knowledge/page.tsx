@@ -11,6 +11,16 @@ import { articleCategories, listArticles } from "@/server/knowledge/queries";
 
 export const metadata: Metadata = { title: "База знаний" };
 
+/** Card preview: the article without markdown marks (links keep their text, list markers and bold go). */
+function plainText(body: string) {
+  return body
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/^\s*([-•*]|\d+[.)])\s+/gm, "")
+    .replace(/^#+\s*/gm, "")
+    .replace(/\s*\n+\s*/g, " ");
+}
+
 export default async function KnowledgePage({ searchParams }: PageProps<"/knowledge">) {
   const me = await requireUser();
   const sp = await searchParams;
@@ -58,7 +68,7 @@ export default async function KnowledgePage({ searchParams }: PageProps<"/knowle
                   <span className="min-w-0 flex-1 truncate font-medium">{a.title}</span>
                   {a.category ? <span className="shrink-0 rounded-md bg-accent px-1.5 text-xs text-accent-foreground">{a.category}</span> : null}
                 </div>
-                <p className="line-clamp-2 text-sm text-muted-foreground">{a.body}</p>
+                <p className="line-clamp-2 text-sm text-muted-foreground">{plainText(a.body)}</p>
                 <span className="text-xs text-muted-foreground">{formatDateTime(a.updatedAt.toISOString())}{a.authorName ? ` · ${a.authorName}` : ""}</span>
               </Link>
             </li>

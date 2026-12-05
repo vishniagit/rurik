@@ -4,7 +4,7 @@ import { Fragment } from "react";
 /** Minimal, safe markdown for assistant answers: paragraphs, «- » lists, **bold**, links only to Рюрик sections. No HTML. */
 function inline(text: string, keyBase: string) {
   const parts: React.ReactNode[] = [];
-  const re = /\[([^\]]+)\]\((\/(?:clients|consultations|deals|billing|documents|mail|tasks|calendar|inbox|assistant|knowledge)(?:[/?][^)\s"\\]*)?)\)|\*\*([^*]+)\*\*/g;
+  const re = /\[([^\]]+)\]\((\/(?:dashboard|clients|consultations|deals|billing|documents|mail|tasks|calendar|inbox|assistant|knowledge|chats|reports|settings)(?:[/?][^)\s"\\]*)?)\)|\*\*([^*]+)\*\*/g;
   let last = 0;
   let i = 0;
   for (const m of text.matchAll(re)) {
