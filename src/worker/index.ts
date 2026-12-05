@@ -30,9 +30,19 @@ worker.on("failed", (job, err) => console.error(`[fail] ${job?.name} ${job?.id}:
 
 void import("@/server/documents/location").then((m) => m.forgetInterruptedMove()).catch((e) => console.error("storage move state", e));
 
-registerSchedules(queue())
-  .then(() => console.log("Рюрик worker started"))
-  .catch((e) => console.error("schedule registration failed", e));
+// After a reboot the database and Redis containers may come up later than this process: keep trying.
+void (async () => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await registerSchedules(queue());
+      console.log("Рюрик worker started");
+      return;
+    } catch (e) {
+      console.error(`schedule registration failed (attempt ${attempt}), retrying:`, (e as Error).message);
+      await new Promise((r) => setTimeout(r, Math.min(30_000, 2_000 * attempt)));
+    }
+  }
+})();
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, async () => {

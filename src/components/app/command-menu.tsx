@@ -15,7 +15,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { ALL_NAV } from "@/config/nav";
 import { useSignOut } from "./user-menu";
 
-export function CommandMenu() {
+export function CommandMenu({ hidden = [] }: { hidden?: string[] }) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
   const { setTheme } = useTheme();
@@ -139,7 +139,7 @@ export function CommandMenu() {
             </CommandGroup>
           ) : null}
           <CommandGroup heading="Разделы">
-            {ALL_NAV.map((item) => (
+            {ALL_NAV.filter((i) => !hidden.includes(i.href)).map((item) => (
               <CommandItem
                 key={item.href}
                 value={[item.title, ...(item.keywords ?? [])].join(" ")}

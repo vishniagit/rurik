@@ -1,5 +1,7 @@
 "use client";
 
+import { useAi } from "@/components/app/ai-context";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
@@ -41,6 +43,7 @@ export function InboxDetail({ item, mail, clients, accounts, aiReady, context }:
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const ai = useAi();
   const [s, setS] = useState<AiSuggestion>(() => item.ai ?? empty(item));
   const [selected, setSelected] = useState<Set<number>>(() => new Set((item.ai?.actions ?? []).map((_, i) => i)));
   const [mode, setMode] = useState<"existing" | "new" | "none">(s.client.match);
@@ -116,13 +119,13 @@ export function InboxDetail({ item, mail, clients, accounts, aiReady, context }:
       {item.status === "analyzing" ? (
         <div className="flex items-center gap-2 rounded-xl border border-primary/30 bg-accent/50 p-4 text-sm"><Loader2 className="size-4 animate-spin" />Claude разбирает… обычно 5–20 секунд.</div>
       ) : null}
-      {item.aiError ? <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm">{item.aiError}</div> : null}
+      {item.aiError && ai ? <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm">{item.aiError}</div> : null}
 
       {!closed && item.status !== "analyzing" ? (
         <Card className="gap-4">
           <CardHeader>
             <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-              <Sparkles className="size-4 text-primary" />{item.ai ? "Предложение AI" : "Разбор вручную"}
+              {item.ai ? <Sparkles className="size-4 text-primary" /> : null}{item.ai ? "Предложение AI" : "Разбор вручную"}
               {item.ai ? <span className="rounded bg-muted px-1.5 text-xs font-normal">{CATEGORY_LABELS[s.category]}</span> : null}
               {s.urgency === "high" ? <span className="rounded bg-destructive/10 px-1.5 text-xs font-normal text-destructive">срочно</span> : null}
             </CardTitle>

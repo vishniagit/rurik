@@ -14,6 +14,7 @@ import { sendMessage } from "@/server/mail/actions";
 import { listTemplates } from "@/server/templates";
 import { draftReply } from "@/server/mail/extras";
 import { InsertArticle } from "@/components/knowledge/insert-article";
+import { useAi } from "@/components/app/ai-context";
 import { Sparkles } from "lucide-react";
 import { FileText } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -44,6 +45,7 @@ export function ComposeForm({ accounts, init, onSent, compact }: {
     text.value = fill(t.body) + (text.value ? `\n${text.value}` : "");
   };
 
+  const ai = useAi();
   const [drafting, setDrafting] = useState(false);
   const draft = async (messageId: string) => {
     const form = document.getElementById(formId) as HTMLFormElement | null;
@@ -113,7 +115,7 @@ export function ComposeForm({ accounts, init, onSent, compact }: {
         <Textarea id="c-text" name="text" rows={compact ? 5 : 9} defaultValue={init.text} aria-invalid={!!errors.text} />
         {errors.text ? <FieldError>{errors.text}</FieldError> : null}
       </Field>
-      {init.replyTo ? (
+      {init.replyTo && ai ? (
         <div>
           <Button type="button" variant="outline" size="sm" disabled={drafting || pending} onClick={() => void draft(init.replyTo!)}>
             {drafting ? <Loader2 className="animate-spin" /> : <Sparkles />}Черновик от Claude

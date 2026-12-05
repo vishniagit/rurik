@@ -7,24 +7,30 @@ import { ForbiddenNotice } from "@/components/app/forbidden-notice";
 import { OfflineBanner } from "@/components/app/offline-banner";
 import { requireUser } from "@/lib/auth/session";
 import { navCounts } from "@/server/dashboard";
+import { aiReady } from "@/server/ai/ready";
+import { AiProvider } from "@/components/app/ai-context";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
   const sidebarOpen = (await cookies()).get("sidebar_state")?.value !== "false";
-  const counts = await navCounts(user.id, user.role);
+  const [counts, ai] = await Promise.all([navCounts(user.id, user.role), aiReady()]);
+  // Sections that make no sense while AI is off are not shown at all.
+  const hidden = ai.assistant ? [] : ["/assistant"];
 
   return (
+    <AiProvider on={ai.on}>
     <SidebarProvider defaultOpen={sidebarOpen}>
-      <AppSidebar user={user} counts={counts} />
+      <AppSidebar user={user} counts={counts} hidden={hidden} />
       <SidebarInset className="min-w-0">
         <OfflineBanner />
-        <Topbar user={user} />
+        <Topbar user={user} hidden={hidden} />
         <main id="main" className="flex flex-1 flex-col px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pb-10">
           {children}
         </main>
       </SidebarInset>
-      <MobileNav counts={counts} />
+      <MobileNav counts={counts} hidden={hidden} />
       <ForbiddenNotice />
     </SidebarProvider>
+    </AiProvider>
   );
 }

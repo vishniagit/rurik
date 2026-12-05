@@ -46,7 +46,7 @@ export default async function KnowledgePage({ searchParams }: PageProps<"/knowle
       {articles.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">
           <BookOpen className="size-10 opacity-40" />
-          {q || category ? "Ничего не найдено" : "Пока пусто. Добавьте частые ответы клиентам, памятки и порядок работы — Claude будет опираться на них в черновиках писем."}
+          {q || category ? "Ничего не найдено" : "Пока пусто. Добавьте частые ответы клиентам, памятки и порядок работы — их можно вставлять в письма."}
         </div>
       ) : (
         <ul className="grid gap-2 md:grid-cols-2">

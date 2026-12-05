@@ -76,13 +76,9 @@ export function InboxShell({ items, view, aiReady, selectedId, children }: {
               </Button>
             ) : null}
           </div>
-          {!aiReady ? (
-            <Link href="/settings/integrations" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
-              AI не подключён — элементы можно разбирать вручную. <span className="font-medium underline">Добавить ключ Claude</span>
-            </Link>
-          ) : null}
+
           <div className="rounded-xl border bg-card p-2 focus-within:ring-2 focus-within:ring-ring/40">
-            <Textarea ref={text} rows={2} placeholder="Вставьте текст, заметку о звонке или перешлите сюда что угодно — AI разберёт" aria-label="Добавить во входящие"
+            <Textarea ref={text} rows={2} placeholder={aiReady ? "Вставьте текст, заметку о звонке или перешлите сюда что угодно — AI разберёт" : "Текст, заметка о звонке, файл — разберёте потом: клиент, задача, событие"} aria-label="Добавить во входящие"
               className="min-h-12 resize-none border-0 bg-transparent p-1 shadow-none focus-visible:ring-0 dark:bg-transparent"
               onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); } }} />
             {files.length ? (

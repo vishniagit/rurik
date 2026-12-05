@@ -9,9 +9,9 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { cn } from "@/lib/utils";
 
 const PRIMARY = NAV_MAIN.filter((i) => i.mobile);
-const MORE = ALL_NAV.filter((i) => !i.mobile);
 
-export function MobileNav({ counts }: { counts: Record<string, number> }) {
+export function MobileNav({ counts, hidden = [] }: { counts: Record<string, number>; hidden?: string[] }) {
+  const MORE = ALL_NAV.filter((i) => !i.mobile && !hidden.includes(i.href));
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const active = (href: string) => pathname === href || pathname.startsWith(`${href}/`);

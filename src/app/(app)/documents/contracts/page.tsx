@@ -24,7 +24,7 @@ export default async function ContractsPage({ searchParams }: PageProps<"/docume
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
       <Link href="/documents" className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />Документы</Link>
-      <PageHeader title="Договоры и сроки" description="Claude находит в загруженных договорах срок действия и сумму; за 30 и 7 дней до окончания приходит напоминание" />
+      <PageHeader title="Договоры и сроки" description="Срок действия и сумма договоров; за 30 и 7 дней до окончания приходит напоминание" />
       <div className="flex flex-wrap gap-1" role="group" aria-label="Фильтр">
         {FILTERS.map(([k, l]) => (
           <Link key={k} href={`/documents/contracts?f=${k}`} aria-current={f === k ? "true" : undefined}
@@ -33,7 +33,7 @@ export default async function ContractsPage({ searchParams }: PageProps<"/docume
       </div>
       <Card className="py-0">
         <CardContent className="px-0">
-          {rows.length === 0 ? <p className="p-8 text-center text-sm text-muted-foreground">Договоров нет. Загрузите договор в «Документы» — срок определится сам (нужен ключ Claude) или укажите его вручную на странице документа.</p> : (
+          {rows.length === 0 ? <p className="p-8 text-center text-sm text-muted-foreground">Договоров нет. Загрузите договор в «Документы» — укажите срок на странице документа (с AI он определяется сам).</p> : (
             <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Договоры">
               <Table>
                 <TableHeader><TableRow><TableHead>Договор</TableHead><TableHead>Клиент</TableHead><TableHead>Действует до</TableHead><TableHead className="text-right">Сумма</TableHead><TableHead>Продление</TableHead></TableRow></TableHeader>

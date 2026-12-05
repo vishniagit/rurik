@@ -11,7 +11,7 @@ import {
 import type { CurrentUser } from "@/lib/auth/session";
 import { UserMenu } from "./user-menu";
 
-export function AppSidebar({ user, counts }: { user: CurrentUser; counts: Record<string, number> }) {
+export function AppSidebar({ user, counts, hidden = [] }: { user: CurrentUser; counts: Record<string, number>; hidden?: string[] }) {
   const pathname = usePathname();
   const { state } = useSidebar();
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
@@ -27,7 +27,7 @@ export function AppSidebar({ user, counts }: { user: CurrentUser; counts: Record
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {NAV_MAIN.map((item) => (
+              {NAV_MAIN.filter((i) => !hidden.includes(i.href)).map((item) => (
                 <SidebarMenuItem key={item.href}>
                   <SidebarMenuButton asChild isActive={isActive(item.href)} tooltip={item.title}>
                     <Link href={item.href}>

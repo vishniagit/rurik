@@ -27,6 +27,7 @@ import { UserAvatar } from "@/components/app/user-avatar";
 import { TimeAgo } from "@/components/app/time-ago";
 import { DocThumb, formatSize } from "@/components/documents/doc-icon";
 import { DropZone, UploadButtons } from "@/components/documents/uploader";
+import { useAi } from "@/components/app/ai-context";
 import { ComposeDialog } from "@/components/mail/compose";
 import { ACTIVITY_LABELS, CLIENT_KINDS, CLIENT_STATUSES, formatMoney, type ClientStatus } from "@/lib/crm/constants";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -66,6 +67,7 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
   const [brief, setBrief] = useState<string | null>(null);
   const [briefing, startBrief] = useTransition();
   const router = useRouter();
+  const ai = useAi();
   const [editing, setEditing] = useState(false);
   const [dealDialog, setDealDialog] = useState<Deal | "new" | null>(null);
   const [taskDialog, setTaskDialog] = useState<TaskRow | "new" | null>(null);
@@ -215,6 +217,7 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
 
         <aside className="grid content-start gap-4">
           {finance}
+          {ai ? (
           <Card className="gap-3">
             <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="flex items-center gap-2 text-sm"><Sparkles className="size-4 text-primary" />AI-сводка</CardTitle>
               <Button variant="ghost" size="sm" disabled={briefing} onClick={() => startBrief(async () => { const r = await summarizeClient(client.id); if (r.ok) setBrief(r.text ?? ""); else toast.error(r.error); })}>
@@ -224,6 +227,7 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
               {brief ? <p className="text-sm whitespace-pre-wrap" data-testid="client-brief">{brief}</p> : <p className="text-xs text-muted-foreground">Claude соберёт историю, сделки, письма и задачи и подскажет следующий шаг.</p>}
             </CardContent>
           </Card>
+          ) : null}
           <Card>
             <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="text-sm">Реквизиты и связь</CardTitle>
               <div className="flex">

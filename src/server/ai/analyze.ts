@@ -82,7 +82,7 @@ export async function analyzeInboxItem(itemId: string) {
   if (item.status === "done" || item.status === "dismissed") return { skipped: "already processed" };
   const ai = await getSetting("ai");
   if (!ai.value.enabled || !ai.secret.apiKey) {
-    await db.update(inboxItem).set({ status: "new", aiError: ai.secret.apiKey ? null : "AI не настроен: добавьте ключ в Настройки → Подключения" }).where(eq(inboxItem.id, itemId));
+    await db.update(inboxItem).set({ status: "new", aiError: ai.value.enabled && !ai.secret.apiKey ? "AI включён, но нет ключа: Настройки → Ключи и домен" : null }).where(eq(inboxItem.id, itemId));
     return { skipped: "ai disabled" };
   }
   await db.update(inboxItem).set({ status: "analyzing", aiError: null }).where(eq(inboxItem.id, itemId));

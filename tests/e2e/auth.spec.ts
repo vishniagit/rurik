@@ -27,7 +27,9 @@ test("admin signs in, visits every section, signs out", async ({ page }) => {
   await login(page);
   await expect(page.getByRole("heading", { level: 1, name: "Сводка" })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/dashboard-1440-light.png` });
-  for (const item of NAV_MAIN) {
+  // No AI key yet: the assistant is not in the menu at all.
+  await expect(page.locator("[data-sidebar=sidebar]").getByRole("link", { name: "Помощник" })).toHaveCount(0);
+  for (const item of NAV_MAIN.filter((i) => i.href !== "/assistant")) {
     await page.locator("[data-sidebar=sidebar]").getByRole("link", { name: item.title }).click();
     await expect(page).toHaveURL(new RegExp(item.href));
     await expect(page.getByRole("heading", { level: 1, name: item.title })).toBeVisible();

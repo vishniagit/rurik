@@ -1,5 +1,7 @@
 "use client";
 
+import { useAi } from "@/components/app/ai-context";
+
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { FileSignature, Loader2, Sparkles } from "lucide-react";
@@ -16,6 +18,7 @@ import { analyzeContractNow, saveContractTerms } from "@/server/documents/action
 
 /** Document page: contract end date, amount and auto-renewal — found by Claude or set by hand. */
 export function ContractCard({ docId, terms, maybeContract, daysLeft }: { docId: string; terms: ContractTerms | null; maybeContract: boolean; daysLeft: number | null }) {
+  const ai = useAi();
   const router = useRouter();
   const [edit, setEdit] = useState(false);
   const [v, setV] = useState({ endsOn: terms?.endsOn ?? "", autoRenewal: terms?.autoRenewal ?? false, noticeDays: terms?.noticeDays?.toString() ?? "", amount: terms?.amount?.toString() ?? "" });
@@ -64,7 +67,7 @@ export function ContractCard({ docId, terms, maybeContract, daysLeft }: { docId:
         ) : (
           <p className="text-muted-foreground">Похоже на договор, но срок ещё не определён.</p>
         )}
-        {!edit ? (
+        {!edit && ai ? (
           <Button variant="outline" size="sm" className="w-fit" disabled={pending} onClick={() => run(() => analyzeContractNow(docId))}>
             {pending ? <Loader2 className="animate-spin" /> : <Sparkles />}{terms ? "Найти условия заново" : "Найти условия (Claude)"}
           </Button>

@@ -15,7 +15,8 @@ test("inbox without AI: manual triage creates a task for the chosen client", asy
   await login(page);
   await ensureClient(page, "Лавка Сыров");
   await page.goto("/inbox");
-  await expect(page.getByText(/AI не подключён/)).toBeVisible();
+  // Without AI the inbox does not nag about it: items are simply sorted by hand.
+  await expect(page.getByText(/AI не подключён/)).toHaveCount(0);
   await page.getByLabel("Добавить во входящие").fill("Перезвонить Лавке Сыров по поводу отгрузки");
   await page.getByRole("button", { name: "Разобрать" }).click();
   await expect(page.getByRole("heading", { level: 2, name: /Перезвонить Лавке Сыров/ })).toBeVisible();
