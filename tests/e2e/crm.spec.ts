@@ -140,6 +140,6 @@ test("appearance: accent colour is applied and remembered", async ({ page }) => 
   await expect(page.locator("html")).toHaveAttribute("data-accent", "emerald");
   await expect(page.locator("html")).toHaveAttribute("data-density", "compact");
   await page.screenshot({ path: `${SHOTS}/settings-emerald.png` });
-  await page.getByRole("radio", { name: "Индиго" }).click();
+  await page.getByRole("radio", { name: "Деловой синий" }).click();
   await page.getByRole("radio", { name: "Просторно" }).click();
 });

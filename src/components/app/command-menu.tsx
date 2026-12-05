@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { Building2, FileText, Handshake, ListChecks, LogOut, Mail, Monitor, Moon, Search, Sun, Wallet, ListPlus, BookOpen } from "lucide-react";
+import { Building2, FileText, Handshake, ListChecks, LogOut, Mail, Monitor, Moon, Sun, Wallet, ListPlus, BookOpen } from "lucide-react";
 import { KIND_SHORT } from "@/lib/billing/calc";
 import { globalSearch, quickTask } from "@/server/crm-actions";
+import { IconSearch } from "@/components/icons/ryurik-icons";
 import { toast } from "sonner";
 import {
   Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator,
@@ -57,7 +58,7 @@ export function CommandMenu({ hidden = [] }: { hidden?: string[] }) {
         className="h-9 w-full min-w-0 max-w-sm shrink justify-start gap-2 rounded-lg bg-muted/40 px-2.5 font-normal text-muted-foreground shadow-none sm:h-8 sm:w-64"
         title="Поиск и команды"
       >
-        <Search className="size-4" />
+        <IconSearch className="size-4" />
         <span className="flex-1 text-left">Поиск…</span>
         <Kbd className="hidden sm:inline-flex">Ctrl K</Kbd>
       </Button>

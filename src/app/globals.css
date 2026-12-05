@@ -51,80 +51,82 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Рюрик design tokens — see docs/DESIGN.md. Neutral cool base (hue 265) + one royal-indigo accent. */
+/* Рюрик «деловой» theme — see docs/DESIGN.md. Light-grey canvas, white surfaces, one deep business-blue accent. */
 :root {
-  --background: oklch(0.995 0.002 265);
-  --foreground: oklch(0.2 0.015 265);
+  --background: oklch(0.984 0.003 260);
+  --foreground: oklch(0.21 0.02 262);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0.015 265);
+  --card-foreground: oklch(0.21 0.02 262);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0.015 265);
-  --primary: oklch(0.48 0.18 268);
-  --primary-foreground: oklch(0.985 0.005 265);
-  --secondary: oklch(0.965 0.006 265);
-  --secondary-foreground: oklch(0.26 0.02 265);
-  --muted: oklch(0.965 0.006 265);
-  --muted-foreground: oklch(0.5 0.015 265);
-  --accent: oklch(0.955 0.02 268);
-  --accent-foreground: oklch(0.36 0.14 268);
-  --destructive: oklch(0.56 0.21 25);
+  --popover-foreground: oklch(0.21 0.02 262);
+  --primary: oklch(0.42 0.13 262);
+  --primary-foreground: oklch(0.985 0.004 262);
+  --secondary: oklch(0.955 0.006 260);
+  --secondary-foreground: oklch(0.25 0.02 262);
+  --muted: oklch(0.958 0.005 260);
+  --muted-foreground: oklch(0.44 0.017 262);
+  --accent: oklch(0.945 0.024 262);
+  --accent-foreground: oklch(0.34 0.12 262);
+  --destructive: oklch(0.55 0.2 25);
   --success: oklch(0.47 0.12 155);
   --warning: oklch(0.7 0.15 70);
-  --info: oklch(0.5 0.13 240);
-  --border: oklch(0.92 0.006 265);
-  --input: oklch(0.9 0.008 265);
-  --ring: oklch(0.6 0.16 268);
-  --chart-1: oklch(0.55 0.17 268);
-  --chart-2: oklch(0.65 0.13 200);
+  --info: oklch(0.5 0.12 240);
+  --border: oklch(0.905 0.007 260);
+  --input: oklch(0.885 0.009 260);
+  --ring: oklch(0.55 0.14 262);
+  --chart-1: oklch(0.47 0.14 262);
+  --chart-2: oklch(0.62 0.11 200);
   --chart-3: oklch(0.7 0.15 70);
-  --chart-4: oklch(0.6 0.16 330);
-  --chart-5: oklch(0.6 0.13 155);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.982 0.004 265);
-  --sidebar-foreground: oklch(0.27 0.015 265);
-  --sidebar-primary: oklch(0.48 0.18 268);
-  --sidebar-primary-foreground: oklch(0.985 0.005 265);
-  --sidebar-accent: oklch(0.94 0.012 265);
-  --sidebar-accent-foreground: oklch(0.2 0.015 265);
-  --sidebar-border: oklch(0.92 0.006 265);
-  --sidebar-ring: oklch(0.6 0.16 268);
+  --chart-4: oklch(0.58 0.15 330);
+  --chart-5: oklch(0.58 0.12 155);
+  --radius: 0.5rem;
+  --sidebar: oklch(0.968 0.006 260);
+  --sidebar-foreground: oklch(0.3 0.018 262);
+  --sidebar-primary: oklch(0.42 0.13 262);
+  --sidebar-primary-foreground: oklch(0.985 0.004 262);
+  --sidebar-accent: oklch(1 0 0);
+  --sidebar-accent-foreground: oklch(0.21 0.02 262);
+  --sidebar-border: oklch(0.905 0.007 260);
+  --sidebar-ring: oklch(0.55 0.14 262);
+  --shadow-hairline: 0 0 0 1px oklch(0.2 0.02 262 / 7%), 0 1px 2px oklch(0.2 0.02 262 / 6%);
 }
 
 .dark {
-  --background: oklch(0.165 0.012 265);
-  --foreground: oklch(0.95 0.005 265);
-  --card: oklch(0.2 0.014 265);
-  --card-foreground: oklch(0.95 0.005 265);
-  --popover: oklch(0.215 0.015 265);
-  --popover-foreground: oklch(0.95 0.005 265);
-  --primary: oklch(0.72 0.14 268);
-  --primary-foreground: oklch(0.17 0.03 268);
-  --secondary: oklch(0.25 0.015 265);
-  --secondary-foreground: oklch(0.94 0.005 265);
-  --muted: oklch(0.25 0.015 265);
-  --muted-foreground: oklch(0.7 0.015 265);
-  --accent: oklch(0.28 0.04 268);
-  --accent-foreground: oklch(0.88 0.06 268);
+  --background: oklch(0.155 0.012 262);
+  --foreground: oklch(0.95 0.005 262);
+  --card: oklch(0.19 0.014 262);
+  --card-foreground: oklch(0.95 0.005 262);
+  --popover: oklch(0.21 0.015 262);
+  --popover-foreground: oklch(0.95 0.005 262);
+  --primary: oklch(0.74 0.12 262);
+  --primary-foreground: oklch(0.17 0.03 262);
+  --secondary: oklch(0.24 0.015 262);
+  --secondary-foreground: oklch(0.94 0.005 262);
+  --muted: oklch(0.235 0.014 262);
+  --muted-foreground: oklch(0.71 0.015 262);
+  --accent: oklch(0.27 0.04 262);
+  --accent-foreground: oklch(0.88 0.06 262);
   --destructive: oklch(0.68 0.19 22);
   --success: oklch(0.7 0.14 155);
   --warning: oklch(0.78 0.14 75);
   --info: oklch(0.7 0.12 240);
   --border: oklch(1 0 0 / 9%);
   --input: oklch(1 0 0 / 14%);
-  --ring: oklch(0.65 0.14 268);
-  --chart-1: oklch(0.72 0.14 268);
+  --ring: oklch(0.65 0.13 262);
+  --chart-1: oklch(0.74 0.12 262);
   --chart-2: oklch(0.75 0.11 200);
   --chart-3: oklch(0.8 0.13 75);
   --chart-4: oklch(0.72 0.14 330);
   --chart-5: oklch(0.72 0.12 155);
-  --sidebar: oklch(0.185 0.013 265);
-  --sidebar-foreground: oklch(0.9 0.008 265);
-  --sidebar-primary: oklch(0.72 0.14 268);
-  --sidebar-primary-foreground: oklch(0.17 0.03 268);
-  --sidebar-accent: oklch(0.255 0.018 265);
-  --sidebar-accent-foreground: oklch(0.96 0.005 265);
+  --sidebar: oklch(0.172 0.013 262);
+  --sidebar-foreground: oklch(0.86 0.01 262);
+  --sidebar-primary: oklch(0.74 0.12 262);
+  --sidebar-primary-foreground: oklch(0.17 0.03 262);
+  --sidebar-accent: oklch(0.245 0.02 262);
+  --sidebar-accent-foreground: oklch(0.97 0.005 262);
   --sidebar-border: oklch(1 0 0 / 8%);
-  --sidebar-ring: oklch(0.65 0.14 268);
+  --sidebar-ring: oklch(0.65 0.13 262);
+  --shadow-hairline: 0 0 0 1px oklch(1 0 0 / 8%);
 }
 
 
@@ -263,8 +265,8 @@ html.dark[data-accent="graphite"] {
 }
 
 /* Corner radius preference */
-html[data-radius="sharp"] { --radius: 0.375rem; }
-html[data-radius="round"] { --radius: 0.95rem; }
+html[data-radius="sharp"] { --radius: 0.3rem; }
+html[data-radius="round"] { --radius: 0.85rem; }
 
 /* Density preference: compact shrinks the base font a notch */
 html[data-density="compact"] { font-size: 15px; }
@@ -288,6 +290,47 @@ html[data-density="comfortable"] { font-size: 16px; }
   .tabular {
     font-variant-numeric: tabular-nums;
   }
+  h1, h2, h3 {
+    letter-spacing: -0.012em;
+  }
+}
+
+/* ——— «Деловой» surface rules (one place instead of per-page classes) ——— */
+[data-slot="card"] {
+  box-shadow: var(--shadow-hairline);
+  border-color: transparent;
+}
+[data-slot="table-header"] {
+  background: color-mix(in oklch, var(--muted) 70%, transparent);
+}
+[data-slot="table-header"] th {
+  height: 2.25rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+[data-slot="table-body"] td {
+  padding-top: 0.55rem;
+  padding-bottom: 0.55rem;
+}
+/* Sidebar: icons recede, the current section is a white «card» with an accent icon. */
+[data-sidebar="menu-button"] .ry-icon {
+  color: var(--muted-foreground);
+  width: 1.125rem !important;
+  height: 1.125rem !important;
+}
+[data-sidebar="menu-button"][data-active="true"] {
+  box-shadow: var(--shadow-hairline);
+}
+[data-sidebar="menu-button"][data-active="true"] .ry-icon,
+[data-sidebar="menu-button"]:hover .ry-icon {
+  color: var(--sidebar-primary);
+}
+[data-sidebar="group-label"] {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 @media (prefers-reduced-motion: reduce) {

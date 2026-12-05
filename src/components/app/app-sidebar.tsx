@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { NAV_MAIN, NAV_SETTINGS } from "@/config/nav";
+import { NAV_GROUPS, NAV_MAIN, NAV_SETTINGS } from "@/config/nav";
 import { Logo, LogoMark } from "@/components/brand/logo";
 import {
-  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarHeader,
+  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
   SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarRail, useSidebar,
 } from "@/components/ui/sidebar";
 import type { CurrentUser } from "@/lib/auth/session";
@@ -23,24 +23,31 @@ export function AppSidebar({ user, counts, hidden = [] }: { user: CurrentUser; c
           {state === "collapsed" ? <LogoMark className="size-7" /> : <Logo />}
         </Link>
       </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {NAV_MAIN.filter((i) => !hidden.includes(i.href)).map((item) => (
-                <SidebarMenuItem key={item.href}>
-                  <SidebarMenuButton asChild isActive={isActive(item.href)} tooltip={item.title}>
-                    <Link href={item.href}>
-                      <item.icon />
-                      <span>{item.title}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                  {counts[item.href] ? <SidebarMenuBadge aria-label={`${counts[item.href]} новых`}>{counts[item.href] > 99 ? "99+" : counts[item.href]}</SidebarMenuBadge> : null}
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+      <SidebarContent className="gap-0">
+        {NAV_GROUPS.map((g) => {
+          const items = NAV_MAIN.filter((i) => i.group === g.id && !hidden.includes(i.href));
+          if (!items.length) return null;
+          return (
+            <SidebarGroup key={g.id} className="py-1.5">
+              <SidebarGroupLabel>{g.title}</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu className="gap-0.5">
+                  {items.map((item) => (
+                    <SidebarMenuItem key={item.href}>
+                      <SidebarMenuButton asChild isActive={isActive(item.href)} tooltip={item.title}>
+                        <Link href={item.href}>
+                          <item.icon />
+                          <span>{item.title}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                      {counts[item.href] ? <SidebarMenuBadge aria-label={`${counts[item.href]} новых`}>{counts[item.href] > 99 ? "99+" : counts[item.href]}</SidebarMenuBadge> : null}
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          );
+        })}
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>

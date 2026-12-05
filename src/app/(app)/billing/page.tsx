@@ -42,7 +42,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/billing"
           Чтобы выставлять документы, заполните реквизиты своей компании: <Link href="/settings/company" className="font-medium underline">Настройки → Реквизиты и документы</Link>.
         </div>
       ) : null}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-border shadow-[var(--shadow-hairline)] sm:grid-cols-4">
         <Stat label="Ждём оплату" value={formatMoney(sum.unpaid)} />
         <Stat label="Просрочено" value={formatMoney(sum.overdue)} tone={sum.overdue ? "bad" : undefined} hint={sum.overdueCount ? `${sum.overdueCount} сч.` : undefined} />
         <Stat label="Оплачено в этом месяце" value={formatMoney(sum.paidThisMonth)} />
@@ -101,9 +101,9 @@ export default async function BillingPage({ searchParams }: PageProps<"/billing"
 
 function Stat({ label, value, tone, hint }: { label: string; value: string; tone?: "bad"; hint?: string }) {
   return (
-    <div className="rounded-xl border bg-card p-3">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={cn("mt-0.5 text-lg font-semibold tabular", tone === "bad" && "text-destructive")}>{value}</div>
+    <div className="min-w-0 bg-card px-4 py-3">
+      <div className="truncate text-xs text-muted-foreground">{label}</div>
+      <div className={cn("mt-1 truncate text-lg leading-tight font-semibold tracking-tight tabular", tone === "bad" && "text-destructive")}>{value}</div>
       {hint ? <div className="text-xs text-muted-foreground">{hint}</div> : null}
     </div>
   );

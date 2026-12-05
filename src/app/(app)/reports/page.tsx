@@ -23,14 +23,14 @@ export default async function ReportsPage() {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <PageHeader title="Отчёты" description="Продажи, работа команды и источники обращений" />
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-border shadow-[var(--shadow-hairline)] md:grid-cols-4">
         {[
           ["Выручка за 6 месяцев", formatMoney(total)],
           ["Выигранных сделок", String(r.revenue.reduce((a, x) => a + x.n, 0))],
           ["Средний цикл сделки", r.cycleDays !== null ? `${r.cycleDays} ${plural(r.cycleDays, "день", "дня", "дней")}` : "—"],
           ["Давно без контакта", String(r.dormant.length)],
         ].map(([l, v]) => (
-          <div key={l} className="rounded-2xl border bg-card p-4"><div className="text-xs text-muted-foreground">{l}</div><div className="mt-1 text-xl font-semibold tabular">{v}</div></div>
+          <div key={l} className="min-w-0 bg-card px-4 py-3"><div className="truncate text-xs text-muted-foreground">{l}</div><div className="mt-1 truncate text-xl leading-tight font-semibold tracking-tight tabular">{v}</div></div>
         ))}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">

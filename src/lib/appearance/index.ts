@@ -1,5 +1,5 @@
 export const ACCENTS = [
-  { id: "indigo", label: "Индиго", swatch: "oklch(0.48 0.18 268)" },
+  { id: "indigo", label: "Деловой синий", swatch: "oklch(0.42 0.13 262)" },
   { id: "ocean", label: "Океан", swatch: "oklch(0.5 0.15 235)" },
   { id: "emerald", label: "Изумруд", swatch: "oklch(0.5 0.12 160)" },
   { id: "amber", label: "Янтарь", swatch: "oklch(0.62 0.15 65)" },
@@ -23,7 +23,7 @@ export type Density = (typeof DENSITIES)[number]["id"];
 export type Appearance = { accent: Accent; radius: Radius; density: Density };
 
 export const APPEARANCE_COOKIE = "ryurik-appearance";
-export const DEFAULT_APPEARANCE: Appearance = { accent: "indigo", radius: "normal", density: "comfortable" };
+export const DEFAULT_APPEARANCE: Appearance = { accent: "indigo", radius: "normal", density: "compact" };
 
 export function parseAppearance(raw: string | undefined | null): Appearance {
   const out = { ...DEFAULT_APPEARANCE };

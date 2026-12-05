@@ -134,7 +134,7 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
             </DropdownMenu>
           </div>
         </div>
-        <div className="grid grid-cols-3 gap-2 sm:max-w-xl">
+        <div className="grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-border shadow-[var(--shadow-hairline)] sm:max-w-xl">
           <Stat label="Открытые сделки" value={String(openDeals.length)} />
           <Stat label="В воронке" value={formatMoney(pipeline)} />
           <Stat label="Задачи" value={String(openTasks.length)} />
@@ -150,12 +150,12 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
             <TabsTrigger value="mail"><Mail />Почта {threads.length ? <span className="text-muted-foreground tabular">{threads.length}</span> : null}</TabsTrigger>
             <TabsTrigger value="docs"><FileText />Документы {documents.length ? <span className="text-muted-foreground tabular">{documents.length}</span> : null}</TabsTrigger>
           </TabsList>
-          <TabsContent value="feed" className="mt-4 grid gap-4">
+          <TabsContent value="feed" className="mt-4 grid content-start gap-4">
             <NoteComposer clientId={client.id} />
             {notes.filter((n) => n.pinned).map((n) => <NoteCard key={n.id} n={n} clientId={client.id} me={me} />)}
             <Timeline events={timeline} notes={notes} clientId={client.id} me={me} />
           </TabsContent>
-          <TabsContent value="deals" className="mt-4 grid gap-2">
+          <TabsContent value="deals" className="mt-4 grid content-start gap-2">
             {deals.length === 0 ? <EmptyLine text="Сделок пока нет" action="Создать сделку" onClick={() => setDealDialog("new")} /> : deals.map((d) => (
               <Link key={d.id} href={`/deals/${d.id}`} className="flex items-center gap-3 rounded-xl border bg-card p-3 text-left transition-colors hover:bg-muted/50">
                 <div className="min-w-0 flex-1">
@@ -178,7 +178,7 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
               </div>
             )}
           </TabsContent>
-          <TabsContent value="mail" className="mt-4 grid gap-2">
+          <TabsContent value="mail" className="mt-4 grid content-start gap-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm text-muted-foreground">{threads.length ? "Переписка с клиентом" : "Писем пока нет"}</span>
               <Button size="sm" onClick={() => setComposing(true)} disabled={!mailAccounts.length}><Send />Написать</Button>
@@ -303,8 +303,8 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-xl border bg-card px-3 py-2">
-      <div className="text-xs text-muted-foreground">{label}</div>
+    <div className="min-w-0 bg-card px-3 py-2">
+      <div className="truncate text-xs text-muted-foreground">{label}</div>
       <div className="truncate font-semibold tabular">{value}</div>
     </div>
   );

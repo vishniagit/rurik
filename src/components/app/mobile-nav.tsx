@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { IconMore } from "@/components/icons/ryurik-icons";
 import { ALL_NAV, NAV_MAIN } from "@/config/nav";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
@@ -46,7 +46,7 @@ export function MobileNav({ counts, hidden = [] }: { counts: Record<string, numb
             aria-haspopup="dialog"
             className={cn(tab, moreActive ? "text-primary" : "text-muted-foreground hover:text-foreground")}
           >
-            <MoreHorizontal className="size-5" />
+            <IconMore className="size-5" />
             <span>Ещё</span>
           </button>
         </div>

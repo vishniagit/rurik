@@ -17,9 +17,9 @@ export default async function DebtsPage() {
   const overdue = rows.reduce((s, r) => s + r.overdue, 0);
   return (
     <div className="grid gap-4">
-      <div className="grid grid-cols-2 gap-2 sm:max-w-md">
-        <div className="rounded-xl border bg-card p-3"><div className="text-xs text-muted-foreground">Всего должны</div><div className="text-lg font-semibold tabular">{formatMoney(total)}</div></div>
-        <div className="rounded-xl border bg-card p-3"><div className="text-xs text-muted-foreground">Из них просрочено</div><div className={overdue ? "text-lg font-semibold text-destructive tabular" : "text-lg font-semibold tabular"}>{formatMoney(overdue)}</div></div>
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-border shadow-[var(--shadow-hairline)] sm:max-w-md">
+        <div className="bg-card px-4 py-3"><div className="text-xs text-muted-foreground">Всего должны</div><div className="text-lg font-semibold tabular">{formatMoney(total)}</div></div>
+        <div className="bg-card px-4 py-3"><div className="text-xs text-muted-foreground">Из них просрочено</div><div className={overdue ? "text-lg font-semibold text-destructive tabular" : "text-lg font-semibold tabular"}>{formatMoney(overdue)}</div></div>
       </div>
       <Card className="py-0">
         <CardContent className="px-0">

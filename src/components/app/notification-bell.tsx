@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Bell, CheckCheck } from "lucide-react";
+import { CheckCheck } from "lucide-react";
+import { IconBell } from "@/components/icons/ryurik-icons";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TimeAgo } from "@/components/app/time-ago";
@@ -46,7 +47,7 @@ export function NotificationBell() {
     <Popover open={open} onOpenChange={onOpen}>
       <PopoverTrigger asChild>
         <Button variant="ghost" size="icon" className="relative shrink-0" aria-label={count ? `Уведомления: ${count} новых` : "Уведомления"}>
-          <Bell />
+          <IconBell />
           {count ? <span className="absolute top-1 right-1 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 text-primary-foreground tabular" aria-hidden>{count > 99 ? "99+" : count}</span> : null}
         </Button>
       </PopoverTrigger>

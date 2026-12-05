@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Banknote, CalendarDays, CircleCheck, FileSignature, Inbox, Mail, MessagesSquare, TrendingUp, Users, Wallet } from "lucide-react";
+import { ArrowRight, CalendarDays, CircleCheck } from "lucide-react";
 import { billingSummary } from "@/server/billing/queries";
+import { StatStrip, type Stat } from "@/components/app/stat-strip";
+import { IconChats, IconClients, IconDeals, IconDocuments, IconFinance, IconInbox, IconMail, IconReports, IconTasks } from "@/components/icons/ryurik-icons";
 import { listContracts } from "@/server/documents/contracts";
 import { ownerScope } from "@/server/scope";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,16 +20,6 @@ function greeting() {
   return h < 5 ? "Доброй ночи" : h < 12 ? "Доброе утро" : h < 18 ? "Добрый день" : "Добрый вечер";
 }
 
-function Tile({ href, icon: Icon, label, value, hint, bad }: { href: string; icon: React.ElementType; label: string; value: React.ReactNode; hint: string; bad?: boolean }) {
-  return (
-    <Link href={href} className="rounded-2xl border bg-card p-4 transition-shadow hover:shadow-md">
-      <div className="flex items-center gap-2 text-xs text-muted-foreground"><Icon className="size-4" />{label}</div>
-      <div className="mt-2 text-2xl font-semibold tracking-tight tabular">{value}</div>
-      <div className={bad ? "text-xs font-medium text-destructive" : "text-xs text-muted-foreground"}>{hint}</div>
-    </Link>
-  );
-}
-
 export default async function DashboardPage() {
   const me = await requireUser();
   const scope = await ownerScope(me);
@@ -37,51 +29,46 @@ export default async function DashboardPage() {
   const maxSum = Math.max(1, ...open.map((s) => Number(s.sum)));
   const today = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", weekday: "long", day: "numeric", month: "long" }).format(new Date());
 
-  const tiles = [
-    { href: "/inbox", icon: Inbox, label: "Разобрать", value: counts["/inbox"], hint: "во «Входящих»" },
-    { href: "/mail", icon: Mail, label: "Непрочитанные", value: counts["/mail"], hint: "письма" },
-    { href: "/tasks", icon: CircleCheck, label: "Задачи на сегодня", value: counts["/tasks"], hint: d.overdue ? `из них просрочено ${d.overdue}` : "без просрочек" },
-    { href: "/deals", icon: TrendingUp, label: "Выиграно в месяце", value: formatMoney(d.won?.sum ?? 0), hint: `${d.won?.n ?? 0} ${plural(d.won?.n ?? 0, "сделка", "сделки", "сделок")}` },
-    { href: "/clients?sort=created", icon: Users, label: "Новые клиенты", value: d.newClients, hint: "в этом месяце" },
+  const tiles: Stat[] = [
+    { href: "/inbox", icon: IconInbox, label: "Разобрать", value: counts["/inbox"] ?? 0, hint: "во «Входящих»" },
+    { href: "/mail", icon: IconMail, label: "Непрочитанные", value: counts["/mail"] ?? 0, hint: "письма" },
+    { href: "/tasks", icon: IconTasks, label: "Задачи на сегодня", value: counts["/tasks"] ?? 0, hint: d.overdue ? `из них просрочено ${d.overdue}` : "без просрочек", tone: d.overdue ? "bad" : undefined },
+    { href: "/deals", icon: IconDeals, label: "Выиграно в месяце", value: formatMoney(d.won?.sum ?? 0), hint: `${d.won?.n ?? 0} ${plural(d.won?.n ?? 0, "сделка", "сделки", "сделок")}` },
+    { href: "/clients?sort=created", icon: IconClients, label: "Новые клиенты", value: d.newClients, hint: "в этом месяце" },
+  ];
+  const money: Stat[] = [
+    { href: "/billing?state=unpaid&kind=invoice", icon: IconFinance, label: "Ждём оплату", value: formatMoney(finance.unpaid), hint: finance.overdue ? `просрочено ${formatMoney(finance.overdue)}` : "без просрочек", tone: finance.overdue ? "bad" : undefined },
+    { href: "/billing/payments", icon: IconReports, label: "Поступило в месяце", value: formatMoney(finance.paidThisMonth), hint: "по оплатам" },
+    { href: "/documents/contracts?f=expiring", icon: IconDocuments, label: "Договоры истекают", value: contracts.length, hint: "в ближайшие 30 дней", tone: contracts.length ? "bad" : undefined },
+    { href: "/chats", icon: IconChats, label: "Клиенты в чатах", value: counts["/chats"] ?? 0, hint: "ждут ответа" },
   ];
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
-      <div>
-        <h1 className="sr-only">Сводка</h1>
-        <p className="text-xl font-semibold tracking-tight sm:text-2xl">{greeting()}, {me.name.split(" ")[0]}</p>
-        <p className="mt-1 text-sm text-muted-foreground first-letter:uppercase">{today}</p>
-      </div>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
-        {tiles.map((t) => (
-          <Link key={t.label} href={t.href} className="group rounded-2xl border bg-card p-4 transition-shadow hover:shadow-md">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground"><t.icon className="size-4" />{t.label}</div>
-            <div className="mt-2 text-2xl font-semibold tracking-tight tabular">{t.value}</div>
-            <div className="text-xs text-muted-foreground">{t.hint}</div>
-          </Link>
-        ))}
-      </div>
-      {finance.unpaid || finance.paidThisMonth || contracts.length || counts["/chats"] ? (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Tile href="/billing?state=unpaid&kind=invoice" icon={Wallet} label="Ждём оплату" value={formatMoney(finance.unpaid)} hint={finance.overdue ? `просрочено ${formatMoney(finance.overdue)}` : "без просрочек"} bad={!!finance.overdue} />
-          <Tile href="/billing/payments" icon={Banknote} label="Поступило в месяце" value={formatMoney(finance.paidThisMonth)} hint="по оплатам" />
-          <Tile href="/documents/contracts?f=expiring" icon={FileSignature} label="Договоры истекают" value={contracts.length} hint="в ближайшие 30 дней" bad={contracts.length > 0} />
-          <Tile href="/chats" icon={MessagesSquare} label="Клиенты в чатах" value={counts["/chats"] ?? 0} hint="ждут ответа" />
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="sr-only">Сводка</h1>
+          <p className="text-xs font-medium text-muted-foreground first-letter:uppercase">{today}</p>
+          <p className="mt-0.5 text-xl font-semibold tracking-tight">{greeting()}, {me.name.split(" ")[0]}</p>
         </div>
-      ) : null}
+      </div>
+      <section aria-label="Показатели" className="grid gap-3">
+        <StatStrip items={tiles} />
+        {finance.unpaid || finance.paidThisMonth || contracts.length || counts["/chats"] ? <StatStrip items={money} /> : null}
+      </section>
       <div className="grid items-start gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="text-base">Мои дела на сегодня</CardTitle>
             <Link href="/tasks" className="inline-flex items-center gap-1 text-sm text-primary hover:underline">Все задачи<ArrowRight className="size-4" /></Link></CardHeader>
-          <CardContent className="grid gap-1">
+          <CardContent className="grid grid-cols-1 gap-0.5">
             {d.myTasks.length === 0 ? <p className="py-4 text-sm text-muted-foreground">На сегодня задач нет 🎉</p> : d.myTasks.map(({ t, clientName }) => {
               const due = t.dueAt ? formatDue(t.dueAt, t.dueHasTime) : null;
               return (
-                <Link key={t.id} href={t.clientId ? `/clients/${t.clientId}` : "/tasks"} className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-muted/60">
+                <Link key={t.id} href={t.clientId ? `/clients/${t.clientId}` : "/tasks"} className="flex min-w-0 items-center gap-3 rounded-md px-2 py-1.5 hover:bg-muted/60">
                   <CircleCheck className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate text-sm">{t.title}</span>
                   {clientName ? <span className="hidden max-w-40 truncate text-xs text-muted-foreground sm:inline">{clientName}</span> : null}
-                  {due ? <span className={due.overdue ? "text-xs font-medium text-destructive" : "text-xs text-muted-foreground"}>{due.label}</span> : null}
+                  {due ? <span className={due.overdue ? "shrink-0 text-xs font-medium text-destructive" : "shrink-0 text-xs text-muted-foreground tabular"}>{due.label}</span> : null}
                 </Link>
               );
             })}

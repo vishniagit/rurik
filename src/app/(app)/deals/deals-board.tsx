@@ -101,7 +101,7 @@ export function DealsBoard({ stages, deals, users, clients, owner }: { stages: S
         </div>
       </div>
 
-      <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); setItems(deals); }}>
+      <DndContext id="deals-board" sensors={sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); setItems(deals); }}>
         <div className="flex flex-1 snap-x gap-3 overflow-x-auto pb-4">
           {stages.map((s) => {
             const col = byStage.get(s.id) ?? [];
