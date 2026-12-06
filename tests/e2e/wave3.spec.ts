@@ -175,6 +175,14 @@ test("roles: observer can look but not change; manager sees only own clients whe
   await expect(m.getByRole("link", { name: "Чужой Клиент Админа" })).toHaveCount(0);
   const res = await m.goto(foreignUrl);
   expect(res?.status()).toBe(404);
+  // Not even the tab title gives the name away.
+  expect(await m.title()).not.toContain("Чужой Клиент Админа");
+  // The «Сводка» feed and the «давно без контакта» list follow the same rule.
+  await m.goto("/dashboard");
+  await expect(m.getByText("Мой Личный Клиент").first()).toBeVisible();
+  await expect(m.getByText("Чужой Клиент Админа")).toHaveCount(0);
+  await m.goto("/reports");
+  await expect(m.getByText("Чужой Клиент Админа")).toHaveCount(0);
 
   // Transfer: admin hands the manager's work to himself.
   await admin.goto("/settings/users");

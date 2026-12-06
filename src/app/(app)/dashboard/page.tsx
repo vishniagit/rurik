@@ -4,6 +4,8 @@ import { ArrowRight, CalendarDays } from "lucide-react";
 import { billingSummary } from "@/server/billing/queries";
 import { StatStrip, type Stat } from "@/components/app/stat-strip";
 import { TaskRow } from "./task-row";
+import { LaunchChecklist } from "./launch-checklist";
+import { launchChecklist } from "@/server/onboarding";
 import { IconChats, IconClients, IconDeals, IconDocuments, IconFinance, IconInbox, IconMail, IconReports, IconTasks } from "@/components/icons/ryurik-icons";
 import { listContracts } from "@/server/documents/contracts";
 import { ownerScope } from "@/server/scope";
@@ -24,7 +26,11 @@ function greeting() {
 export default async function DashboardPage() {
   const me = await requireUser();
   const scope = await ownerScope(me);
-  const [d, counts, finance, contracts] = await Promise.all([dashboardData(me.id, scope), navCounts(me.id, me.role), billingSummary(scope), listContracts("expiring")]);
+  const [d, counts, finance, contracts, launch] = await Promise.all([
+    dashboardData(me.id, scope), navCounts(me.id, me.role), billingSummary(scope), listContracts("expiring"),
+    me.role === "admin" ? launchChecklist(me) : Promise.resolve(null),
+  ]);
+  const showLaunch = !!launch && !launch.dismissed && launch.items.some((i) => !i.done);
   const open = d.pipeline.filter((s) => s.kind === "open");
   const openSum = open.reduce((a, s) => a + Number(s.sum), 0);
   const maxSum = Math.max(1, ...open.map((s) => Number(s.sum)));
@@ -53,6 +59,7 @@ export default async function DashboardPage() {
           <p className="mt-0.5 text-xl font-semibold tracking-tight">{greeting()}, {me.name.split(" ")[0]}</p>
         </div>
       </div>
+      {showLaunch ? <LaunchChecklist items={launch!.items} /> : null}
       <section aria-label="Показатели" className="grid gap-3">
         <StatStrip items={tiles} />
         {finance.unpaid || finance.paidThisMonth || contracts.length || counts["/chats"] ? <StatStrip items={money} className="max-lg:hidden" /> : null}

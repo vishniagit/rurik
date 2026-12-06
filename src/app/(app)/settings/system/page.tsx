@@ -6,6 +6,8 @@ import { formatDateTime } from "@/lib/format";
 import { formatSize } from "@/components/documents/doc-icon";
 import { systemStatus } from "@/server/system/status";
 import { RetryFailed } from "./retry";
+import { getSetting } from "@/lib/settings/store";
+import { ShowLaunchChecklist } from "./launch-toggle";
 
 export const metadata: Metadata = { title: "Состояние системы" };
 const JOB_LABELS: Record<string, string> = {
@@ -17,8 +19,10 @@ export default async function SystemPage() {
   await requireRole("admin");
   const s = await systemStatus();
   const dot = (ok: boolean) => <span className={`inline-block size-2.5 rounded-full ${ok ? "bg-success" : "bg-destructive"}`} aria-hidden />;
+  const launch = await getSetting("onboarding");
   return (
     <div className="grid gap-4 md:grid-cols-2">
+      {launch.value.dismissed ? <div className="md:col-span-2"><ShowLaunchChecklist /></div> : null}
       <Card>
         <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Cpu className="size-5" />Службы</CardTitle></CardHeader>
         <CardContent className="grid gap-2 text-sm">

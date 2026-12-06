@@ -57,6 +57,8 @@ export type SettingsMap = {
     value: { enabled: boolean; botUsername?: string; botName?: string; lastCheck?: CheckStatus; greeting: string; offHoursReply: string; askPhone: boolean };
     secret: { token?: string };
   };
+  /** «Запуск системы» card on «Сводка»: hidden by an admin. */
+  onboarding: { value: { dismissed: boolean }; secret: Record<string, never> };
   /** Demo data added from Настройки → Импорт и экспорт; the exact rows to remove later. */
   demo: {
     value: { clients: string[]; events: string[]; createdAt?: string };
@@ -163,6 +165,7 @@ const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
   },
   push: {},
   demo: { clients: [], events: [] },
+  onboarding: { dismissed: false },
   templates: { items: [
     { id: "kp", name: "Коммерческое предложение", subject: "Коммерческое предложение", body: "Добрый день, {контакт}!\n\nНаправляем коммерческое предложение для {клиент}: состав работ, сроки и стоимость.\nЕсли удобно, обсудим детали на короткой встрече — предложите время.\n\nС уважением," },
     { id: "invoice", name: "Счёт на оплату", subject: "Счёт на оплату", body: "Добрый день!\n\nВо вложении счёт на оплату для {клиент}. Просим подтвердить получение.\n\nС уважением," },
