@@ -38,12 +38,14 @@ export const handlers: Partial<Record<JobName, Handler>> = {
   "assistant.telegram": (async (d: JobMap["assistant.telegram"]) => (await import("@/server/telegram/bot")).answerAssistant(d)) as Handler,
 };
 
-export async function registerSchedules(q: Queue) {
+export async function registerSchedules(q: Queue, heavy: Queue) {
   const mail = (await getSetting("mail")).value;
   await q.upsertJobScheduler("mail-sync", { every: mail.syncIntervalMin * 60_000 }, { name: "mail.sync", data: {} });
   await q.upsertJobScheduler("reminders", { every: 60_000 }, { name: "reminders.tick", data: {} });
   await q.upsertJobScheduler("documents-sync", { every: Number(process.env.DOCUMENTS_SYNC_MS ?? 120_000) }, { name: "documents.sync", data: {} });
-  await q.upsertJobScheduler("documents-purge", { pattern: "40 3 * * *", tz: "Europe/Moscow" }, { name: "documents.purge", data: {} });
+  // Heavy jobs live in their own queue; drop schedules an older version registered in the main one.
+  for (const id of ["documents-purge", "registry", "backup"]) await q.removeJobScheduler(id).catch(() => undefined);
+  await heavy.upsertJobScheduler("documents-purge", { pattern: "40 3 * * *", tz: "Europe/Moscow" }, { name: "documents.purge", data: {} });
   await q.upsertJobScheduler("network-watch", { every: 5 * 60_000 }, { name: "network.watch", data: {} });
   await q.upsertJobScheduler("mail-unsnooze", { every: 5 * 60_000 }, { name: "mail.unsnooze", data: {} });
   await q.upsertJobScheduler("consulting-daily", { pattern: "30 18 * * 1-6", tz: "Europe/Moscow" }, { name: "consulting.daily", data: {} });
@@ -52,9 +54,9 @@ export async function registerSchedules(q: Queue) {
   await q.upsertJobScheduler("mail-followups", { every: 15 * 60_000 }, { name: "mail.followups", data: {} });
   await q.upsertJobScheduler("automations", { every: 60 * 60_000 }, { name: "automations.tick", data: {} });
   await q.upsertJobScheduler("billing-daily", { pattern: "0 10 * * *", tz: "Europe/Moscow" }, { name: "billing.daily", data: {} });
-  await q.upsertJobScheduler("registry", { pattern: "30 4 * * *", tz: "Europe/Moscow" }, { name: "registry.refresh", data: {} });
+  await heavy.upsertJobScheduler("registry", { pattern: "30 4 * * *", tz: "Europe/Moscow" }, { name: "registry.refresh", data: {} });
   const backup = (await getSetting("backup")).value;
-  if (backup.enabled) await q.upsertJobScheduler("backup", { pattern: `0 ${backup.hour} * * *`, tz: "Europe/Moscow" }, { name: "backup.run", data: {} });
+  if (backup.enabled) await heavy.upsertJobScheduler("backup", { pattern: `0 ${backup.hour} * * *`, tz: "Europe/Moscow" }, { name: "backup.run", data: {} });
   const redis = new IORedis(redisConnection());
   let tgState = "off";
   const beat = () => redis.set(HEARTBEAT_KEY, JSON.stringify({ at: new Date().toISOString(), pid: process.pid, telegram: telegramBot() ? "running" : tgState }), "EX", 300).catch(() => undefined);

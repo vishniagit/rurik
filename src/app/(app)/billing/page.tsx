@@ -12,7 +12,7 @@ import { formatDate } from "@/lib/format";
 import { getSetting } from "@/lib/settings/store";
 import { cn } from "@/lib/utils";
 import { clientOptions } from "@/server/crm";
-import { billingSummary, listBillingDocs, listProducts } from "@/server/billing/queries";
+import { BILLING_LIMIT, billingSummary, listBillingDocs, listProducts } from "@/server/billing/queries";
 import { SearchBox } from "./search-box";
 import { ownerScope } from "@/server/scope";
 
@@ -26,7 +26,8 @@ export default async function BillingPage({ searchParams }: PageProps<"/billing"
   const sp = await searchParams;
   const str = (v: unknown) => (typeof v === "string" ? v : undefined);
   const f = { kind: str(sp.kind), state: str(sp.state), q: str(sp.q), clientId: str(sp.client), scopeOwner: await ownerScope(me) };
-  const [rows, sum, clients, products, company] = await Promise.all([listBillingDocs(f), billingSummary(f.scopeOwner), clientOptions(), listProducts(), getSetting("company")]);
+  const [found, sum, clients, products, company] = await Promise.all([listBillingDocs(f), billingSummary(f.scopeOwner), clientOptions(), listProducts(), getSetting("company")]);
+  const rows = found.slice(0, BILLING_LIMIT);
   const link = (patch: Record<string, string | undefined>) => {
     const p = new URLSearchParams(Object.entries({ kind: f.kind, state: f.state, q: f.q, client: f.clientId, ...patch }).filter(([, v]) => v) as [string, string][]);
     return `/billing${p.size ? `?${p}` : ""}`;
@@ -95,6 +96,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/billing"
           )}
         </CardContent>
       </Card>
+      {found.length > BILLING_LIMIT ? <p className="text-sm text-muted-foreground">Показаны последние {BILLING_LIMIT} документов — уточните поиск или фильтры, чтобы найти более ранние.</p> : null}
     </>
   );
 }

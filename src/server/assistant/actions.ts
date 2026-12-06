@@ -39,8 +39,8 @@ async function resolveInTx(tx: Tx, me: { id: string }, chatId: string, proposalI
       message = "Задача создана";
     } else if (p.type === "note") {
       if (!(await validClient(p.clientId))) return { ok: false, error: "Клиент не найден" };
-      await tx.insert(note).values({ clientId: p.clientId, dealId: p.dealId, body: p.text.slice(0, 5000), source: "ai", createdBy: me.id });
-      await logActivity({ clientId: p.clientId, dealId: p.dealId, type: "note_added", summary: p.text.slice(0, 280), actorId: me.id }, tx);
+      const [n] = await tx.insert(note).values({ clientId: p.clientId, dealId: p.dealId, body: p.text.slice(0, 5000), source: "ai", createdBy: me.id }).returning({ id: note.id });
+      await logActivity({ clientId: p.clientId, dealId: p.dealId, type: "note_added", summary: p.text.slice(0, 280), refType: "note", refId: n.id, actorId: me.id }, tx);
       message = "Заметка добавлена";
     } else {
       message = "Черновик открыт";

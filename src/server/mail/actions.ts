@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redis } from "@/lib/redis";
-import { clientInScope } from "@/server/scope";
+import { billingInScope, clientInScope } from "@/server/scope";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
@@ -67,6 +67,7 @@ const sendSchema = z.object({
   /** «Отправить позже»: local Moscow time YYYY-MM-DDTHH:mm. */
   sendAt: z.preprocess((v) => (v === "" ? undefined : v), z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Укажите дату и время").optional()),
   followupDays: z.preprocess((v) => (v === "" || v === undefined || v === "0" ? undefined : v), z.coerce.number().int().min(1).max(60).optional()),
+  billingDocId: z.preprocess((v) => (v === "" ? undefined : v), z.uuid().optional()),
 });
 
 export async function sendMessage(form: FormData): Promise<R> {
@@ -82,6 +83,8 @@ export async function sendMessage(form: FormData): Promise<R> {
   const [acc] = await db.select({ owner: mailAccount.ownerUserId }).from(mailAccount).where(eq(mailAccount.id, d.accountId));
   if (!acc || (acc.owner && acc.owner !== me.id && me.role !== "admin")) return { ok: false, error: "Нет доступа к этому ящику" };
   if (d.replyTo && !(await canSeeMessage(me, d.replyTo))) return { ok: false, error: "Нет доступа к исходному письму" };
+  if (d.clientId && !(await clientInScope(me, d.clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
+  if (d.billingDocId && !(await billingInScope(me, d.billingDocId))) return { ok: false, error: "Нет доступа к этому документу" };
   if (d.sendAt) {
     const at = new Date(`${d.sendAt}:00+03:00`);
     if (at.getTime() <= Date.now() + 60_000) return { ok: false, fieldErrors: { sendAt: "Время уже прошло — укажите будущее или очистите поле" } };
@@ -90,16 +93,22 @@ export async function sendMessage(form: FormData): Promise<R> {
       const { scheduleSend } = await import("./workflow");
       await scheduleSend({
         accountId: d.accountId, userId: me.id, sendAt: at,
-        payload: { to: d.to.map((address) => ({ address })), cc: d.cc.map((address) => ({ address })), subject: d.subject, text: d.text, replyTo: d.replyTo ?? null, documentIds: d.documentIds, clientId: d.clientId ?? null, followupDays: d.followupDays ?? null },
+        payload: { to: d.to.map((address) => ({ address })), cc: d.cc.map((address) => ({ address })), subject: d.subject, text: d.text, replyTo: d.replyTo ?? null, documentIds: d.documentIds, clientId: d.clientId ?? null, followupDays: d.followupDays ?? null, billingDocId: d.billingDocId ?? null },
       });
       revalidatePath("/mail", "layout");
       return { ok: true, message: `Письмо уйдёт ${new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(at)}` };
     }
   }
+  // Once SMTP has accepted the letter it is sent, whatever happens to the bookkeeping after: never ask to send it again.
+  let delivered = false;
   try {
     const r = await sendMail({
       accountId: d.accountId, to: d.to.map((address) => ({ address })), cc: d.cc.map((address) => ({ address })), subject: d.subject, text: d.text,
       replyToMessageId: d.replyTo, documentIds: d.documentIds, userId: me.id, clientId: d.clientId,
+      afterSmtp: async () => {
+        delivered = true;
+        if (d.billingDocId) await (await import("@/server/billing/service")).markBillingSent(d.billingDocId, me.id).catch((e) => console.error("mark sent", e));
+      },
     });
     if (d.followupDays) {
       const { createFollowup } = await import("./workflow");
@@ -110,6 +119,10 @@ export async function sendMessage(form: FormData): Promise<R> {
     if (d.clientId) revalidatePath(`/clients/${d.clientId}`);
     return { ok: true, message: d.followupDays ? `Письмо отправлено. Напомню, если не ответят за ${d.followupDays} дн.` : "Письмо отправлено", threadId: r.threadId };
   } catch (e) {
+    if (delivered) {
+      revalidatePath("/mail", "layout");
+      return { ok: true, message: "Письмо отправлено, но не сохранилось в переписке — оно появится после синхронизации почты. Повторно не отправляйте." };
+    }
     return { ok: false, error: `Не удалось отправить: ${(e as Error).message}` };
   }
 }

@@ -9,23 +9,26 @@ import { logActivity } from "@/server/activity";
 
 /** Mark a task done or reopen it (shared by the app and the Telegram bot). Recurring tasks spawn their next occurrence once. */
 export async function setTaskDone(id: string, done: boolean, actorId: string) {
-  const [t] = await db.update(task).set({ status: done ? "done" : "open", completedAt: done ? new Date() : null })
-    .where(and(eq(task.id, id), eq(task.status, done ? "open" : "done"))).returning();
-  if (!t) return null;
-  if (t.clientId && done) await logActivity({ clientId: t.clientId, dealId: t.dealId, type: "task_done", summary: t.title, refType: "task", refId: t.id, actorId });
-  if (done && t.recurrence && t.dueAt) {
-    // The finished one no longer repeats, so a second "done" never creates another copy.
-    const [claimed] = await db.update(task).set({ recurrence: null }).where(and(eq(task.id, t.id), sql`${task.recurrence} is not null`)).returning({ id: task.id });
-    if (claimed) {
-      let next = nextOccurrence(t.dueAt, t.recurrence);
-      while (next.getTime() < Date.now() - 86_400_000) next = nextOccurrence(next, t.recurrence);
-      await db.insert(task).values({
-        title: t.title, description: t.description, dueAt: next, dueHasTime: t.dueHasTime, priority: t.priority, recurrence: t.recurrence,
-        assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, createdBy: t.createdBy,
-      });
+  // One transaction: a recurring task never ends up done without its next occurrence.
+  return db.transaction(async (tx) => {
+    const [t] = await tx.update(task).set({ status: done ? "done" : "open", completedAt: done ? new Date() : null })
+      .where(and(eq(task.id, id), eq(task.status, done ? "open" : "done"))).returning();
+    if (!t) return null;
+    if (t.clientId && done) await logActivity({ clientId: t.clientId, dealId: t.dealId, type: "task_done", summary: t.title, refType: "task", refId: t.id, actorId }, tx);
+    if (done && t.recurrence && t.dueAt) {
+      // The finished one no longer repeats, so a second "done" never creates another copy.
+      const [claimed] = await tx.update(task).set({ recurrence: null }).where(and(eq(task.id, t.id), sql`${task.recurrence} is not null`)).returning({ id: task.id });
+      if (claimed) {
+        let next = nextOccurrence(t.dueAt, t.recurrence);
+        while (next.getTime() < Date.now() - 86_400_000) next = nextOccurrence(next, t.recurrence);
+        await tx.insert(task).values({
+          title: t.title, description: t.description, dueAt: next, dueHasTime: t.dueHasTime, priority: t.priority, recurrence: t.recurrence,
+          assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, createdBy: t.createdBy,
+        });
+      }
     }
-  }
-  return t;
+    return t;
+  });
 }
 
 /**

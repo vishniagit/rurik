@@ -12,6 +12,22 @@ export function visibleInboxWhere(accountIds: string[]): SQL {
   return sql`(${inboxItem.source} <> 'email' or exists (select 1 from mail_message m where m.id::text = ${inboxItem.sourceRef} and m.account_id in (${ids})))`;
 }
 
+/** «Только свои клиенты»: items already linked to another manager's client are not shown. */
+async function inboxScope(): Promise<SQL | undefined> {
+  const { currentScope, clientIdVisible } = await import("@/server/scope");
+  const scope = await currentScope();
+  return scope ? clientIdVisible(inboxItem.clientId, scope.owner) : undefined;
+}
+
+/** May this person see (and so act on) the item: its mailbox and its client. For actions, outside the page queries. */
+export async function canSeeInboxItem(me: { id: string; role: string }, id: string) {
+  const { visibleAccountIds } = await import("@/server/mail/access");
+  const { ownerScope, clientIdVisible } = await import("@/server/scope");
+  const [row] = await db.select({ id: inboxItem.id }).from(inboxItem)
+    .where(and(eq(inboxItem.id, id), visibleInboxWhere(await visibleAccountIds(me)), clientIdVisible(inboxItem.clientId, await ownerScope(me))));
+  return !!row;
+}
+
 export async function listInbox(view: InboxView, accountIds: string[]) {
   const where: SQL =
     view === "new" ? inArray(inboxItem.status, ["new", "analyzing", "suggested", "error"]) : view === "done" ? eq(inboxItem.status, "done") : eq(inboxItem.status, "dismissed");
@@ -25,7 +41,7 @@ export async function listInbox(view: InboxView, accountIds: string[]) {
     .from(inboxItem)
     .leftJoin(client, eq(client.id, inboxItem.clientId))
     .leftJoin(user, eq(user.id, inboxItem.userId))
-    .where(and(where, visibleInboxWhere(accountIds)))
+    .where(and(where, visibleInboxWhere(accountIds), await inboxScope()))
     .orderBy(desc(inboxItem.createdAt))
     .limit(300);
 }
@@ -36,7 +52,7 @@ export async function getInboxItem(id: string, accountIds: string[]) {
     .from(inboxItem)
     .leftJoin(client, eq(client.id, inboxItem.clientId))
     .leftJoin(user, eq(user.id, inboxItem.userId))
-    .where(and(eq(inboxItem.id, id), visibleInboxWhere(accountIds)));
+    .where(and(eq(inboxItem.id, id), visibleInboxWhere(accountIds), await inboxScope()));
   if (!row) return null;
   const docs = row.item.documentIds.length
     ? await db.select({ id: document.id, title: document.title, mime: document.mime, hasThumb: document.hasThumb, size: document.size }).from(document)

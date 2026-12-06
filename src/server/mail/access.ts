@@ -14,13 +14,17 @@ export async function visibleAccountIds(me: Me): Promise<string[]> {
 export async function canSeeThread(me: Me, threadId: string) {
   const ids = await visibleAccountIds(me);
   if (!ids.length) return false;
-  const [t] = await db.select({ id: mailThread.id }).from(mailThread).where(and(eq(mailThread.id, threadId), inArray(mailThread.accountId, ids)));
-  return !!t;
+  const [t] = await db.select({ id: mailThread.id, clientId: mailThread.clientId }).from(mailThread).where(and(eq(mailThread.id, threadId), inArray(mailThread.accountId, ids)));
+  if (!t) return false;
+  const { clientInScope } = await import("@/server/scope");
+  return clientInScope(me, t.clientId);
 }
 
 export async function canSeeMessage(me: Me, messageId: string) {
   const ids = await visibleAccountIds(me);
   if (!ids.length) return false;
-  const [m] = await db.select({ id: mailMessage.id }).from(mailMessage).where(and(eq(mailMessage.id, messageId), inArray(mailMessage.accountId, ids)));
-  return !!m;
+  const [m] = await db.select({ id: mailMessage.id, clientId: mailMessage.clientId }).from(mailMessage).where(and(eq(mailMessage.id, messageId), inArray(mailMessage.accountId, ids)));
+  if (!m) return false;
+  const { clientInScope } = await import("@/server/scope");
+  return clientInScope(me, m.clientId);
 }

@@ -3,7 +3,7 @@ import IORedis from "ioredis";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import { mailAccount, mailSyncState, telegramAccount, user } from "@/db/schema";
-import { QUEUE, queue, redisConnection } from "@/lib/queue";
+import { QUEUE, allQueues, redisConnection } from "@/lib/queue";
 import { getSetting } from "@/lib/settings/store";
 import { httpFetch } from "@/lib/integrations/http";
 import { escHtml } from "@/lib/html";
@@ -72,7 +72,7 @@ export async function runChecks(redis: IORedis): Promise<AlertCheck[]> {
     add(id, pct >= cfg.diskMinPct, "Мало места на диске", `Свободно ${pct.toFixed(1)}% (${(Number(fs.bavail) * Number(fs.bsize) / 1e9).toFixed(1)} ГБ)`);
   }
 
-  const failed = await queue().getJobCountByTypes("failed").catch(() => 0);
+  const failed = (await Promise.all(allQueues().map((q) => q.getJobCountByTypes("failed").catch(() => 0)))).reduce((a, b) => a + b, 0);
   add("jobs", failed <= cfg.failedJobsMax, "Много ошибок фоновых задач", `Задач с ошибкой: ${failed}. Подробности — Настройки → Состояние`);
 
   // Keys: re-checked at most once an hour (cheap metadata calls, no tokens).
@@ -122,6 +122,15 @@ async function telegramSend(chatIds: number[], html: string) {
     if (r?.ok) n++;
   }
   return n;
+}
+
+/** Bot token and admin chats for the out-of-band channel (see alert-fallback.ts); null when alerts by Telegram are off. */
+export async function alertContact() {
+  const cfg = (await getSetting("alerts")).value;
+  if (!cfg.enabled || !cfg.telegram) return null;
+  const tg = await getSetting("telegram");
+  const chatIds = (await adminRecipients()).map((r) => r.chatId).filter((c): c is number => c != null);
+  return tg.secret.token ? { token: tg.secret.token, proxyUrl: tg.value.proxyUrl ?? null, chatIds } : null;
 }
 
 export async function deliverAlert(title: string, detail: string, opts: { recovered?: boolean } = {}) {

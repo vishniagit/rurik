@@ -112,7 +112,8 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
               {client.tags.map((t) => <Tag key={t}>{t}</Tag>)}
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+          {/* «Наблюдатель» only looks: no forms the server would refuse anyway. */}
+          {me.role !== "observer" ? <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setTaskDialog("new")}><ListChecks />Задача</Button>
             <Button variant="outline" onClick={() => setDealDialog("new")}><Handshake />Сделка</Button>
             <DropdownMenu>
@@ -132,7 +133,7 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
                 ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
-          </div>
+          </div> : null}
         </div>
         <div className="grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-border shadow-[var(--shadow-hairline)] sm:max-w-xl">
           <Stat label="Открытые сделки" value={String(openDeals.length)} />
@@ -151,7 +152,7 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
             <TabsTrigger value="docs"><FileText />Документы {documents.length ? <span className="text-muted-foreground tabular">{documents.length}</span> : null}</TabsTrigger>
           </TabsList>
           <TabsContent value="feed" className="mt-4 grid content-start gap-4">
-            <NoteComposer clientId={client.id} />
+            {me.role !== "observer" ? <NoteComposer clientId={client.id} /> : null}
             {notes.filter((n) => n.pinned).map((n) => <NoteCard key={n.id} n={n} clientId={client.id} me={me} />)}
             <Timeline events={timeline} notes={notes} clientId={client.id} me={me} />
           </TabsContent>
@@ -168,13 +169,13 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
                 <span className="font-medium tabular">{formatMoney(d.amount)}</span>
               </Link>
             ))}
-            {deals.length ? <Button variant="ghost" className="w-fit" onClick={() => setDealDialog("new")}><Plus />Сделка</Button> : null}
+            {deals.length && me.role !== "observer" ? <Button variant="ghost" className="w-fit" onClick={() => setDealDialog("new")}><Plus />Сделка</Button> : null}
           </TabsContent>
           <TabsContent value="tasks" className="mt-4">
             {tasks.length === 0 ? <EmptyLine text="Задач нет" action="Создать задачу" onClick={() => setTaskDialog("new")} /> : (
               <div className="grid gap-0.5">
                 {tasks.map((t) => <TaskItem key={t.id} t={t} onEdit={setTaskDialog} showClient={false} />)}
-                <Button variant="ghost" className="mt-2 w-fit" onClick={() => setTaskDialog("new")}><Plus />Задача</Button>
+                {me.role !== "observer" ? <Button variant="ghost" className="mt-2 w-fit" onClick={() => setTaskDialog("new")}><Plus />Задача</Button> : null}
               </div>
             )}
           </TabsContent>
@@ -237,7 +238,7 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
                     <RefreshCw />
                   </Button>
                 ) : null}
-                <Button variant="ghost" size="icon-sm" onClick={() => setEditing(true)} aria-label="Изменить реквизиты"><Pencil /></Button>
+                {me.role !== "observer" ? <Button variant="ghost" size="icon-sm" onClick={() => setEditing(true)} aria-label="Изменить реквизиты"><Pencil /></Button> : null}
               </div></CardHeader>
             <CardContent className="grid gap-2.5 text-sm">
               {client.phone ? <InfoRow icon={Phone}><a href={`tel:${client.phone}`} className="hover:underline tabular">{client.phone}</a></InfoRow> : null}
@@ -262,7 +263,7 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
           </Card>
           <Card>
             <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="text-sm">Контакты</CardTitle>
-              <Button variant="ghost" size="icon-sm" onClick={() => setContactDialog("new")} aria-label="Добавить контакт"><Plus /></Button></CardHeader>
+              {me.role !== "observer" ? <Button variant="ghost" size="icon-sm" onClick={() => setContactDialog("new")} aria-label="Добавить контакт"><Plus /></Button> : null}</CardHeader>
             <CardContent className="grid gap-1">
               {contacts.length === 0 ? <p className="text-sm text-muted-foreground">Контактных лиц нет</p> : contacts.map((ct) => (
                 <button key={ct.id} type="button" onClick={() => setContactDialog(ct)} className="-mx-2 flex items-start gap-2.5 rounded-lg p-2 text-left hover:bg-muted/60">

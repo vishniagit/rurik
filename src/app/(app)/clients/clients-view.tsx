@@ -21,8 +21,8 @@ type Row = {
   status: ClientStatus; tags: string[]; ownerName: string | null; lastActivityAt: string | null; createdAt: string; openDeals: number; openTasks: number;
 };
 
-export function ClientsView({ rows, users, sources, tags, filters, canLookup }: {
-  rows: Row[]; users: { id: string; name: string }[]; sources: string[]; tags: string[]; canLookup: boolean;
+export function ClientsView({ rows, users, sources, tags, filters, canLookup, more = false }: {
+  rows: Row[]; users: { id: string; name: string }[]; sources: string[]; tags: string[]; canLookup: boolean; more?: boolean;
   filters: { q?: string; status?: string; owner?: string; tag?: string; sort?: string };
 }) {
   const router = useRouter();
@@ -70,7 +70,7 @@ export function ClientsView({ rows, users, sources, tags, filters, canLookup }: 
       </div>
 
       <p className={cn("text-sm text-muted-foreground transition-opacity", pending && "opacity-50")} aria-live="polite">
-        {rows.length} {plural(rows.length, "клиент", "клиента", "клиентов")}{filtered ? " по фильтру" : ""}
+        {more ? `Показаны первые ${rows.length} клиентов — уточните поиск или фильтры, чтобы найти остальных` : <>{rows.length} {plural(rows.length, "клиент", "клиента", "клиентов")}{filtered ? " по фильтру" : ""}</>}
       </p>
 
       {rows.length === 0 ? (

@@ -223,8 +223,8 @@ export function registerExtra(b: Bot, me: Me) {
       const r = taskReply(await createTaskFromText(u.userId, ctx.message.text, { clientId: c.id }));
       return void ctx.reply(r.text, { ...html, reply_markup: r.keyboard });
     }
-    await db.insert(note).values({ clientId: c.id, body: ctx.message.text.slice(0, 5000), source: "telegram", createdBy: u.userId });
-    await logActivity({ clientId: c.id, type: "note_added", summary: ctx.message.text.slice(0, 280), actorId: u.userId });
+    const [n] = await db.insert(note).values({ clientId: c.id, body: ctx.message.text.slice(0, 5000), source: "telegram", createdBy: u.userId }).returning({ id: note.id });
+    await logActivity({ clientId: c.id, type: "note_added", summary: ctx.message.text.slice(0, 280), refType: "note", refId: n.id, actorId: u.userId });
     await ctx.reply(`📝 Заметка добавлена в «${c.name}».`);
   });
 }

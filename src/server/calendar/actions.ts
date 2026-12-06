@@ -1,6 +1,6 @@
 "use server";
 
-import { clientInScope } from "@/server/scope";
+import { clientInScope, dealInScope, eventInScope } from "@/server/scope";
 
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -44,6 +44,8 @@ export async function saveEvent(id: string | null, form: FormData): Promise<R> {
   if (!parsed.success) return { ok: false, fieldErrors: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) };
   const d = parsed.data;
   if (d.clientId && !(await clientInScope(me, d.clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
+  if (d.dealId && !(await dealInScope(me, d.dealId))) return { ok: false, error: "Нет доступа к этой сделке" };
+  if (id && !(await eventInScope(me, id))) return { ok: false, error: "Нет доступа к этому событию" };
   const startAt = d.allDay ? moscowToUtc(d.date, "00:00") : moscowToUtc(d.date, d.start ?? "10:00");
   let endAt = d.allDay ? moscowToUtc(d.endDate ?? d.date, "23:59") : moscowToUtc(d.endDate ?? d.date, d.end ?? d.start ?? "11:00");
   if (endAt <= startAt) endAt = new Date(startAt.getTime() + ((await getSetting("calendar")).value.defaultDurationMin) * 60_000);
@@ -67,7 +69,8 @@ export async function saveEvent(id: string | null, form: FormData): Promise<R> {
 }
 
 export async function moveEvent(id: string, startIso: string): Promise<R> {
-  await requireWriter();
+  const me = await requireWriter();
+  if (!(await eventInScope(me, id))) return { ok: false, error: "Нет доступа к этому событию" };
   const [e] = await db.select().from(calendarEvent).where(eq(calendarEvent.id, id));
   if (!e) return { ok: false, error: "Событие не найдено" };
   const start = new Date(startIso);
@@ -80,6 +83,7 @@ export async function moveEvent(id: string, startIso: string): Promise<R> {
 
 export async function deleteEvent(id: string): Promise<R> {
   const me = await requireWriter();
+  if (!(await eventInScope(me, id))) return { ok: false, error: "Нет доступа к этому событию" };
   if (await isConsultationEvent(id)) return { ok: false, error: "Это консультация — отмените её в разделе «Консультации»" };
   const [e] = await db.delete(calendarEvent).where(eq(calendarEvent.id, id)).returning({ title: calendarEvent.title, clientId: calendarEvent.clientId });
   await audit(me.id, "event.delete", "calendar_event", id, { title: e?.title });
@@ -91,6 +95,7 @@ export async function deleteEvent(id: string): Promise<R> {
 export async function importIcsDocument(documentId: string, clientId?: string | null): Promise<R> {
   const me = await requireWriter();
   if (!(await (await import("@/server/scope")).documentInScope(me, documentId))) return { ok: false, error: "Нет доступа к этому файлу" };
+  if (clientId && !(await clientInScope(me, clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const [row] = await db.select({ v: documentVersion }).from(document)
     .innerJoin(documentVersion, and(eq(documentVersion.documentId, document.id), eq(documentVersion.version, document.version)))
     .where(eq(document.id, documentId));
@@ -102,6 +107,8 @@ export async function importIcsDocument(documentId: string, clientId?: string | 
     if (ev.uid) {
       const [dup] = await db.select({ id: calendarEvent.id, attendeeIds: calendarEvent.attendeeIds, clientId: calendarEvent.clientId }).from(calendarEvent).where(eq(calendarEvent.externalUid, ev.uid));
       if (dup) {
+        // Someone else's event with the same invitation: only its participants (or those who see its client) may update it.
+        if (!(await eventInScope(me, dup.id))) continue;
         await db.update(calendarEvent).set({
           title: ev.summary, startAt: ev.start, endAt: ev.end, allDay: ev.allDay, location: ev.location, description: ev.description,
           attendeeIds: [...new Set([...dup.attendeeIds, me.id])], clientId: dup.clientId ?? clientId ?? null,

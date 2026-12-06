@@ -9,12 +9,12 @@ import { db } from "@/db";
 import { contact, documentVersion, document } from "@/db/schema";
 import { and, desc, eq } from "drizzle-orm";
 import { BillingDocView } from "./doc-view";
-import { ownerScope } from "@/server/scope";
+import { billingInScope, ownerScope } from "@/server/scope";
 
 export async function generateMetadata({ params }: PageProps<"/billing/[id]">): Promise<Metadata> {
-  await requireUser();
+  const me = await requireUser();
   const { id } = await params;
-  const d = /^[0-9a-f-]{36}$/.test(id) ? await getBillingDoc(id) : null;
+  const d = /^[0-9a-f-]{36}$/.test(id) && (await billingInScope(me, id)) ? await getBillingDoc(id) : null;
   return { title: d ? docTitle(d.doc.kind, d.doc.number, d.doc.date) : "Документ" };
 }
 

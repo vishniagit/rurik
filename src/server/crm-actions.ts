@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, asc, eq, isNull, max, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { client, contact, deal, note, pipelineStage, task } from "@/db/schema";
+import { activity, client, contact, deal, note, pipelineStage, task } from "@/db/schema";
 import { requireRole, requireUser, requireWriter } from "@/lib/auth/session";
 import {
   clientFormSchema, contactFormSchema, dealFormSchema, moscowToUtc, noteFormSchema, stageFormSchema, taskFormSchema,
@@ -141,7 +141,13 @@ export async function deleteNote(clientId: string, id: string): Promise<CrmResul
   if (!(await clientInScope(me, clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
   const [n] = await db.select({ createdBy: note.createdBy }).from(note).where(eq(note.id, id));
   if (n && n.createdBy !== me.id && me.role !== "admin") return { ok: false, error: "Удалять чужие заметки может только администратор" };
-  await db.delete(note).where(and(eq(note.id, id), eq(note.clientId, clientId)));
+  // The timeline keeps a copy of the text: it goes too, so a deleted note really disappears (also from summaries and the bot).
+  const removed = await db.transaction(async (tx) => {
+    const gone = await tx.delete(note).where(and(eq(note.id, id), eq(note.clientId, clientId))).returning({ id: note.id });
+    if (gone.length) await tx.delete(activity).where(and(eq(activity.refType, "note"), eq(activity.refId, id)));
+    return gone.length > 0;
+  });
+  if (removed) await audit(me.id, "note.delete", "note", id, { clientId });
   revalidateCrm(clientId);
   return { ok: true, message: "Заметка удалена" };
 }

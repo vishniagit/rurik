@@ -1,7 +1,8 @@
 import "server-only";
 import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/db";
-import { billingDoc, client, deal, document, task } from "@/db/schema";
+import { billingDoc, calendarEvent, client, deal, document, task } from "@/db/schema";
 import { getSetting } from "@/lib/settings/store";
 import { hiddenFolderIds } from "@/server/documents/folders";
 
@@ -31,7 +32,7 @@ export async function currentScope(): Promise<{ owner: string; meId: string } | 
 export const clientVisible = (owner: string | null): SQL | undefined => (owner ? eq(client.ownerId, owner) : undefined);
 
 /** SQL for a column holding a client id: no client, or a client of this owner. */
-export const clientIdVisible = (col: typeof task.clientId | typeof document.clientId | typeof billingDoc.clientId, owner: string | null): SQL | undefined =>
+export const clientIdVisible = (col: PgColumn, owner: string | null): SQL | undefined =>
   owner ? or(isNull(col), sql`${col} in (select id from client where owner_id = ${owner})`) : undefined;
 
 export class ScopeError extends Error {
@@ -59,6 +60,15 @@ export async function taskInScope(me: { id: string; role: string }, taskId: stri
   const [t] = await db.select({ assigneeId: task.assigneeId, clientId: task.clientId, createdBy: task.createdBy }).from(task).where(eq(task.id, taskId));
   if (!t) return true;
   return t.assigneeId === me.id || t.createdBy === me.id || (await clientInScope(me, t.clientId));
+}
+
+/** Same rule as the calendar list: an attendee or the author, or the event's client is in scope. */
+export async function eventInScope(me: { id: string; role: string }, eventId: string) {
+  const owner = await ownerScope(me);
+  if (!owner) return true;
+  const [e] = await db.select({ clientId: calendarEvent.clientId, attendeeIds: calendarEvent.attendeeIds, createdBy: calendarEvent.createdBy }).from(calendarEvent).where(eq(calendarEvent.id, eventId));
+  if (!e) return true;
+  return e.attendeeIds.includes(me.id) || e.createdBy === me.id || (await clientInScope(me, e.clientId));
 }
 
 export async function billingInScope(me: { id: string; role: string }, docId: string) {

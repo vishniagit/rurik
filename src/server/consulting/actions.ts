@@ -13,7 +13,7 @@ import { moscowToUtc } from "@/lib/validation/crm";
 import { audit, logActivity } from "@/server/activity";
 import { addDays, issueBillingDoc, todayMsk } from "@/server/billing/service";
 import { clientInScope, dealInScope, ownerScope } from "@/server/scope";
-import { billConsultations, cancelConsultation, createConsultation, finishConsultation, getConsultation, recalcPackage, updateConsultation } from "./service";
+import { billConsultations, cancelConsultation, consultantBusy, createConsultation, finishConsultation, getConsultation, recalcPackage, updateConsultation } from "./service";
 
 type R<T = undefined> = { ok: boolean; error?: string; message?: string; fieldErrors?: Record<string, string>; data?: T };
 const DENY = { ok: false, error: "Нет доступа" } as const;
@@ -65,7 +65,9 @@ export async function saveConsultation(id: string | null, form: FormData): Promi
   }
   const row = await createConsultation({ clientId: d.clientId, ...common }, me.id);
   revalidate(d.clientId);
-  return { ok: true, message: "Консультация записана", data: { id: row.id } };
+  const busy = await consultantBusy(row.consultantId ?? me.id, row.startAt, row.durationMin, row.id).catch(() => []);
+  const clash = busy.length ? ` Внимание: у консультанта в это время уже есть «${busy[0].title}»${busy.length > 1 ? ` и ещё ${busy.length - 1}` : ""}.` : "";
+  return { ok: true, message: `Консультация записана.${clash}`, data: { id: row.id } };
 }
 
 export async function finishConsultationAction(id: string, form: FormData): Promise<R> {
@@ -87,6 +89,20 @@ export async function finishConsultationAction(id: string, form: FormData): Prom
     r.unpriced ? "цена не указана, в счёт не попадёт" : "",
   ].filter(Boolean).join(", ");
   return { ok: true, message: `${p.data.status === "done" ? "Итоги сохранены" : "Отмечена неявка"}${extra ? ` · ${extra}` : ""}` };
+}
+
+/** Text of the results only (what was discussed, next step): allowed after invoicing too — money fields stay locked. */
+export async function saveConsultationNotes(id: string, form: FormData): Promise<R> {
+  const me = await requireWriter();
+  const cur = await visible(me, id);
+  if (!cur) return DENY;
+  if (cur.c.status !== "done") return { ok: false, error: "Итоги пишут у проведённой консультации" };
+  const p = z.object({ summary: z.string().max(20_000).default(""), nextSteps: z.string().max(2000).default("") }).safeParse(Object.fromEntries(form));
+  if (!p.success) return { ok: false, error: "Проверьте поля" };
+  await db.update(consultation).set({ summary: p.data.summary.trim() || null, nextSteps: p.data.nextSteps.trim() || null }).where(eq(consultation.id, id));
+  await audit(me.id, "consultation.notes", "consultation", id, { billed: !!cur.c.billingDocId });
+  revalidate(cur.c.clientId);
+  return { ok: true, message: "Итоги обновлены" };
 }
 
 export async function cancelConsultationAction(id: string): Promise<R> {
@@ -125,7 +141,7 @@ export async function billClientConsultations(clientId: string): Promise<R<{ inv
   if (!r) return { ok: false, error: "Нет проведённых консультаций без счёта" };
   revalidate(clientId);
   revalidatePath("/billing", "layout");
-  return { ok: true, message: `Счёт выставлен: консультаций ${r.count}`, data: { invoiceId: r.invoiceId } };
+  return { ok: true, message: r.pdfError ? `Счёт выставлен (консультаций ${r.count}), но PDF не собрался — откройте счёт и пересоберите` : `Счёт выставлен: консультаций ${r.count}`, data: { invoiceId: r.invoiceId } };
 }
 
 const packageSchema = z.object({

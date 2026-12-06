@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth/session";
-import { enqueue, queue } from "@/lib/queue";
+import { allQueues, enqueue, heavyQueue } from "@/lib/queue";
 import { setSetting } from "@/lib/settings/store";
 import { audit } from "@/server/activity";
 
@@ -18,8 +18,8 @@ export async function saveBackupSettings(v: unknown): Promise<R> {
   const parsed = backupSchema.safeParse(v);
   if (!parsed.success) return { ok: false, error: "Проверьте значения" };
   await setSetting("backup", parsed.data, {}, me.id);
-  if (parsed.data.enabled) await queue().upsertJobScheduler("backup", { pattern: `0 ${parsed.data.hour} * * *`, tz: "Europe/Moscow" }, { name: "backup.run", data: {} });
-  else await queue().removeJobScheduler("backup");
+  if (parsed.data.enabled) await heavyQueue().upsertJobScheduler("backup", { pattern: `0 ${parsed.data.hour} * * *`, tz: "Europe/Moscow" }, { name: "backup.run", data: {} });
+  else await heavyQueue().removeJobScheduler("backup");
   await audit(me.id, "settings.backup", "app_setting", "backup", parsed.data);
   revalidatePath("/settings/backups");
   return { ok: true, message: "Настройки резервного копирования сохранены" };
@@ -34,7 +34,7 @@ export async function backupNow(): Promise<R> {
 
 export async function retryFailedJobs(): Promise<R> {
   await requireRole("admin");
-  const failed = await queue().getFailed(0, 50);
+  const failed = (await Promise.all(allQueues().map((q) => q.getFailed(0, 50)))).flat();
   for (const j of failed) await j.retry().catch(() => undefined);
   revalidatePath("/settings/system");
   return { ok: true, message: `Перезапущено задач: ${failed.length}` };

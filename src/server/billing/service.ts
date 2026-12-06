@@ -3,9 +3,10 @@ import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { bankImport, billingDoc, client, contact, deal, dealItem, payment, type BillingKind, type BillingLine } from "@/db/schema";
+import { bankImport, billingDoc, client, contact, deal, dealItem, payment, type BillingKind, type BillingLine, type BillingRequisites } from "@/db/schema";
 import { calcTotals, formatQty, formatRub, amountInWords, vatLine, paymentQrString, KIND_SHORT, type LineInput, type VatRate } from "@/lib/billing/calc";
 import { decodeStatement, incoming, invoiceNumbersIn, parseStatement } from "@/lib/billing/bank1c";
+import { pickInvoice } from "@/lib/billing/match";
 import { getSetting } from "@/lib/settings/store";
 import { logActivity } from "@/server/activity";
 import { storeDocument } from "@/server/documents/service";
@@ -41,11 +42,30 @@ export async function syncDealAmount(dealId: string, tx: Tx | typeof db = db) {
   await tx.update(deal).set({ amount: total.toFixed(2) }).where(eq(deal.id, dealId));
 }
 
-async function templateData(doc: typeof billingDoc.$inferSelect) {
-  const [company, billing] = await Promise.all([getSetting("company"), getSetting("billing")]);
-  const co = company.value;
+const COMPANY_KEYS = ["name", "legalName", "inn", "kpp", "ogrn", "address", "bankName", "bic", "corrAccount", "account", "director", "directorPost", "accountant", "phone", "email", "website"] as const;
+const CLIENT_KEYS = ["name", "legalName", "inn", "kpp", "ogrn", "address", "director", "directorPost", "phone", "email"] as const;
+const pick = <K extends string>(src: Record<string, unknown> | undefined | null, keys: readonly K[]) =>
+  Object.fromEntries(keys.map((k) => [k, typeof src?.[k] === "string" ? (src[k] as string) : ""])) as Record<K, string>;
+
+/** Requisites of a document: the snapshot taken at its first render, or now (and kept) if it has none yet / `refresh`. */
+async function requisitesFor(doc: typeof billingDoc.$inferSelect, refresh = false): Promise<BillingRequisites> {
+  if (doc.requisites && !refresh) return doc.requisites;
+  const company = (await getSetting("company")).value as unknown as Record<string, unknown>;
   const [c] = await db.select().from(client).where(eq(client.id, doc.clientId));
   const [primary] = await db.select().from(contact).where(eq(contact.clientId, doc.clientId)).orderBy(desc(contact.isPrimary), asc(contact.createdAt)).limit(1);
+  const snap: BillingRequisites = {
+    at: new Date().toISOString(), company: pick(company, COMPANY_KEYS), client: pick(c as unknown as Record<string, unknown>, CLIENT_KEYS), contactName: primary?.name ?? "",
+  };
+  await db.update(billingDoc).set({ requisites: snap }).where(eq(billingDoc.id, doc.id));
+  return snap;
+}
+
+async function templateData(doc: typeof billingDoc.$inferSelect, refresh = false) {
+  const billing = await getSetting("billing");
+  const req = await requisitesFor(doc, refresh);
+  const co = req.company;
+  const c = req.client;
+  const primary = { name: req.contactName };
   const [d] = doc.dealId ? await db.select({ title: deal.title }).from(deal).where(eq(deal.id, doc.dealId)) : [];
   const [base] = doc.basedOnId ? await db.select({ kind: billingDoc.kind, number: billingDoc.number, date: billingDoc.date }).from(billingDoc).where(eq(billingDoc.id, doc.basedOnId)) : [];
   const lines = doc.lines;
@@ -82,11 +102,12 @@ export function docTitle(kind: BillingKind, number: string, date: string) {
 }
 
 /** Render the document (custom or built-in template) to PDF and store it in «Документы» (new version on re-render). */
-export async function renderBillingDoc(id: string, userId: string | null) {
+/** `refreshRequisites`: take today's requisites instead of the snapshot (only for drafts — see regenerateBillingDoc). */
+export async function renderBillingDoc(id: string, userId: string | null, refreshRequisites = false) {
   const [doc] = await db.select().from(billingDoc).where(eq(billingDoc.id, id));
   if (!doc) throw new Error("Документ не найден");
   const billing = (await getSetting("billing")).value;
-  const data = await templateData(doc);
+  const data = await templateData(doc, refreshRequisites);
   const images = await brandingImages();
   images.qr = data._qr ? await qrPng(data._qr) : null;
   const docx = await renderDocx(await templateFor(doc.kind, !!billing.customTemplates[doc.kind]), data, images);
@@ -111,14 +132,17 @@ export async function renderDocxOnly(id: string) {
   return { docx: await renderDocx(await templateFor(doc.kind, !!billing.customTemplates[doc.kind]), data, images), title: docTitle(doc.kind, doc.number, doc.date) };
 }
 
-export async function issueBillingDoc(input: {
+export type IssueInput = {
   kind: BillingKind; clientId: string; dealId?: string | null; date: string; dueDate?: string | null; lines: LineInput[]; note?: string | null;
   basedOnId?: string | null; userId: string;
-}) {
+};
+
+/** The document row only, inside the caller's transaction, so it commits together with whatever it is for. Render after. */
+export async function createBillingDocRow(tx: Tx, input: IssueInput) {
   const billing = (await getSetting("billing")).value;
   const totals = calcTotals(input.lines);
   const year = Number(input.date.slice(0, 4));
-  const id = await db.transaction(async (tx) => {
+  {
     const seq = await nextSeq(tx, input.kind, year);
     const [row] = await tx.insert(billingDoc).values({
       kind: input.kind, number: `${billing.prefixes[input.kind] ?? ""}${seq}`, year, seq, date: input.date, dueDate: input.dueDate ?? null,
@@ -131,7 +155,11 @@ export async function issueBillingDoc(input: {
       refType: "billing_doc", refId: row.id, actorId: input.userId,
     }, tx);
     return row.id;
-  });
+  }
+}
+
+export async function issueBillingDoc(input: IssueInput) {
+  const id = await db.transaction((tx) => createBillingDocRow(tx, input));
   try {
     await renderBillingDoc(id, input.userId);
   } catch (e) {
@@ -184,21 +212,15 @@ export async function importStatement(buf: Uint8Array, filename: string, userId:
   for (const d of docs) {
     const fingerprint = createHash("sha1").update([d.date, d.number, d.amount.toFixed(2), d.payerInn, d.payerAccount].join("|")).digest("hex");
     const [payer] = d.payerInn ? await db.select({ id: client.id }).from(client).where(and(eq(client.inn, d.payerInn), isNull(client.deletedAt))).limit(1) : [];
-    let invoiceId: string | null = null;
     const numbers = invoiceNumbersIn(d.purpose);
-    const open = await db.select({ id: billingDoc.id, number: billingDoc.number, date: billingDoc.date, clientId: billingDoc.clientId, total: billingDoc.total, paid: billingDoc.paidTotal }).from(billingDoc)
+    const open = await db.select({ id: billingDoc.id, number: billingDoc.number, date: billingDoc.date, clientId: billingDoc.clientId, total: billingDoc.total, paid: billingDoc.paidTotal, status: billingDoc.status }).from(billingDoc)
       .where(and(eq(billingDoc.kind, "invoice"), isNull(billingDoc.deletedAt), inArray(billingDoc.status, ["draft", "sent", "partial"]),
         payer ? eq(billingDoc.clientId, payer.id) : numbers.length ? sql`upper(${billingDoc.number}) in ${numbers}` : sql`false`))
       .orderBy(asc(billingDoc.date));
-    const remaining = (o: { total: string; paid: string }) => Number(o.total) - Number(o.paid);
-    // Known payer: its invoice by number, else the one whose remaining sum equals the payment.
-    // Unknown payer: only an invoice whose number AND remaining sum both match, issued not after the payment.
-    const byNumber = payer
-      ? open.find((o) => numbers.includes(o.number.toUpperCase()))
-      : open.find((o) => numbers.includes(o.number.toUpperCase()) && Math.abs(remaining(o) - d.amount) < 0.01 && o.date <= (d.receivedAt ?? d.date));
-    const byAmount = payer && !byNumber ? open.find((o) => Math.abs(remaining(o) - d.amount) < 0.01) : undefined;
-    invoiceId = (byNumber ?? byAmount)?.id ?? null;
-    const clientId = payer?.id ?? (byNumber ? byNumber.clientId : null);
+    // Linked only when exactly one invoice fits; otherwise the payment waits in «Оплаты» for a person to decide.
+    const picked = pickInvoice(open, { numbers, amount: d.amount, date: d.receivedAt ?? d.date, payerKnown: !!payer });
+    const invoiceId = picked?.id ?? null;
+    const clientId = payer?.id ?? picked?.clientId ?? null;
     const id = await addPaymentInternal({
       invoiceId, clientId, amount: d.amount, date: d.receivedAt ?? d.date, purpose: d.purpose, userId, source: "bank",
       payerName: d.payerName, payerInn: d.payerInn, docNumber: d.number, importId: imp.id, fingerprint,
@@ -236,4 +258,13 @@ export async function overdueTick() {
     n++;
   }
   return { reminded: n };
+}
+
+/** A document went out by mail (SMTP accepted it): a draft becomes «отправлен». Called by the server, never the browser. */
+export async function markBillingSent(id: string, actorId: string | null) {
+  const [d] = await db.update(billingDoc).set({ status: "sent", sentAt: new Date() })
+    .where(and(eq(billingDoc.id, id), eq(billingDoc.status, "draft"), isNull(billingDoc.deletedAt))).returning();
+  if (!d) return;
+  if (d.kind === "invoice") await recalcInvoice(id);
+  await logActivity({ clientId: d.clientId, dealId: d.dealId, type: "billing_status", summary: `${docTitle(d.kind, d.number, d.date)}: отправлен`, refType: "billing_doc", refId: id, actorId });
 }

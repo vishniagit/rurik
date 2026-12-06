@@ -18,7 +18,7 @@ const SOURCE = { email: "Почта", telegram: "Telegram", manual: "Вручн�
 export default async function ReportsPage() {
   const me = await requireUser();
   const scope = await ownerScope(me);
-  const [r, money, lost, consulting] = await Promise.all([reportsData(6), moneyReport(6, scope), lossReasons(scope), consultingReport(scope, 3)]);
+  const [r, money, lost, consulting] = await Promise.all([reportsData(6, scope), moneyReport(6, scope), lossReasons(scope), consultingReport(scope, 3)]);
   const total = r.revenue.reduce((a, x) => a + x.sum, 0);
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">

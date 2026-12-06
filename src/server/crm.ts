@@ -1,6 +1,9 @@
 import "server-only";
 import { and, asc, desc, eq, ilike, inArray, isNull, lt, gte, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
+
+/** Lists show at most this many rows; the query takes one more to know that more exist. */
+export const LIST_LIMIT = 500;
 import { activity, client, contact, deal, dictionaryItem, note, pipelineStage, task, user } from "@/db/schema";
 
 export type ClientFilters = { q?: string; status?: string; owner?: string; tag?: string; sort?: "recent" | "name" | "created" };
@@ -45,7 +48,7 @@ export async function listClients(f: ClientFilters, meId: string, scopeOwner: st
     .leftJoin(user, eq(user.id, client.ownerId))
     .where(and(...where))
     .orderBy(...order)
-    .limit(500);
+    .limit(LIST_LIMIT + 1);
 }
 
 export async function getClient(id: string, scopeOwner: string | null = null) {

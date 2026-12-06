@@ -28,9 +28,9 @@ type FolderRow = {
   kind: "custom" | "clients" | "client" | "category"; clientId: string | null; access: "all" | "admins" | "users"; accessUserIds: string[];
 };
 
-export function DocumentsView({ docs, folders, clients, filters, suggested, users, isAdmin, canEdit }: {
+export function DocumentsView({ docs, folders, clients, filters, suggested, users, isAdmin, canEdit, more = false }: {
   docs: Doc[]; folders: FolderRow[]; clients: { id: string; name: string }[]; filters: { q?: string; folder?: string; kind?: string; clientId?: string };
-  suggested: number; users: { id: string; name: string }[]; isAdmin: boolean; canEdit: boolean;
+  suggested: number; users: { id: string; name: string }[]; isAdmin: boolean; canEdit: boolean; more?: boolean;
 }) {
   const [accessFor, setAccessFor] = useState<FolderRow | null>(null);
   const router = useRouter();
@@ -152,7 +152,7 @@ export function DocumentsView({ docs, folders, clients, filters, suggested, user
         ) : null}
         <p className={cn("flex items-center gap-2 text-sm text-muted-foreground", atRoot && "hidden")} aria-live="polite">
           {pending ? <Loader2 className="size-3.5 animate-spin" /> : null}
-          {docs.length} {plural(docs.length, "документ", "документа", "документов")}{currentFolder ? ` в папке «${currentFolder.name}»` : ""} · перетащите файлы сюда, чтобы загрузить
+          {more ? `Показаны последние ${docs.length} документов — уточните поиск, тип или папку, чтобы найти остальные` : <>{docs.length} {plural(docs.length, "документ", "документа", "документов")}{currentFolder ? ` в папке «${currentFolder.name}»` : ""} · перетащите файлы сюда, чтобы загрузить</>}
         </p>
         {atRoot ? null : filters.folder === "suggested" && docs.length ? (
           <ul className="grid gap-2">

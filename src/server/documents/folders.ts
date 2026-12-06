@@ -18,6 +18,20 @@ export async function ensureClientsRoot() {
 
 const folderName = (s: string) => s.trim().slice(0, 80) || "Без названия";
 
+/**
+ * Attachments of a personal mailbox live in a folder only its owner (and admins) can open, so the folder rights hide
+ * them everywhere: lists, search, downloads, the assistant. Auto-filing never moves files out of a custom folder.
+ */
+export async function ensurePersonalMailFolder(ownerUserId: string, email: string) {
+  const name = folderName(`Почта: ${email}`);
+  const find = () => db.select({ id: folder.id }).from(folder)
+    .where(and(eq(folder.kind, "custom"), isNull(folder.parentId), eq(folder.name, name), eq(folder.access, "users"), sql`${folder.accessUserIds} = array[${ownerUserId}]::text[]`)).limit(1);
+  const [row] = await find();
+  if (row) return row.id;
+  const [made] = await db.insert(folder).values({ name, kind: "custom", access: "users", accessUserIds: [ownerUserId], createdBy: ownerUserId }).returning({ id: folder.id });
+  return made.id;
+}
+
 export async function ensureClientFolder(clientId: string) {
   const find = () => db.select({ id: folder.id }).from(folder).where(and(eq(folder.kind, "client"), eq(folder.clientId, clientId))).limit(1);
   let [row] = await find();

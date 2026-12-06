@@ -156,9 +156,11 @@ test("roles: observer can look but not change; manager sees only own clients whe
   await login(o, observer.email, observer.password);
   await o.goto(foreignUrl);
   await expect(o.getByRole("heading", { level: 1, name: "Чужой Клиент Админа" })).toBeVisible();
-  await o.getByLabel("Новая заметка").fill("Заметка наблюдателя");
-  await o.getByRole("button", { name: "Сохранить", exact: true }).click();
-  await expect(o).toHaveURL(/\/dashboard/);
+  // Read-only is clear up front: no note form and no «Задача»/«Сделка» buttons (the server refuses them anyway).
+  await expect(o.getByLabel("Новая заметка")).toHaveCount(0);
+  await expect(o.getByRole("button", { name: "Сделка", exact: true })).toHaveCount(0);
+  // The server-side refusal (requireWriter → «только просмотр») still shows its notice.
+  await o.goto("/dashboard?readonly=1");
   await expect(o.getByText("У вас роль «Наблюдатель» — изменения недоступны")).toBeVisible();
 
   await admin.goto("/settings/security");

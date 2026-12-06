@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 const GROUPS: { title: string; admin?: boolean; items: { href: string; label: string }[] }[] = [
@@ -33,12 +33,28 @@ const GROUPS: { title: string; admin?: boolean; items: { href: string; label: st
 
 export function SettingsTabs({ isAdmin }: { isAdmin: boolean }) {
   const pathname = usePathname();
+  const router = useRouter();
   const groups = GROUPS.filter((g) => !g.admin || isAdmin);
+  const current = groups.flatMap((g) => g.items).find((t) => t.href === pathname)?.href ?? "";
   return (
-    <nav aria-label="Разделы настроек" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] lg:mx-0 lg:grid lg:content-start lg:gap-4 lg:overflow-visible lg:px-0">
+    <>
+    {/* Phone: one grouped list instead of a long sideways strip of 20+ sections. */}
+    <label className="grid gap-1 lg:hidden">
+      <span className="text-xs font-medium text-muted-foreground">Раздел настроек</span>
+      <select value={current} onChange={(e) => e.target.value && router.push(e.target.value)}
+        className="h-11 w-full rounded-lg border bg-card px-3 text-sm font-medium shadow-[var(--shadow-hairline)] outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {current ? null : <option value="">Выберите раздел</option>}
+        {groups.map((g) => (
+          <optgroup key={g.title} label={g.title}>
+            {g.items.map((t) => <option key={t.href} value={t.href}>{t.label}</option>)}
+          </optgroup>
+        ))}
+      </select>
+    </label>
+    <nav aria-label="Разделы настроек" className="hidden lg:grid lg:content-start lg:gap-4">
       {groups.map((g) => (
-        <div key={g.title} className="contents lg:grid lg:gap-0.5">
-          <div className="hidden px-2.5 text-xs font-medium text-muted-foreground lg:block">{g.title}</div>
+        <div key={g.title} className="grid gap-0.5">
+          <div className="px-2.5 text-xs font-medium text-muted-foreground">{g.title}</div>
           {g.items.map((t) => {
             const active = pathname === t.href;
             return (
@@ -51,5 +67,6 @@ export function SettingsTabs({ isAdmin }: { isAdmin: boolean }) {
         </div>
       ))}
     </nav>
+    </>
   );
 }

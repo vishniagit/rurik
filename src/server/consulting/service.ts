@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import {
   billingDoc, calendarEvent, client, consultation, consultationType, servicePackage, task, user,
@@ -11,7 +11,7 @@ import { parseTaskText } from "@/lib/ru-date";
 import { getSetting } from "@/lib/settings/store";
 import { moscowToUtc } from "@/lib/validation/crm";
 import { logActivity } from "@/server/activity";
-import { addDays, issueBillingDoc, todayMsk } from "@/server/billing/service";
+import { addDays, createBillingDocRow, renderBillingDoc, todayMsk } from "@/server/billing/service";
 
 const fmtWhen = (d: Date) => new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(d);
 const dateMsk = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(d);
@@ -234,14 +234,14 @@ const unbilledWhere = and(
 );
 
 export async function billConsultations(clientId: string, userId: string) {
-  return db.transaction(async (tx) => {
+  // The invoice and the link from its sessions commit together; the PDF is made afterwards (soffice is slow and may fail).
+  const made = await db.transaction(async (tx) => {
     // Lock per client: two clicks must not invoice the same sessions twice.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`consult-bill:${clientId}`}))`);
     const rows = await tx.select().from(consultation).where(and(eq(consultation.clientId, clientId), unbilledWhere)).orderBy(asc(consultation.startAt)).for("update");
     if (!rows.length) return null;
     const billing = (await getSetting("billing")).value;
     const date = todayMsk();
-    let invoiceId: string;
     const input = {
       kind: "invoice" as const, clientId, date, dueDate: addDays(date, billing.dueDays), userId,
       lines: rows.map((r) => ({
@@ -249,17 +249,16 @@ export async function billConsultations(clientId: string, userId: string) {
         unit: "усл.", qty: 1, price: billAmount(r), discountPct: 0, vatRate: r.vatRate as VatRate,
       })),
     };
-    try {
-      invoiceId = await issueBillingDoc(input);
-    } catch (e) {
-      // The invoice exists even if its PDF failed: keep the sessions attached to it (never invoice twice).
-      const docId = (e as { docId?: string }).docId;
-      if (!docId) throw e;
-      invoiceId = docId;
-    }
+    const invoiceId = await createBillingDocRow(tx, input);
     await tx.update(consultation).set({ billingDocId: invoiceId }).where(inArray(consultation.id, rows.map((r) => r.id)));
     return { invoiceId, count: rows.length };
   });
+  if (!made) return null;
+  const pdfError = await renderBillingDoc(made.invoiceId, userId).then(() => null, (e: Error) => {
+    console.error("billing render failed", made.invoiceId, e);
+    return e.message;
+  });
+  return { ...made, pdfError };
 }
 
 /** A cancelled or deleted invoice frees its sessions to be invoiced again. Returns a warning if it paid for a package. */
@@ -338,4 +337,15 @@ export async function consultingDaily() {
     await notifyUsers([s.consultantId], "assigned", `📝 Не отмечены итоги консультаций: ${s.n}\nОтметьте, что проведены, — тогда они попадут в счёт или абонемент.`, "/consultations?view=upcoming");
   }
   return { expired: expired.length, reminded: stale.length };
+}
+
+/** What else the consultant has at that time (other planned sessions, calendar events): to warn, not to forbid. */
+export async function consultantBusy(consultantId: string, startAt: Date, durationMin: number, exceptConsultationId?: string) {
+  const endAt = new Date(startAt.getTime() + durationMin * 60_000);
+  const rows = await db.select({ id: calendarEvent.id, title: calendarEvent.title, startAt: calendarEvent.startAt }).from(calendarEvent)
+    .where(and(sql`${consultantId} = any(${calendarEvent.attendeeIds})`, eq(calendarEvent.allDay, false), lt(calendarEvent.startAt, endAt), gt(calendarEvent.endAt, startAt)));
+  const own = exceptConsultationId
+    ? (await db.select({ e: consultation.calendarEventId }).from(consultation).where(eq(consultation.id, exceptConsultationId)))[0]?.e ?? null
+    : null;
+  return rows.filter((r) => r.id !== own);
 }

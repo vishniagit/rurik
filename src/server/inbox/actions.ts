@@ -14,6 +14,7 @@ import { getSetting, setSetting } from "@/lib/settings/store";
 import { audit } from "@/server/activity";
 import { applySuggestion, type ClientChoice } from "./apply";
 import { createInboxItem, queueAnalysis } from "./create";
+import { canSeeInboxItem } from "./queries";
 
 type R = { ok: boolean; error?: string; message?: string; id?: string; fieldErrors?: Record<string, string> };
 const rv = () => { revalidatePath("/inbox", "layout"); revalidatePath("/clients", "layout"); revalidatePath("/tasks"); revalidatePath("/calendar"); };
@@ -35,7 +36,8 @@ export async function addManualItem(text: string, documentIds: string[] = []): P
 }
 
 export async function reanalyzeItem(id: string): Promise<R> {
-  await requireWriter();
+  const me = await requireWriter();
+  if (!(await canSeeInboxItem(me, id))) return { ok: false, error: "Нет доступа" };
   const [it] = await db.select({ status: inboxItem.status }).from(inboxItem).where(eq(inboxItem.id, id));
   if (!it || it.status === "done") return { ok: false, error: "Элемент уже разобран" };
   await db.update(inboxItem).set({ status: "analyzing", aiError: null }).where(eq(inboxItem.id, id));
@@ -51,6 +53,7 @@ export async function reanalyzeItem(id: string): Promise<R> {
 
 export async function dismissItem(id: string, dismissed = true): Promise<R> {
   const me = await requireWriter();
+  if (!(await canSeeInboxItem(me, id))) return { ok: false, error: "Нет доступа" };
   await db.update(inboxItem).set({ status: dismissed ? "dismissed" : "new", processedBy: me.id, processedAt: new Date() }).where(eq(inboxItem.id, id));
   rv();
   return { ok: true, message: dismissed ? "Отклонено" : "Возвращено" };
@@ -73,13 +76,14 @@ export async function acceptItem(id: string, payload: unknown): Promise<R> {
   const { suggestion, actionIndexes, clientChoice } = parsed.data;
   const chosen = clientChoice?.mode === "existing" ? clientChoice.id : !clientChoice && suggestion.client.match === "existing" ? suggestion.client.clientId : null;
   if (chosen && !(await clientInScope(me, chosen))) return { ok: false, error: "Нет доступа к этому клиенту" };
+  if (!(await canSeeInboxItem(me, id))) return { ok: false, error: "Нет доступа" };
   const [item] = await db.select().from(inboxItem).where(eq(inboxItem.id, id));
   if (!item) return { ok: false, error: "Не найдено" };
   const original = item.ai as AiSuggestion | null;
   const notes = await feedbackNotes(item.title, original, suggestion, clientChoice, actionIndexes);
   if (notes) await db.insert(aiFeedback).values({ itemId: id, summary: notes, createdBy: me.id });
   try {
-    const r = await applySuggestion(id, suggestion, { userId: me.id, actionIndexes, clientChoice: clientChoice as ClientChoice });
+    const r = await applySuggestion(id, suggestion, { userId: me.id, actionIndexes, clientChoice: clientChoice as ClientChoice, actor: me });
     rv();
     return { ok: true, message: r.created.length ? `Готово: ${r.created.join(", ")}` : "Готово" };
   } catch (e) {
@@ -113,8 +117,9 @@ export async function acceptConfident(ids: string[]): Promise<R> {
   for (const r of rows) {
     const s = r.ai as AiSuggestion | null;
     if (r.status !== "suggested" || !s || s.client.match !== "existing" || s.client.confidence < 0.8) continue;
+    if (!(await canSeeInboxItem(me, r.id))) continue;
     try {
-      await applySuggestion(r.id, s, { userId: me.id, actionIndexes: s.actions.map((_, i) => i) });
+      await applySuggestion(r.id, s, { userId: me.id, actionIndexes: s.actions.map((_, i) => i), actor: me });
       n++;
     } catch {
       /* already processed elsewhere */

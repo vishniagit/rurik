@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, CalendarDays, CircleCheck } from "lucide-react";
+import { ArrowRight, CalendarDays } from "lucide-react";
 import { billingSummary } from "@/server/billing/queries";
 import { StatStrip, type Stat } from "@/components/app/stat-strip";
+import { TaskRow } from "./task-row";
 import { IconChats, IconClients, IconDeals, IconDocuments, IconFinance, IconInbox, IconMail, IconReports, IconTasks } from "@/components/icons/ryurik-icons";
 import { listContracts } from "@/server/documents/contracts";
 import { ownerScope } from "@/server/scope";
@@ -23,7 +24,7 @@ function greeting() {
 export default async function DashboardPage() {
   const me = await requireUser();
   const scope = await ownerScope(me);
-  const [d, counts, finance, contracts] = await Promise.all([dashboardData(me.id), navCounts(me.id, me.role), billingSummary(scope), listContracts("expiring")]);
+  const [d, counts, finance, contracts] = await Promise.all([dashboardData(me.id, scope), navCounts(me.id, me.role), billingSummary(scope), listContracts("expiring")]);
   const open = d.pipeline.filter((s) => s.kind === "open");
   const openSum = open.reduce((a, s) => a + Number(s.sum), 0);
   const maxSum = Math.max(1, ...open.map((s) => Number(s.sum)));
@@ -54,7 +55,7 @@ export default async function DashboardPage() {
       </div>
       <section aria-label="Показатели" className="grid gap-3">
         <StatStrip items={tiles} />
-        {finance.unpaid || finance.paidThisMonth || contracts.length || counts["/chats"] ? <StatStrip items={money} /> : null}
+        {finance.unpaid || finance.paidThisMonth || contracts.length || counts["/chats"] ? <StatStrip items={money} className="max-lg:hidden" /> : null}
       </section>
       <div className="grid items-start gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
@@ -64,12 +65,7 @@ export default async function DashboardPage() {
             {d.myTasks.length === 0 ? <p className="py-4 text-sm text-muted-foreground">На сегодня задач нет 🎉</p> : d.myTasks.map(({ t, clientName }) => {
               const due = t.dueAt ? formatDue(t.dueAt, t.dueHasTime) : null;
               return (
-                <Link key={t.id} href={t.clientId ? `/clients/${t.clientId}` : "/tasks"} className="flex min-w-0 items-center gap-3 rounded-md px-2 py-1.5 hover:bg-muted/60">
-                  <CircleCheck className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate text-sm">{t.title}</span>
-                  {clientName ? <span className="hidden max-w-40 truncate text-xs text-muted-foreground sm:inline">{clientName}</span> : null}
-                  {due ? <span className={due.overdue ? "shrink-0 text-xs font-medium text-destructive" : "shrink-0 text-xs text-muted-foreground tabular"}>{due.label}</span> : null}
-                </Link>
+                <TaskRow key={t.id} id={t.id} title={t.title} href={t.clientId ? `/clients/${t.clientId}` : "/tasks"} clientName={clientName} due={due} canEdit={me.role !== "observer"} />
               );
             })}
           </CardContent>
@@ -114,6 +110,9 @@ export default async function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+      {finance.unpaid || finance.paidThisMonth || contracts.length || counts["/chats"] ? (
+        <section aria-label="Деньги" className="lg:hidden"><StatStrip items={money} /></section>
+      ) : null}
     </div>
   );
 }

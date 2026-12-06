@@ -40,7 +40,8 @@ export async function moneyReport(months = 6, scopeOwner: string | null = null) 
   };
 }
 
-export async function reportsData(months = 6) {
+/** Totals stay shared by design; per-client lists respect «только свои клиенты» (`scopeOwner`). */
+export async function reportsData(months = 6, scopeOwner: string | null = null) {
   const since = sql`date_trunc('month', now() at time zone 'Europe/Moscow') - make_interval(months => ${months - 1})`;
   const [revenue, winrate, perUser, sources, dormant, cycle] = await Promise.all([
     db.execute<{ m: string; sum: string; n: number }>(sql`
@@ -64,6 +65,7 @@ export async function reportsData(months = 6) {
     db.execute<{ id: string; name: string; last: string | null; owner: string | null }>(sql`
       select c.id, c.name, coalesce(c.last_activity_at, c.created_at)::text last, u.name owner from client c left join "user" u on u.id = c.owner_id
       where c.deleted_at is null and c.status = 'active' and coalesce(c.last_activity_at, c.created_at) < now() - interval '30 days'
+        ${scopeOwner ? sql`and c.owner_id = ${scopeOwner}` : sql``}
       order by coalesce(c.last_activity_at, c.created_at) asc limit 20`),
     db.execute<{ days: string | null }>(sql`
       select round(avg(extract(epoch from (d.closed_at - d.created_at)) / 86400))::text days

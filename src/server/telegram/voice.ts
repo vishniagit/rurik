@@ -245,8 +245,8 @@ export async function voiceButton(ctx: Context, u: BotUser, data: string, toInbo
     return done(`✅ Задача: <b>${esc(cmd.title)}</b>${whenText}${cmd.clientName ? `\n🏢 ${esc(cmd.clientName)}` : ""}`);
   }
   if (cmd.intent === "note" && cmd.clientId) {
-    await db.insert(note).values({ clientId: cmd.clientId, body: cmd.title.slice(0, 5000), source: "telegram", createdBy: u.userId });
-    await logActivity({ clientId: cmd.clientId, type: "note_added", summary: cmd.title.slice(0, 280), actorId: u.userId });
+    const [n] = await db.insert(note).values({ clientId: cmd.clientId, body: cmd.title.slice(0, 5000), source: "telegram", createdBy: u.userId }).returning({ id: note.id });
+    await logActivity({ clientId: cmd.clientId, type: "note_added", summary: cmd.title.slice(0, 280), refType: "note", refId: n.id, actorId: u.userId });
     return done(`📝 Заметка добавлена в «${esc(cmd.clientName ?? "")}»`);
   }
   if (cmd.intent === "consultation" && cmd.clientId && cmd.date) {

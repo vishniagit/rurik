@@ -19,7 +19,7 @@ import { Sparkles } from "lucide-react";
 import { FileText } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
-export type ComposeInit = { to?: string; cc?: string; subject?: string; text?: string; replyTo?: string; clientId?: string | null; accountId?: string; clientName?: string; contactName?: string; documents?: { id: string; name: string }[] };
+export type ComposeInit = { to?: string; cc?: string; subject?: string; text?: string; replyTo?: string; clientId?: string | null; billingDocId?: string | null; accountId?: string; clientName?: string; contactName?: string; documents?: { id: string; name: string }[] };
 
 export function ComposeForm({ accounts, init, onSent, compact }: {
   accounts: { id: string; email: string }[]; init: ComposeInit; onSent?: (threadId?: string) => void; compact?: boolean;
@@ -75,6 +75,7 @@ export function ComposeForm({ accounts, init, onSent, compact }: {
         fd.set("documentIds", docs.map((d) => d.id).join(","));
         if (init.replyTo) fd.set("replyTo", init.replyTo);
         if (init.clientId) fd.set("clientId", init.clientId);
+        if (init.billingDocId) fd.set("billingDocId", init.billingDocId);
         start(async () => {
           const r = await sendMessage(fd);
           setErrors(r.fieldErrors ?? {});

@@ -23,7 +23,8 @@ export async function navCounts(userId: string, role: string = "manager") {
   return { "/inbox": inbox?.n ?? 0, "/mail": mail?.n ?? 0, "/tasks": tasks?.n ?? 0, "/chats": chats } as Record<string, number>;
 }
 
-export async function dashboardData(userId: string) {
+export async function dashboardData(userId: string, scopeOwner: string | null = null) {
+  const { clientIdVisible } = await import("@/server/scope");
   const [myTasks, events, pipeline, won, recent, newClients, overdue] = await Promise.all([
     db.select({ t: task, clientName: client.name }).from(task).leftJoin(client, eq(client.id, task.clientId))
       .where(and(eq(task.status, "open"), eq(task.assigneeId, userId), lt(task.dueAt, dayEnd as unknown as Date))).orderBy(asc(task.dueAt)).limit(12),
@@ -39,6 +40,7 @@ export async function dashboardData(userId: string) {
       .where(and(eq(pipelineStage.kind, "won"), isNull(deal.deletedAt), gte(deal.closedAt, monthStart as unknown as Date))),
     db.select({ a: activity, clientName: client.name, actorName: user.name }).from(activity)
       .leftJoin(client, eq(client.id, activity.clientId)).leftJoin(user, eq(user.id, activity.actorId))
+      .where(clientIdVisible(activity.clientId, scopeOwner))
       .orderBy(desc(activity.createdAt)).limit(10),
     db.select({ n: sql<number>`count(*)::int` }).from(client).where(and(isNull(client.deletedAt), gte(client.createdAt, monthStart as unknown as Date))),
     db.select({ n: sql<number>`count(*)::int` }).from(task).where(and(eq(task.status, "open"), eq(task.assigneeId, userId), lt(task.dueAt, dayStart as unknown as Date))),

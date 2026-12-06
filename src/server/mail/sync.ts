@@ -1,4 +1,5 @@
 import { Readable } from "node:stream";
+import { ensurePersonalMailFolder } from "@/server/documents/folders";
 import { ImapFlow, type FetchMessageObject } from "imapflow";
 import { simpleParser, type AddressObject, type ParsedMail } from "mailparser";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -128,6 +129,8 @@ export async function storeFetched(account: Account, folder: string, uidValidity
         item.documentId = await storeDocument({
           stream: Readable.from(att.content), filename: item.filename, mime: att.contentType, userId: null,
           clientId, source: "email", sourceRef: messageId, title: item.filename,
+          // A personal mailbox stays private: its attachments go to a folder only the owner can open.
+          folderId: account.ownerUserId ? await ensurePersonalMailFolder(account.ownerUserId, account.email) : null,
         });
       } catch (e) {
         if (!(e instanceof UploadError)) console.error("attachment save failed", e);
@@ -147,7 +150,8 @@ export async function storeFetched(account: Account, folder: string, uidValidity
   if (!row) return null;
   await refreshThread(threadId);
   if (clientId) {
-    await logActivity({ clientId, type: direction === "in" ? "email_in" : "email_out", summary: subject || "(без темы)", refType: "mail_thread", refId: threadId, meta: { from: from?.address } });
+    // The subject of a letter in someone's personal mailbox is not for the whole team.
+    await logActivity({ clientId, type: direction === "in" ? "email_in" : "email_out", summary: account.ownerUserId ? "Письмо в личном ящике сотрудника" : subject || "(без темы)", refType: "mail_thread", refId: threadId, meta: account.ownerUserId ? {} : { from: from?.address } });
   }
   if (direction === "in") await onIncomingEmail(row.id).catch((e) => console.error("inbox hook failed", e));
   return row.id;

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import sharp from "sharp";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { document, documentVersion } from "@/db/schema";
 import { getSetting } from "@/lib/settings/store";
@@ -59,8 +59,9 @@ export async function processDocument(documentId: string) {
   const src = storagePath(ver.storageKey);
   const kind = docKind(ver.mime, ver.filename);
   const tmp = await mkdtemp(join(tmpdir(), "ryurik-doc-"));
-  const thumb = derivedPath(documentId, "thumb.webp");
-  const preview = derivedPath(documentId, "preview.pdf");
+  // Made in the temp folder and put in place only if this is still the current version (a newer upload may be processed meanwhile).
+  const thumb = join(tmp, "out-thumb.webp");
+  const preview = join(tmp, "out-preview.pdf");
   let text = "";
   let hasThumb = 0;
   let hasPreview = 0;
@@ -87,7 +88,6 @@ export async function processDocument(documentId: string) {
         timeout: 180_000, env: { ...process.env, HOME: tmp },
       });
       const pdf = join(tmp, "input.pdf");
-      await mkdir(dirname(preview), { recursive: true });
       await copyFile(pdf, preview);
       hasPreview = 1;
       pages = await pdfPages(pdf);
@@ -106,15 +106,28 @@ export async function processDocument(documentId: string) {
   } catch (e) {
     console.error("document.process failed", documentId, e);
     status = "failed";
+  }
+  const clean = text.replace(/\u0000/g, "").replace(/[ \t]+\n/g, "\n").replace(/\n{4,}/g, "\n\n\n").trim().slice(0, MAX_TEXT);
+  let current = false;
+  try {
+    const updated = await db.update(document).set({
+      textContent: clean || null,
+      textStatus: status === "done" && !clean ? "none" : status,
+      hasThumb, hasPreview, pages,
+    }).where(and(eq(document.id, documentId), eq(document.version, ver.version))).returning({ id: document.id });
+    current = updated.length > 0;
+    if (current) {
+      for (const [made, name, has] of [[thumb, "thumb.webp", hasThumb], [preview, "preview.pdf", hasPreview]] as const) {
+        if (!has) continue;
+        const target = derivedPath(documentId, name);
+        await mkdir(dirname(target), { recursive: true });
+        await copyFile(made, target);
+      }
+    }
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
-  const clean = text.replace(/\u0000/g, "").replace(/[ \t]+\n/g, "\n").replace(/\n{4,}/g, "\n\n\n").trim().slice(0, MAX_TEXT);
-  await db.update(document).set({
-    textContent: clean || null,
-    textStatus: status === "done" && !clean ? "none" : status,
-    hasThumb, hasPreview, pages,
-  }).where(eq(document.id, documentId));
+  if (!current) return { skipped: `version ${ver.version} is no longer current` };
   // Whose file it is, what it is about, and which folder it goes to.
   {
     const { enqueue } = await import("@/lib/queue");

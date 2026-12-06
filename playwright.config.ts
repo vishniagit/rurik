@@ -8,7 +8,14 @@ const env = Object.fromEntries(
     .filter((l) => /^[A-Z_]+=/.test(l))
     .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
 );
-export const TEST_DB = env.DATABASE_URL.replace(/\/ryurik$/, "/ryurik_test");
+/** The e2e database: TEST_DATABASE_URL, or the app's URL with the database name swapped. Never the working database. */
+function testDbUrl(appUrl: string, explicit?: string) {
+  const u = new URL(explicit || appUrl);
+  if (!explicit) u.pathname = "/ryurik_test";
+  if (u.pathname !== "/ryurik_test") throw new Error(`e2e: refusing to use database «${u.pathname.slice(1)}» — the test database must be named ryurik_test`);
+  return u.toString();
+}
+export const TEST_DB = testDbUrl(env.DATABASE_URL, env.TEST_DATABASE_URL);
 export const TEST_FILES = "/srv/ryurik/files-e2e";
 const TEST_ENV = {
   ...env, DATABASE_URL: TEST_DB, RYURIK_E2E: "1", RYURIK_QUEUE: "ryurik-e2e", FILES_DIR: TEST_FILES,

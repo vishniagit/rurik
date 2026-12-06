@@ -17,7 +17,8 @@ const SOURCE_LABEL = { email: "Почта", telegram: "Telegram", manual: "Вр�
 export async function applySuggestion(
   itemId: string,
   s: AiSuggestion,
-  opts: { userId: string | null; actionIndexes: number[]; clientChoice?: ClientChoice; auto?: boolean },
+  /** `actor`: the person accepting — the client used must be one they may work with («только свои клиенты»). */
+  opts: { userId: string | null; actionIndexes: number[]; clientChoice?: ClientChoice; auto?: boolean; actor?: { id: string; role: string } },
 ) {
   const [item] = await db.select().from(inboxItem).where(eq(inboxItem.id, itemId));
   if (!item) throw new Error("Элемент не найден");
@@ -30,6 +31,8 @@ export async function applySuggestion(
         : { mode: "none" });
 
   let createdClientId: string | null = null;
+  const { clientInScope } = await import("@/server/scope");
+  if (opts.actor && choice.mode === "existing" && !(await clientInScope(opts.actor, choice.id))) throw new Error("Нет доступа к этому клиенту");
   const result = await db.transaction(async (tx) => {
     // Claim the item atomically: a second «Принять» (double click, web + Telegram) becomes a no-op.
     const claimed = await tx.update(inboxItem).set({ status: "done" })
@@ -40,8 +43,10 @@ export async function applySuggestion(
     if (choice.mode === "new") {
       const inn = choice.inn && /^(\d{10}|\d{12})$/.test(choice.inn) ? choice.inn : null;
       const existing = inn ? (await tx.select({ id: client.id }).from(client).where(and(eq(client.inn, inn), isNull(client.deletedAt))))[0] : undefined;
-      if (existing) clientId = existing.id;
-      else {
+      if (existing) {
+        if (opts.actor && !(await clientInScope(opts.actor, existing.id))) throw new Error("Клиент с этим ИНН уже есть и закреплён за другим менеджером");
+        clientId = existing.id;
+      } else {
         const [c] = await tx.insert(client).values({
           name: choice.name.slice(0, 200), kind: inn?.length === 12 ? "person" : "company", inn,
           email: choice.email ?? null, phone: choice.phone ?? null, status: "lead", source: SOURCE_LABEL[item.source],
@@ -83,8 +88,8 @@ export async function applySuggestion(
       if (!a) continue;
       const text = a.details ? `${a.title}\n${a.details}` : a.title;
       if (a.type === "note" && clientId) {
-        await tx.insert(note).values({ clientId, body: text, source: noteSource, createdBy: opts.userId });
-        await logActivity({ clientId, type: "note_added", summary: text.slice(0, 280), actorId: opts.userId }, tx);
+        const [n] = await tx.insert(note).values({ clientId, body: text, source: noteSource, createdBy: opts.userId }).returning({ id: note.id });
+        await logActivity({ clientId, type: "note_added", summary: text.slice(0, 280), refType: "note", refId: n.id, actorId: opts.userId }, tx);
         created.push("заметка");
       } else if (a.type === "task") {
         await tx.insert(task).values({

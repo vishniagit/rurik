@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { requireUser } from "@/lib/auth/session";
-import { listDocuments, listFolders, suggestedCount } from "@/server/documents/queries";
+import { DOCS_LIMIT, listDocuments, listFolders, suggestedCount } from "@/server/documents/queries";
 import { activeUsers, clientOptions } from "@/server/crm";
 import { PageHeader } from "@/components/app/page-header";
 import { DocumentsView } from "./documents-view";
@@ -17,9 +17,10 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
   const root = folders.find((f) => f.kind === "clients");
   // The root «Клиенты» shows client folders, not files.
   const atRoot = !!root && filters.folder === root.id && !filters.q;
-  const [docs, clients, suggested, users] = await Promise.all([
+  const [found, clients, suggested, users] = await Promise.all([
     atRoot ? Promise.resolve([]) : listDocuments(filters), clientOptions(), suggestedCount(), me.role === "admin" ? activeUsers() : Promise.resolve([]),
   ]);
+  const docs = found.slice(0, DOCS_LIMIT);
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <PageHeader title="Документы" description="Договоры, счета, сканы, фото и любые файлы — с поиском по тексту"
@@ -32,6 +33,7 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
         users={users}
         isAdmin={me.role === "admin"}
         canEdit={me.role !== "observer"}
+        more={found.length > DOCS_LIMIT}
         filters={filters}
       />
     </div>

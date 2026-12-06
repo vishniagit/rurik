@@ -142,13 +142,16 @@ export async function createBillingDoc(input: unknown): Promise<R<{ id: string; 
 export async function regenerateBillingDoc(id: string): Promise<R> {
   const me = await requireWriter();
   if (!(await billingInScope(me, id))) return { ok: false, error: "Нет доступа к этому клиенту" };
+  // A draft takes today's requisites; an issued document keeps those it was issued with (only the template changes).
+  const [cur] = await db.select({ status: billingDoc.status }).from(billingDoc).where(eq(billingDoc.id, id));
+  const draft = cur?.status === "draft";
   try {
-    await renderBillingDoc(id, me.id);
+    await renderBillingDoc(id, me.id, draft);
   } catch (e) {
     return { ok: false, error: e instanceof TemplateError ? e.message : `Не удалось собрать PDF: ${(e as Error).message}` };
   }
   revalidateBilling();
-  return { ok: true, message: "PDF пересобран по текущим реквизитам и шаблону" };
+  return { ok: true, message: draft ? "PDF пересобран по текущим реквизитам и шаблону" : "PDF пересобран по шаблону; реквизиты — на дату выпуска документа" };
 }
 
 export async function setBillingStatus(id: string, rawStatus: "sent" | "signed" | "cancelled" | "draft"): Promise<R> {
@@ -197,11 +200,19 @@ export async function linkPayment(paymentId: string, invoiceId: string | null): 
   const [inv] = invoiceId ? await db.select().from(billingDoc).where(and(eq(billingDoc.id, invoiceId), eq(billingDoc.kind, "invoice"))) : [];
   if (invoiceId && !inv) return { ok: false, error: "Счёт не найден" };
   if (inv && !(await clientInScope(me, inv.clientId))) return { ok: false, error: "Нет доступа к этому клиенту" };
-  await db.transaction(async (tx) => {
-    await tx.update(payment).set({ invoiceId, clientId: inv?.clientId ?? p.clientId }).where(eq(payment.id, paymentId));
-    if (p.invoiceId) await recalcInvoice(p.invoiceId, tx);
+  // The payment's own side counts too: someone else's payment cannot be moved onto your invoice.
+  if (p.clientId && !(await clientInScope(me, p.clientId))) return { ok: false, error: "Нет доступа к этому платежу" };
+  // Changing a link that already exists (or removing it) shifts debts between invoices: admins only.
+  if ((p.invoiceId || !invoiceId) && me.role !== "admin") return { ok: false, error: "Перепривязать или отвязать платёж может только администратор" };
+  const moved = await db.transaction(async (tx) => {
+    const [cur] = await tx.select().from(payment).where(eq(payment.id, paymentId)).for("update");
+    if (!cur || cur.invoiceId !== p.invoiceId) return false; // changed meanwhile by someone else
+    await tx.update(payment).set({ invoiceId, clientId: inv?.clientId ?? cur.clientId }).where(eq(payment.id, paymentId));
+    if (cur.invoiceId) await recalcInvoice(cur.invoiceId, tx);
     if (invoiceId) await recalcInvoice(invoiceId, tx);
+    return true;
   });
+  if (!moved) return { ok: false, error: "Платёж только что изменили — обновите страницу" };
   await audit(me.id, "payment.link", "payment", paymentId, { invoiceId });
   revalidateBilling(inv?.clientId);
   return { ok: true, message: invoiceId ? "Платёж привязан к счёту" : "Платёж отвязан" };

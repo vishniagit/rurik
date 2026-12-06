@@ -9,15 +9,15 @@ import { visibleAccountIds } from "@/server/mail/access";
 import { DealBilling } from "@/components/billing/deal-billing";
 import { listBillingDocs, listProducts } from "@/server/billing/queries";
 import { getSetting } from "@/lib/settings/store";
-import { ownerScope } from "@/server/scope";
+import { dealInScope, ownerScope } from "@/server/scope";
 import { db } from "@/db";
 import { dealItem } from "@/db/schema";
 import { asc, eq } from "drizzle-orm";
 
 export async function generateMetadata({ params }: PageProps<"/deals/[id]">): Promise<Metadata> {
   const { id } = await params;
-  await requireUser();
-  const d = /^[0-9a-f-]{36}$/.test(id) ? await getDeal(id) : null;
+  const me = await requireUser();
+  const d = /^[0-9a-f-]{36}$/.test(id) && (await dealInScope(me, id)) ? await getDeal(id) : null;
   return { title: d?.deal.title ?? "Сделка" };
 }
 

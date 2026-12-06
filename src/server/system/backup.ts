@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { copyFile, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createWriteStream, existsSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -36,11 +36,44 @@ export async function listBackups() {
   }));
 }
 
-/** pg_dump (custom format) + hard-linked rsync snapshot of files + .env, then prune by age. */
+const LOCK = () => join(/* turbopackIgnore: true */ BACKUP_DIR, ".running");
+const STALE_LOCK_MS = 4 * 3_600_000;
+
+/** One backup at a time (the nightly one and «Создать копию сейчас» may meet): an atomic mkdir lock, stale after 4 h. */
+async function takeLock() {
+  await mkdir(/* turbopackIgnore: true */ BACKUP_DIR, { recursive: true, mode: 0o750 });
+  try {
+    await mkdir(LOCK());
+    return true;
+  } catch {
+    const age = await stat(LOCK()).then((s) => Date.now() - s.mtimeMs).catch(() => 0);
+    if (age < STALE_LOCK_MS) return false;
+    await rm(LOCK(), { recursive: true, force: true });
+    return mkdir(LOCK()).then(() => true, () => false);
+  }
+}
+
+/**
+ * pg_dump (custom format) + hard-linked rsync snapshot of files + .env, then prune by age. The copy is built in a
+ * temporary folder and gets its real name only when complete, so a half-made copy never looks like a finished one.
+ */
 export async function runBackup() {
+  if (!(await takeLock())) throw new Error("Копия уже создаётся — дождитесь её окончания");
+  try {
+    return await runBackupLocked();
+  } finally {
+    await rm(LOCK(), { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+async function runBackupLocked() {
   const cfg = (await getSetting("backup")).value;
   const name = stamp();
-  const dir = join(/* turbopackIgnore: true */ BACKUP_DIR, name);
+  const final = join(/* turbopackIgnore: true */ BACKUP_DIR, name);
+  if (existsSync(join(final, "COMPLETE"))) return { name, size: await dirSize(final), offsite: null, skipped: "копия этой минуты уже есть" };
+  // Leftovers of a run that was killed half-way.
+  for (const n of await readdir(/* turbopackIgnore: true */ BACKUP_DIR)) if (/\.tmp-\d+$/.test(n)) await rm(join(/* turbopackIgnore: true */ BACKUP_DIR, n), { recursive: true, force: true });
+  const dir = join(/* turbopackIgnore: true */ BACKUP_DIR, `${name}.tmp-${process.pid}`);
   await mkdir(dir, { recursive: true, mode: 0o750 });
   try {
     const dbName = new URL(process.env.DATABASE_URL!).pathname.slice(1);
@@ -65,6 +98,8 @@ export async function runBackup() {
       await copyFile(join(process.cwd(), ".env"), join(BACKUP_DIR, "keys", "env.backup"));
     }
     await writeFile(join(dir, "COMPLETE"), new Date().toISOString());
+    await rm(final, { recursive: true, force: true }); // an incomplete folder of this minute from an older version
+    await rename(dir, final);
     // Retention.
     const cutoff = Date.now() - cfg.keepDays * 86_400_000;
     for (const b of await listBackups()) {
@@ -72,13 +107,14 @@ export async function runBackup() {
       const at = new Date(`${d}T${t.slice(0, 2)}:${t.slice(2)}:00+03:00`).getTime();
       if (b.name !== name && at < cutoff) await rm(join(/* turbopackIgnore: true */ BACKUP_DIR, b.name), { recursive: true, force: true });
     }
-    const size = await dirSize(dir);
+    const size = await dirSize(final);
     await setSetting("backup", { lastRun: checkStatus(true, `Копия ${name} создана`) }, {}, null);
     // Off-site copy: its own status, so a remote failure never marks the local backup as failed.
     const { offsiteBackup } = await import("./offsite");
-    const offsite = await offsiteBackup(dir, BACKUP_DIR, cfg.includeFiles).catch((e: Error) => ({ error: e.message }));
+    const offsite = await offsiteBackup(final, BACKUP_DIR, cfg.includeFiles).catch((e: Error) => ({ error: e.message }));
     return { name, size, offsite };
   } catch (e) {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
     await setSetting("backup", { lastRun: checkStatus(false, (e as Error).message.slice(0, 300)) }, {}, null);
     throw e;
   }

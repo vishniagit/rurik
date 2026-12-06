@@ -86,7 +86,7 @@ export const mailSyncState = pgTable(
   (t) => [uniqueIndex("mail_sync_state_uq").on(t.accountId, t.folder)],
 );
 
-export type OutboxPayload = { to: Addr[]; cc: Addr[]; subject: string; text: string; replyTo: string | null; documentIds: string[]; clientId: string | null; followupDays: number | null };
+export type OutboxPayload = { to: Addr[]; cc: Addr[]; subject: string; text: string; replyTo: string | null; documentIds: string[]; clientId: string | null; followupDays: number | null; /** Invoice/act sent with this letter: marked «отправлен» once SMTP accepts it. */ billingDocId?: string | null };
 
 /** Scheduled («отправить позже») messages; the worker sends them at `sendAt`. */
 export const mailOutbox = pgTable(

@@ -5,7 +5,7 @@ import IORedis from "ioredis";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { mailAccount, mailSyncState } from "@/db/schema";
-import { queue, redisConnection } from "@/lib/queue";
+import { allQueues, redisConnection } from "@/lib/queue";
 import { filesDir } from "@/server/documents/storage";
 
 import { HEARTBEAT_KEY } from "./heartbeat";
@@ -25,8 +25,9 @@ export async function systemStatus() {
   try {
     const [hb, counts, failed, [dbSize], fs, mail, commit] = await Promise.all([
       redis.get(HEARTBEAT_KEY),
-      queue().getJobCounts("waiting", "active", "delayed", "failed", "completed"),
-      queue().getFailed(0, 9),
+      Promise.all(allQueues().map((q) => q.getJobCounts("waiting", "active", "delayed", "failed", "completed")))
+        .then((all) => all.reduce<Record<string, number>>((sum, c) => { for (const [k, v] of Object.entries(c)) sum[k] = (sum[k] ?? 0) + v; return sum; }, {})),
+      Promise.all(allQueues().map((q) => q.getFailed(0, 9))).then((all) => all.flat().sort((a, b) => (b.finishedOn ?? 0) - (a.finishedOn ?? 0)).slice(0, 10)),
       db.execute<{ size: string }>(sql`select pg_size_pretty(pg_database_size(current_database())) as size`),
       statfs(filesDir()).catch(() => null),
       db.select({ email: mailAccount.email, folder: mailSyncState.folder, syncedAt: mailSyncState.syncedAt, error: mailSyncState.error })

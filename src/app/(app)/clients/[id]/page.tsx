@@ -14,7 +14,9 @@ import { CustomValues } from "@/components/crm/custom-values";
 
 export async function generateMetadata({ params }: PageProps<"/clients/[id]">): Promise<Metadata> {
   const { id } = await params;
-  const c = /^[0-9a-f-]{36}$/.test(id) ? await getClient(id) : null;
+  // The tab title is a read too: only for a client this person may open.
+  const me = await requireUser();
+  const c = /^[0-9a-f-]{36}$/.test(id) ? await getClient(id, await ownerScope(me)) : null;
   return { title: c?.name ?? "Клиент" };
 }
 

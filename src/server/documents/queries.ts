@@ -4,6 +4,9 @@ import { db } from "@/db";
 import { client, deal, document, documentVersion, folder, inboxItem, mailMessage, user } from "@/db/schema";
 import { currentHiddenFolders, documentFolderVisible } from "./folders";
 
+/** «Документы» shows at most this many files; the query takes one more to know that more exist. */
+export const DOCS_LIMIT = 300;
+
 export type DocFilters = { q?: string; folder?: string; clientId?: string; kind?: string; consultationId?: string };
 
 const KIND_SQL: Record<string, SQL> = {
@@ -53,7 +56,7 @@ export async function listDocuments(f: DocFilters) {
     .leftJoin(user, eq(user.id, document.createdBy))
     .where(and(...where))
     .orderBy(...(rank ? [desc(rank)] : []), desc(document.createdAt))
-    .limit(300);
+    .limit(DOCS_LIMIT + 1);
 }
 
 /** Folders this person may see; for managers limited to their clients, only those clients' folders. */

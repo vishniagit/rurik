@@ -348,3 +348,15 @@ html[data-density="comfortable"] { font-size: 16px; }
 @utility pt-safe {
   padding-top: env(safe-area-inset-top);
 }
+/* Touch screens: buttons keep their look but get a finger-sized target (~40 px); a mouse keeps the compact sizes. */
+@media (pointer: coarse) {
+  [data-slot="button"][data-size="default"],
+  [data-slot="button"][data-size="sm"],
+  [data-slot="button"][data-size="xs"] {
+    min-height: 2.5rem;
+  }
+  [data-slot="button"][data-size^="icon"] {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+}

@@ -5,9 +5,18 @@ import { client, mailAccount, mailMessage, mailThread, user } from "@/db/schema"
 
 export type ThreadFilters = { account?: string; box?: "inbox" | "sent" | "all" | "unread" | "open" | "mine" | "snoozed"; label?: string; q?: string; clientId?: string; accountIds: string[]; meId?: string };
 
+/** «Только свои клиенты»: correspondence with another manager's client is not shown (threads without a client are). */
+async function threadScope(): Promise<SQL | undefined> {
+  const { currentScope, clientIdVisible } = await import("@/server/scope");
+  const scope = await currentScope();
+  return scope ? clientIdVisible(mailThread.clientId, scope.owner) : undefined;
+}
+
 export async function listThreads(f: ThreadFilters, limit = 200) {
   if (!f.accountIds.length) return [];
   const where: SQL[] = [eq(mailThread.archived, false), inArray(mailThread.accountId, f.accountIds)];
+  const scoped = await threadScope();
+  if (scoped) where.push(scoped);
   if (f.account) where.push(eq(mailThread.accountId, f.account));
   if (f.clientId) where.push(eq(mailThread.clientId, f.clientId));
   if (f.box === "unread") where.push(sql`${mailThread.unreadCount} > 0`);
@@ -49,7 +58,7 @@ export async function getThread(id: string, accountIds: string[]) {
     .from(mailThread)
     .innerJoin(mailAccount, eq(mailAccount.id, mailThread.accountId))
     .leftJoin(client, eq(client.id, mailThread.clientId))
-    .where(and(eq(mailThread.id, id), inArray(mailThread.accountId, accountIds)));
+    .where(and(eq(mailThread.id, id), inArray(mailThread.accountId, accountIds), await threadScope()));
   if (!t) return null;
   const messages = await db
     .select({ m: mailMessage, senderName: user.name })

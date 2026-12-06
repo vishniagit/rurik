@@ -303,11 +303,13 @@ function buildBot(token: string, proxy: string | null) {
     const [cmd, itemId] = ctx.callbackQuery.data.split(":");
     const u = me(ctx);
     if (u.role === "observer") return void ctx.answerCallbackQuery({ text: "Роль «Наблюдатель» — только просмотр" });
+    const { canSeeInboxItem } = await import("@/server/inbox/queries");
+    if (!/^[0-9a-f-]{36}$/.test(itemId ?? "") || !(await canSeeInboxItem({ id: u.userId, role: u.role ?? "manager" }, itemId))) return void ctx.answerCallbackQuery({ text: "Нет доступа" });
     const [item] = await db.select().from(inboxItem).where(eq(inboxItem.id, itemId));
     if (!item || !["suggested", "new", "error"].includes(item.status)) return void ctx.answerCallbackQuery({ text: "Уже разобрано" });
     if (cmd === "acc" && item.ai) {
       const s = item.ai as AiSuggestion;
-      const r = await applySuggestion(itemId, s, { userId: u.userId, actionIndexes: s.actions.map((_, i) => i) }).catch(() => null);
+      const r = await applySuggestion(itemId, s, { userId: u.userId, actionIndexes: s.actions.map((_, i) => i), actor: { id: u.userId, role: u.role ?? "manager" } }).catch(() => null);
       if (!r) return void ctx.answerCallbackQuery({ text: "Уже разобрано" });
       await ctx.answerCallbackQuery({ text: "Готово" });
       await ctx.editMessageText(`✅ Принято${r.created.length ? `: ${r.created.join(", ")}` : ""}`).catch(() => undefined);

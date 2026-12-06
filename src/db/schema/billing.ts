@@ -11,6 +11,13 @@ const audit = {
   updatedAt: ts("updated_at").defaultNow().notNull().$onUpdate(() => new Date()),
 };
 
+export type BillingRequisites = {
+  at: string;
+  company: Record<"name" | "legalName" | "inn" | "kpp" | "ogrn" | "address" | "bankName" | "bic" | "corrAccount" | "account" | "director" | "directorPost" | "accountant" | "phone" | "email" | "website", string>;
+  client: Record<"name" | "legalName" | "inn" | "kpp" | "ogrn" | "address" | "director" | "directorPost" | "phone" | "email", string>;
+  contactName: string;
+};
+
 /** VAT rate in percent; null = «Без НДС». Prices always include VAT. */
 export type VatRate = 0 | 5 | 7 | 10 | 22 | null;
 
@@ -75,6 +82,8 @@ export const billingDoc = pgTable(
     vatTotal: numeric("vat_total", { precision: 14, scale: 2 }).notNull().default("0"),
     paidTotal: numeric("paid_total", { precision: 14, scale: 2 }).notNull().default("0"),
     note: text("note"),
+    /** Company and client requisites as of issue: every later PDF/DOCX of this document shows the same ones. */
+    requisites: jsonb("requisites").$type<BillingRequisites>(),
     documentId: uuid("document_id").references(() => document.id, { onDelete: "set null" }),
     sentAt: ts("sent_at"),
     paidAt: ts("paid_at"),

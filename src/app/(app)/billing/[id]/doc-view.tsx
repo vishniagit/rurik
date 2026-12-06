@@ -159,8 +159,8 @@ export function BillingDocView({ doc, isAdmin, fileName, fileVersion, clientName
           <DialogHeader><DialogTitle>Отправить {KIND_SHORT[doc.kind].toLowerCase()}</DialogTitle><DialogDescription>PDF уже приложен к письму</DialogDescription></DialogHeader>
           <ComposeForm
             accounts={accounts}
-            init={{ to: recipient.email, subject, text: body, clientId: doc.clientId, clientName, contactName: recipient.name, documents: doc.documentId ? [{ id: doc.documentId, name: fileName ?? `${doc.title}.pdf` }] : [] }}
-            onSent={() => { setSending(false); if (doc.status === "draft") void setBillingStatus(doc.id, "sent").then(() => router.refresh()); }}
+            init={{ to: recipient.email, subject, text: body, clientId: doc.clientId, billingDocId: doc.id, clientName, contactName: recipient.name, documents: doc.documentId ? [{ id: doc.documentId, name: fileName ?? `${doc.title}.pdf` }] : [] }}
+            onSent={() => { setSending(false); router.refresh(); }}
           />
         </DialogContent>
       </Dialog>

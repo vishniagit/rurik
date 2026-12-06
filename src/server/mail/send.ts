@@ -38,6 +38,8 @@ export async function sendMail(input: SendInput) {
         .innerJoin(documentVersion, and(eq(documentVersion.documentId, document.id), eq(documentVersion.version, document.version)))
         .where(and(inArray(document.id, input.documentIds), isNull(document.deletedAt)))
     : [];
+  // A file deleted since the letter was written must not silently vanish from it.
+  if (input.documentIds?.length && docs.length !== new Set(input.documentIds).size) throw new Error("Вложение удалено или недоступно — проверьте файлы письма");
   const refs = parent ? [...parent.references, ...(parent.messageId ? [parent.messageId] : [])] : [];
   const mail = {
     from: { name: account.displayName ?? "", address: account.email },
@@ -91,6 +93,6 @@ export async function sendMail(input: SendInput) {
     date: new Date(), snippet: makeSnippet(body), textBody: body, htmlBody: null, attachments, isRead: true, clientId, sentBy: input.userId,
   }).returning({ id: mailMessage.id });
   await refreshThread(threadId);
-  if (clientId) await logActivity({ clientId, type: "email_out", summary: input.subject || "(без темы)", refType: "mail_thread", refId: threadId, actorId: input.userId });
+  if (clientId) await logActivity({ clientId, type: "email_out", summary: account.ownerUserId ? "Письмо из личного ящика сотрудника" : input.subject || "(без темы)", refType: "mail_thread", refId: threadId, actorId: input.userId });
   return { id: row.id, threadId };
 }

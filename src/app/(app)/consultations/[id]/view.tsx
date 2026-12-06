@@ -16,7 +16,7 @@ import { billAmount, FORMAT_LABELS, formatMinutes, STATUS_LABELS } from "@/lib/c
 import { formatDateTime } from "@/lib/format";
 import { formatSize } from "@/components/documents/doc-icon";
 import { UploadButtons } from "@/components/documents/uploader";
-import { cancelConsultationAction, deleteConsultation, finishConsultationAction } from "@/server/consulting/actions";
+import { cancelConsultationAction, deleteConsultation, finishConsultationAction, saveConsultationNotes } from "@/server/consulting/actions";
 
 type C = ConsultationInitial & {
   status: "planned" | "done" | "cancelled" | "no_show"; summary: string | null; nextSteps: string | null; startAt: string; billingDocId: string | null; packageId: string | null; packageMinutes: number | null;
@@ -63,10 +63,18 @@ export function ConsultationView({ files, c, clientName, consultantName, invoice
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Итоги</CardTitle>
-          <CardDescription>{locked ? "Изменить нельзя" : "Отметьте, как прошла встреча: из этого считаются абонементы и счета"}</CardDescription>
+          <CardDescription>{locked ? (c.billingDocId && c.status === "done" && !readOnly ? "В счёте: можно поправить только текст" : "Изменить нельзя") : "Отметьте, как прошла встреча: из этого считаются абонементы и счета"}</CardDescription>
         </CardHeader>
         <CardContent>
-          {locked ? (
+          {locked && c.billingDocId && c.status === "done" && !readOnly ? (
+            // In an invoice: duration, status and price are fixed, but the text of the results can still be corrected.
+            <form className="grid gap-4" action={(fd) => run(() => saveConsultationNotes(c.id, fd))}>
+              <Field><FieldLabel htmlFor="n-sum">Что обсудили и решили</FieldLabel><Textarea id="n-sum" name="summary" rows={5} defaultValue={c.summary ?? ""} /></Field>
+              <Field><FieldLabel htmlFor="n-next">Следующий шаг</FieldLabel><Input id="n-next" name="nextSteps" defaultValue={c.nextSteps ?? ""} /></Field>
+              <p className="text-xs text-muted-foreground">Консультация уже в счёте: длительность и оплата не меняются, текст итогов — можно.</p>
+              <Button type="submit" variant="outline" className="w-fit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : null}Сохранить текст итогов</Button>
+            </form>
+          ) : locked ? (
             <div className="grid gap-3 text-sm">
               <p className="whitespace-pre-wrap">{c.summary || "Итоги не записаны"}</p>
               {c.nextSteps ? <p className="whitespace-pre-wrap text-muted-foreground">Дальше: {c.nextSteps}</p> : null}

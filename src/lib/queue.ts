@@ -35,12 +35,31 @@ export function redisConnection() {
   return { host: url.hostname, port: Number(url.port || 6379), password: url.password || undefined, maxRetriesPerRequest: null };
 }
 
-const g = globalThis as unknown as { ryurikQueue?: Queue };
+/**
+ * Long, CPU- or disk-heavy jobs run in their own queue with few slots, so OCR, backups or a storage move never hold up
+ * reminders, mail and the bot in the main queue.
+ */
+export const HEAVY_QUEUE = `${QUEUE}-heavy`;
+export const HEAVY_JOBS: ReadonlySet<JobName> = new Set<JobName>([
+  "document.process", "document.contract", "document.link", "documents.purge", "backup.run", "storage.move", "registry.refresh",
+]);
+
+const defaultJobOptions = { attempts: 3, backoff: { type: "exponential" as const, delay: 5000 }, removeOnComplete: 500, removeOnFail: 1000 };
+const g = globalThis as unknown as { ryurikQueue?: Queue; ryurikHeavyQueue?: Queue };
 export function queue() {
-  g.ryurikQueue ??= new Queue(QUEUE, { connection: redisConnection(), defaultJobOptions: { attempts: 3, backoff: { type: "exponential", delay: 5000 }, removeOnComplete: 500, removeOnFail: 1000 } });
+  g.ryurikQueue ??= new Queue(QUEUE, { connection: redisConnection(), defaultJobOptions });
   return g.ryurikQueue;
 }
+export function heavyQueue() {
+  g.ryurikHeavyQueue ??= new Queue(HEAVY_QUEUE, { connection: redisConnection(), defaultJobOptions });
+  return g.ryurikHeavyQueue;
+}
+/** The queue a job of this name goes to. */
+export function queueFor(name: JobName) {
+  return HEAVY_JOBS.has(name) ? heavyQueue() : queue();
+}
+export const allQueues = () => [queue(), heavyQueue()];
 
 export async function enqueue<N extends JobName>(name: N, data: JobMap[N], opts?: JobsOptions) {
-  return queue().add(name, data, opts);
+  return queueFor(name).add(name, data, opts);
 }

@@ -5,7 +5,7 @@
  */
 import "dotenv/config";
 import { Worker, type Job } from "bullmq";
-import { QUEUE, queue, redisConnection, type JobMap, type JobName } from "@/lib/queue";
+import { HEAVY_QUEUE, QUEUE, heavyQueue, queue, redisConnection, type JobMap, type JobName } from "@/lib/queue";
 import { processDocument } from "@/server/documents/process";
 import { registerSchedules, handlers as extraHandlers } from "./handlers";
 
@@ -15,18 +15,20 @@ const handlers: Partial<Record<JobName, Handler>> = {
   ...extraHandlers,
 };
 
-const worker = new Worker(
-  QUEUE,
-  async (job) => {
-    const h = handlers[job.name as JobName];
-    if (!h) throw new Error(`No handler for ${job.name}`);
-    return h(job.data as never, job);
-  },
-  { connection: redisConnection(), concurrency: 4 },
-);
-
-worker.on("completed", (job, res) => console.log(`[ok] ${job.name} ${job.id}`, res ? JSON.stringify(res).slice(0, 200) : ""));
-worker.on("failed", (job, err) => console.error(`[fail] ${job?.name} ${job?.id}: ${err.message}`));
+const run = async (job: Job) => {
+  const h = handlers[job.name as JobName];
+  if (!h) throw new Error(`No handler for ${job.name}`);
+  return h(job.data as never, job);
+};
+// Quick jobs (reminders, mail, bot, sync) and heavy ones (OCR, backups, storage) never compete for the same slots.
+const workers = [
+  new Worker(QUEUE, run, { connection: redisConnection(), concurrency: 4 }),
+  new Worker(HEAVY_QUEUE, run, { connection: redisConnection(), concurrency: 2 }),
+];
+for (const w of workers) {
+  w.on("completed", (job, res) => console.log(`[ok] ${job.name} ${job.id}`, res ? JSON.stringify(res).slice(0, 200) : ""));
+  w.on("failed", (job, err) => console.error(`[fail] ${job?.name} ${job?.id}: ${err.message}`));
+}
 
 void import("@/server/documents/location").then((m) => m.forgetInterruptedMove()).catch((e) => console.error("storage move state", e));
 
@@ -34,7 +36,7 @@ void import("@/server/documents/location").then((m) => m.forgetInterruptedMove()
 void (async () => {
   for (let attempt = 1; ; attempt++) {
     try {
-      await registerSchedules(queue());
+      await registerSchedules(queue(), heavyQueue());
       console.log("Рюрик worker started");
       return;
     } catch (e) {
@@ -46,7 +48,7 @@ void (async () => {
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, async () => {
-    await worker.close();
+    await Promise.all(workers.map((w) => w.close()));
     process.exit(0);
   });
 }

@@ -83,7 +83,17 @@ export function PaymentsView({ isAdmin, rows, invoices, imports, unlinked, q }: 
                       </TableCell>
                       <TableCell className="text-right font-medium tabular">{formatMoney(r.amount)}</TableCell>
                       <TableCell>
-                        {r.invoiceId ? <Link href={`/billing/${r.invoiceId}`} className="hover:underline">№ {r.invoiceNumber}</Link> : (
+                        {r.invoiceId ? (
+                          <span className="inline-flex items-center gap-2">
+                            <Link href={`/billing/${r.invoiceId}`} className="hover:underline">№ {r.invoiceNumber}</Link>
+                            {isAdmin ? (
+                              <button type="button" disabled={pending} className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                                onClick={() => { if (confirm(`Отвязать платёж от счёта № ${r.invoiceNumber}? Счёт снова станет неоплаченным, платёж можно будет привязать к другому.`)) start(async () => { const res = await linkPayment(r.id, null); (res.ok ? toast.success : toast.error)(res.message ?? res.error ?? ""); router.refresh(); }); }}>
+                                Отвязать
+                              </button>
+                            ) : null}
+                          </span>
+                        ) : (
                           <select
                             className="h-8 max-w-56 rounded-md border bg-transparent px-2 text-sm dark:bg-input/30" defaultValue="" aria-label="Привязать к счёту" disabled={pending}
                             onChange={(e) => e.target.value && start(async () => { const res = await linkPayment(r.id, e.target.value); (res.ok ? toast.success : toast.error)(res.message ?? res.error ?? ""); router.refresh(); })}

@@ -6,7 +6,10 @@ import { todayMsk } from "./service";
 
 export type DocFilter = { kind?: string; state?: string; q?: string; clientId?: string; dealId?: string; scopeOwner?: string | null };
 
-export async function listBillingDocs(f: DocFilter, limit = 300) {
+/** «Финансы» shows at most this many documents; the default query takes one more to know that more exist. */
+export const BILLING_LIMIT = 300;
+
+export async function listBillingDocs(f: DocFilter, limit = BILLING_LIMIT + 1) {
   const today = todayMsk();
   const where: SQL[] = [isNull(billingDoc.deletedAt)];
   if (f.kind && ["quote", "invoice", "act", "contract"].includes(f.kind)) where.push(eq(billingDoc.kind, f.kind as "invoice"));

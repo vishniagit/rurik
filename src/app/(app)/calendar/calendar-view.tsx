@@ -197,6 +197,7 @@ function TimeGrid({ days, anchor, events, tasks, settings, onNew, onOpen }: {
           <div>{hours.map((h) => <div key={h} style={{ height: HOUR }} className="pr-2 text-right text-[11px] text-muted-foreground tabular">{`${String(h).padStart(2, "0")}:00`}</div>)}</div>
           {cols.map((d) => {
             const timed = events.filter((e) => !e.allDay && isSameDay(msk(e.startAt), d));
+            const lanes = layoutLanes(timed);
             return (
               <div key={d.toISOString()} className="relative border-l" data-day={ymd(d)}>
                 {hours.map((h) => (
@@ -207,10 +208,11 @@ function TimeGrid({ days, anchor, events, tasks, settings, onNew, onOpen }: {
                   const s = msk(e.startAt), en = msk(e.endAt);
                   const top = Math.max(0, (s.getHours() - settings.dayStartHour) * HOUR + (s.getMinutes() / 60) * HOUR);
                   const height = Math.max(22, ((en.getTime() - s.getTime()) / 3_600_000) * HOUR - 2);
+                  const { lane, lanes: n } = lanes.get(e.id) ?? { lane: 0, lanes: 1 };
                   return (
                     <button key={e.id} type="button" onClick={() => onOpen(e)} data-testid={`event-${e.title}`}
-                      className="absolute inset-x-1 overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[11px] leading-tight text-foreground shadow-sm"
-                      style={{ top, height, ...evStyle(e) }}>
+                      className="absolute overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[11px] leading-tight text-foreground shadow-sm ring-1 ring-background"
+                      style={{ top, height, left: `calc(${(lane / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 4px)`, ...evStyle(e) }}>
                       <div className="truncate font-medium">{e.title}</div>
                       <div className="truncate">{hm(e.startAt)}–{hm(e.endAt)}{e.clientName ? ` · ${e.clientName}` : ""}</div>
                     </button>
@@ -228,6 +230,27 @@ function TimeGrid({ days, anchor, events, tasks, settings, onNew, onOpen }: {
       </div>
     </div>
   );
+}
+
+/** Side-by-side lanes for events that overlap in time: each gets its lane and the lane count of its overlap group. */
+function layoutLanes<T extends { id: string; startAt: string | Date; endAt: string | Date }>(list: T[]) {
+  const sorted = [...list].sort((a, b) => +new Date(a.startAt) - +new Date(b.startAt) || +new Date(b.endAt) - +new Date(a.endAt));
+  const out = new Map<string, { lane: number; lanes: number }>();
+  let group: T[] = [];
+  let laneEnds: number[] = [];
+  let groupEnd = -Infinity;
+  const flush = () => { for (const e of group) out.get(e.id)!.lanes = laneEnds.length; group = []; laneEnds = []; };
+  for (const e of sorted) {
+    const s = +new Date(e.startAt), en = Math.max(+new Date(e.endAt), s + 15 * 60_000);
+    if (s >= groupEnd) { flush(); groupEnd = -Infinity; }
+    let lane = laneEnds.findIndex((end) => end <= s);
+    if (lane < 0) { lane = laneEnds.length; laneEnds.push(en); } else laneEnds[lane] = en;
+    out.set(e.id, { lane, lanes: 1 });
+    group.push(e);
+    groupEnd = Math.max(groupEnd, en);
+  }
+  flush();
+  return out;
 }
 
 function Agenda({ anchor, events, tasks, onOpen }: { anchor: Date; events: Ev[]; tasks: Tk[]; onOpen: (e: Ev) => void }) {
