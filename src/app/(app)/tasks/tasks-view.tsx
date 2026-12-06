@@ -10,15 +10,16 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TaskFormDialog } from "@/components/crm/task-form";
 import { TaskItem, type TaskRow } from "@/components/crm/task-item";
+import { TasksBoard } from "./tasks-board";
 import { cn } from "@/lib/utils";
 import { saveTask } from "@/server/crm-actions";
 
 const TABS = [
-  ["today", "Сегодня"], ["overdue", "Просрочено"], ["upcoming", "Предстоящие"], ["nodate", "Без срока"], ["done", "Готово"], ["all", "Все открытые"],
+  ["board", "Неделя"], ["today", "Сегодня"], ["overdue", "Просрочено"], ["upcoming", "Предстоящие"], ["nodate", "Без срока"], ["done", "Готово"], ["all", "Все открытые"],
 ] as const;
 
-export function TasksView({ rows, view, who, counts, users, clients }: {
-  rows: TaskRow[]; view: string; who: string; counts: { today: number; overdue: number };
+export function TasksView({ rows, view, who, counts, users, clients, canEdit = true }: {
+  rows: TaskRow[]; view: string; who: string; counts: { today: number; overdue: number }; canEdit?: boolean;
   users: { id: string; name: string }[]; clients: { id: string; name: string }[];
 }) {
   const router = useRouter();
@@ -37,7 +38,7 @@ export function TasksView({ rows, view, who, counts, users, clients }: {
     if (!title) return;
     const fd = new FormData();
     fd.set("title", title);
-    if (view === "today" || view === "overdue") {
+    if (view === "today" || view === "overdue" || view === "board") {
       fd.set("dueDate", new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(new Date()));
     }
     start(async () => {
@@ -77,15 +78,16 @@ export function TasksView({ rows, view, who, counts, users, clients }: {
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); quickAdd(); } }} />
           <Button size="sm" variant="ghost" onClick={() => setEditing("new")}>Подробнее</Button>
         </div>
-        {rows.length === 0 ? (
+        {view === "board" ? null : rows.length === 0 ? (
           <div className="flex flex-col items-center gap-2 border-t py-12 text-center text-sm text-muted-foreground">
             <CheckCheck className="size-8 text-success" />
             {view === "done" ? "Выполненных задач нет" : view === "overdue" ? "Просроченных задач нет — отлично!" : "Здесь пусто"}
           </div>
         ) : (
-          <div className="grid gap-0.5 border-t pt-1">{rows.map((t) => <TaskItem key={t.id} t={t} onEdit={setEditing} />)}</div>
+          <div className="ry-stagger grid gap-0.5 border-t pt-1">{rows.map((t) => <TaskItem key={t.id} t={t} onEdit={setEditing} />)}</div>
         )}
       </Card>
+      {view === "board" ? <TasksBoard rows={rows} canEdit={canEdit} onEdit={setEditing} /> : null}
 
       <TaskFormDialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)} initial={editing === "new" ? null : editing} clients={clients} users={users} />
     </>

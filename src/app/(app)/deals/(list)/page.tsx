@@ -3,7 +3,7 @@ import { ownerScope } from "@/server/scope";
 import { requireUser } from "@/lib/auth/session";
 import { activeUsers, clientOptions, listDealsBoard, listStages } from "@/server/crm";
 import { PageHeader } from "@/components/app/page-header";
-import { DealsBoard } from "./deals-board";
+import { DealsBoard } from "../deals-board";
 
 export const metadata: Metadata = { title: "Сделки" };
 

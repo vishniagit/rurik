@@ -360,3 +360,58 @@ html[data-density="comfortable"] { font-size: 16px; }
     min-height: 2.5rem;
   }
 }
+
+/* ——— Motion (all of it switched off by the reduced-motion rule above) ——— */
+/* Skeletons: a soft light wave instead of blinking. */
+[data-slot="skeleton"] {
+  background: linear-gradient(100deg, var(--muted) 30%, color-mix(in oklch, var(--muted) 55%, var(--card)) 50%, var(--muted) 70%);
+  background-size: 300% 100%;
+  animation: ry-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes ry-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+/* A page coming in: rise and fade (app/(app)/template.tsx). */
+/* `backwards`, not `both`: once played, no transform stays on the page — a transformed ancestor would become the
+   containing block of fixed elements (drag overlays) and shift them sideways. */
+.ry-page-enter {
+  animation: ry-rise 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+@keyframes ry-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+/* Lists: children appear one after another. */
+.ry-stagger > * {
+  animation: ry-rise 0.3s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.ry-stagger > *:nth-child(2) { animation-delay: 30ms; }
+.ry-stagger > *:nth-child(3) { animation-delay: 60ms; }
+.ry-stagger > *:nth-child(4) { animation-delay: 90ms; }
+.ry-stagger > *:nth-child(5) { animation-delay: 120ms; }
+.ry-stagger > *:nth-child(6) { animation-delay: 150ms; }
+.ry-stagger > *:nth-child(7) { animation-delay: 180ms; }
+.ry-stagger > *:nth-child(n + 8) { animation-delay: 210ms; }
+/* A ticked checkbox pops; a finished row folds away. */
+.ry-pop { animation: ry-pop 0.32s cubic-bezier(0.3, 1.6, 0.5, 1); }
+@keyframes ry-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+.ry-fold {
+  animation: ry-fold 0.45s ease-in 0.35s both;
+  overflow: hidden;
+}
+@keyframes ry-fold {
+  to { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; margin: 0; }
+}
+/* Cards that lead somewhere lift a little under the mouse. */
+@media (hover: hover) {
+  .ry-lift { transition: transform 0.15s ease, box-shadow 0.15s ease; }
+  .ry-lift:hover { transform: translateY(-1px); box-shadow: 0 4px 14px oklch(0.2 0.02 262 / 8%), var(--shadow-hairline); }
+}
+/* Drag and drop. */
+.ry-dragging { opacity: 0.55; }
+.ry-drop-target { outline: 2px dashed var(--ring); outline-offset: -2px; background: color-mix(in oklch, var(--accent) 60%, transparent); }

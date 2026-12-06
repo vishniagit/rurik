@@ -4,6 +4,7 @@ import { ArrowRight, CalendarDays } from "lucide-react";
 import { billingSummary } from "@/server/billing/queries";
 import { StatStrip, type Stat } from "@/components/app/stat-strip";
 import { TaskRow } from "./task-row";
+import { CountUp } from "@/components/app/count-up";
 import { LaunchChecklist } from "./launch-checklist";
 import { launchChecklist } from "@/server/onboarding";
 import { IconChats, IconClients, IconDeals, IconDocuments, IconFinance, IconInbox, IconMail, IconReports, IconTasks } from "@/components/icons/ryurik-icons";
@@ -37,17 +38,17 @@ export default async function DashboardPage() {
   const today = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", weekday: "long", day: "numeric", month: "long" }).format(new Date());
 
   const tiles: Stat[] = [
-    { href: "/inbox", icon: IconInbox, label: "Разобрать", value: counts["/inbox"] ?? 0, hint: "во «Входящих»" },
-    { href: "/mail", icon: IconMail, label: "Непрочитанные", value: counts["/mail"] ?? 0, hint: "письма" },
-    { href: "/tasks", icon: IconTasks, label: "Задачи на сегодня", value: counts["/tasks"] ?? 0, hint: d.overdue ? `из них просрочено ${d.overdue}` : "без просрочек", tone: d.overdue ? "bad" : undefined },
-    { href: "/deals", icon: IconDeals, label: "Выиграно в месяце", value: formatMoney(d.won?.sum ?? 0), hint: `${d.won?.n ?? 0} ${plural(d.won?.n ?? 0, "сделка", "сделки", "сделок")}` },
-    { href: "/clients?sort=created", icon: IconClients, label: "Новые клиенты", value: d.newClients, hint: "в этом месяце" },
+    { href: "/inbox", icon: IconInbox, label: "Разобрать", value: <CountUp value={counts["/inbox"] ?? 0} />, hint: "во «Входящих»" },
+    { href: "/mail", icon: IconMail, label: "Непрочитанные", value: <CountUp value={counts["/mail"] ?? 0} />, hint: "письма" },
+    { href: "/tasks", icon: IconTasks, label: "Задачи на сегодня", value: <CountUp value={counts["/tasks"] ?? 0} />, hint: d.overdue ? `из них просрочено ${d.overdue}` : "без просрочек", tone: d.overdue ? "bad" : undefined },
+    { href: "/deals", icon: IconDeals, label: "Выиграно в месяце", value: <CountUp value={Number(d.won?.sum ?? 0)} money />, hint: `${d.won?.n ?? 0} ${plural(d.won?.n ?? 0, "сделка", "сделки", "сделок")}` },
+    { href: "/clients?sort=created", icon: IconClients, label: "Новые клиенты", value: <CountUp value={d.newClients} />, hint: "в этом месяце" },
   ];
   const money: Stat[] = [
-    { href: "/billing?state=unpaid&kind=invoice", icon: IconFinance, label: "Ждём оплату", value: formatMoney(finance.unpaid), hint: finance.overdue ? `просрочено ${formatMoney(finance.overdue)}` : "без просрочек", tone: finance.overdue ? "bad" : undefined },
-    { href: "/billing/payments", icon: IconReports, label: "Поступило в месяце", value: formatMoney(finance.paidThisMonth), hint: "по оплатам" },
-    { href: "/documents/contracts?f=expiring", icon: IconDocuments, label: "Договоры истекают", value: contracts.length, hint: "в ближайшие 30 дней", tone: contracts.length ? "bad" : undefined },
-    { href: "/chats", icon: IconChats, label: "Клиенты в чатах", value: counts["/chats"] ?? 0, hint: "ждут ответа" },
+    { href: "/billing?state=unpaid&kind=invoice", icon: IconFinance, label: "Ждём оплату", value: <CountUp value={Number(finance.unpaid)} money />, hint: finance.overdue ? `просрочено ${formatMoney(finance.overdue)}` : "без просрочек", tone: finance.overdue ? "bad" : undefined },
+    { href: "/billing/payments", icon: IconReports, label: "Поступило в месяце", value: <CountUp value={Number(finance.paidThisMonth)} money />, hint: "по оплатам" },
+    { href: "/documents/contracts?f=expiring", icon: IconDocuments, label: "Договоры истекают", value: <CountUp value={contracts.length} />, hint: "в ближайшие 30 дней", tone: contracts.length ? "bad" : undefined },
+    { href: "/chats", icon: IconChats, label: "Клиенты в чатах", value: <CountUp value={counts["/chats"] ?? 0} />, hint: "ждут ответа" },
   ];
 
   return (
@@ -68,7 +69,7 @@ export default async function DashboardPage() {
         <Card className="lg:col-span-2">
           <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="text-base">Мои дела на сегодня</CardTitle>
             <Link href="/tasks" className="inline-flex items-center gap-1 text-sm text-primary hover:underline">Все задачи<ArrowRight className="size-4" /></Link></CardHeader>
-          <CardContent className="grid grid-cols-1 gap-0.5">
+          <CardContent className="ry-stagger grid grid-cols-1 gap-0.5">
             {d.myTasks.length === 0 ? <p className="py-4 text-sm text-muted-foreground">На сегодня задач нет 🎉</p> : d.myTasks.map(({ t, clientName }) => {
               const due = t.dueAt ? formatDue(t.dueAt, t.dueHasTime) : null;
               return (

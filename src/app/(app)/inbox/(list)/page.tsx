@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Inbox } from "lucide-react";
-import { inboxListData } from "./data";
-import { InboxShell } from "./inbox-shell";
+import { inboxListData } from "../data";
+import { InboxShell } from "../inbox-shell";
 
 export const metadata: Metadata = { title: "Входящие" };
 

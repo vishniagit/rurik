@@ -73,9 +73,26 @@ export async function moveEvent(id: string, startIso: string): Promise<R> {
   if (!(await eventInScope(me, id))) return { ok: false, error: "Нет доступа к этому событию" };
   const [e] = await db.select().from(calendarEvent).where(eq(calendarEvent.id, id));
   if (!e) return { ok: false, error: "Событие не найдено" };
+  if (e.source === "caldav") return { ok: false, error: "Событие из внешнего календаря меняется там" };
   const start = new Date(startIso);
+  if (Number.isNaN(start.getTime())) return { ok: false, error: "Неверное время" };
   const dur = e.endAt.getTime() - e.startAt.getTime();
   await db.update(calendarEvent).set({ startAt: start, endAt: new Date(start.getTime() + dur), remindedAt: null }).where(eq(calendarEvent.id, id));
+  await syncFromEvent(id);
+  rv(e.clientId);
+  return { ok: true };
+}
+
+/** Drag the bottom edge of an event: a new end (at least 15 minutes after the start). A consultation follows. */
+export async function resizeEvent(id: string, endIso: string): Promise<R> {
+  const me = await requireWriter();
+  if (!(await eventInScope(me, id))) return { ok: false, error: "Нет доступа к этому событию" };
+  const [e] = await db.select().from(calendarEvent).where(eq(calendarEvent.id, id));
+  if (!e) return { ok: false, error: "Событие не найдено" };
+  if (e.source === "caldav") return { ok: false, error: "Событие из внешнего календаря меняется там" };
+  const end = new Date(endIso);
+  if (Number.isNaN(end.getTime()) || end.getTime() - e.startAt.getTime() < 15 * 60_000) return { ok: false, error: "Слишком короткое событие" };
+  await db.update(calendarEvent).set({ endAt: end, remindedAt: null }).where(eq(calendarEvent.id, id));
   await syncFromEvent(id);
   rv(e.clientId);
   return { ok: true };

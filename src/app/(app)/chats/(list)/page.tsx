@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { chatListData } from "./data";
-import { ChatsShell, NoChat } from "./chats-shell";
+import { chatListData } from "../data";
+import { ChatsShell, NoChat } from "../chats-shell";
 
 export const metadata: Metadata = { title: "Чаты" };
 

@@ -62,7 +62,7 @@ export default async function KnowledgePage({ searchParams }: PageProps<"/knowle
         <ul className="grid gap-2 md:grid-cols-2">
           {articles.map((a) => (
             <li key={a.id}>
-              <Link href={`/knowledge/${a.id}`} className="grid h-full content-start gap-1 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50" data-testid="article">
+              <Link href={`/knowledge/${a.id}`} className="ry-lift grid h-full content-start gap-1 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50" data-testid="article">
                 <div className="flex items-center gap-2">
                   {a.pinned ? <Pin className="size-3.5 shrink-0" aria-label="Закреплена" /> : null}
                   <span className="min-w-0 flex-1 truncate font-medium">{a.title}</span>

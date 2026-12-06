@@ -278,6 +278,35 @@ export async function toggleTask(id: string, done: boolean): Promise<CrmResult> 
   return { ok: true };
 }
 
+/**
+ * Drag on the task board: a new day (the time of day stays if the task had one) or no date. A recurring task is moved
+ * through postponeTask, which keeps the series on schedule.
+ */
+export async function moveTaskTo(id: string, date: string | null): Promise<CrmResult> {
+  const me = await requireWriter();
+  if (!/^[0-9a-f-]{36}$/.test(id) || (date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(date))) return { ok: false, error: "Неверные данные" };
+  if (!(await taskInScope(me, id))) return { ok: false, error: "Нет доступа к этой задаче" };
+  const [t] = await db.select().from(task).where(eq(task.id, id));
+  if (!t || t.status !== "open") return { ok: false, error: "Задача уже закрыта" };
+  if (date === null) {
+    if (t.recurrence) return { ok: false, error: "У повторяющейся задачи должен быть срок" };
+    await db.update(task).set({ dueAt: null, dueHasTime: false, remindedAt: null }).where(eq(task.id, id));
+  } else {
+    const time = t.dueHasTime && t.dueAt ? new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", hour: "2-digit", minute: "2-digit", hour12: false }).format(t.dueAt) : "23:59";
+    const dueAt = moscowToUtc(date, time);
+    if (t.recurrence) {
+      const { postponeTask } = await import("@/server/tasks");
+      await postponeTask(id, dueAt, t.dueHasTime);
+    } else {
+      await db.update(task).set({ dueAt, remindedAt: null }).where(eq(task.id, id));
+    }
+  }
+  revalidateCrm(t.clientId);
+  revalidatePath("/calendar");
+  revalidatePath("/dashboard");
+  return { ok: true, message: date ? `Перенесено на ${date.split("-").reverse().slice(0, 2).join(".")}` : "Срок снят" };
+}
+
 /** «Создать задачу» from the command palette: date and client are taken from the phrase. */
 export async function quickTask(text: string): Promise<CrmResult> {
   const me = await requireWriter();

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Mail } from "lucide-react";
-import { mailListData } from "./data";
-import { MailShell } from "./mail-shell";
+import { mailListData } from "../data";
+import { MailShell } from "../mail-shell";
 
 export const metadata: Metadata = { title: "Почта" };
 

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { addDays, addMonths, addWeeks, eachDayOfInterval, format, isSameDay, isSameMonth, isToday, parseISO } from "date-fns";
 import { ru } from "date-fns/locale";
 import { TZDate } from "@date-fns/tz";
@@ -15,7 +15,7 @@ import { ClientPicker } from "@/components/crm/client-picker";
 import { SelectField, TextField } from "@/components/crm/fields";
 import { FormDialog } from "@/components/crm/form-dialog";
 import { cn } from "@/lib/utils";
-import { deleteEvent, saveEvent } from "@/server/calendar/actions";
+import { deleteEvent, moveEvent, resizeEvent, saveEvent } from "@/server/calendar/actions";
 
 export type CalView = "month" | "week" | "day" | "agenda";
 type Ev = {
@@ -23,12 +23,17 @@ type Ev = {
   clientId: string | null; clientName: string | null; attendeeIds: string[]; remindMinutes: number | null; source: string;
 };
 type Tk = { id: string; title: string; dueAt: string; dueHasTime: boolean; clientId: string | null; clientName: string | null; assigneeName: string | null; priority: string };
-type Draft = { event?: Ev; date: string; start?: string };
+type Draft = { event?: Ev; date: string; start?: string; end?: string };
 
 const TZ = "Europe/Moscow";
 const msk = (iso: string | Date) => new TZDate(new Date(iso), TZ);
 const ymd = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: TZ }).format(d);
 const hm = (iso: string) => format(msk(iso), "HH:mm");
+const minutesOf = (iso: string) => { const m = msk(iso); return m.getHours() * 60 + m.getMinutes(); };
+const clock = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+const atMsk = (day: string, min: number) => new Date(`${day}T${clock(min)}:00+03:00`).toISOString();
+/** Events that may be dragged: not from an external calendar (it owns them), and only for those who may edit. */
+const movable = (e: Ev, canEdit: boolean) => canEdit && e.source !== "caldav";
 const HOUR = 48;
 const COLORS: Record<string, string> = {
   auto: "var(--primary)", blue: "oklch(0.6 0.15 240)", green: "oklch(0.6 0.13 155)", amber: "oklch(0.72 0.15 70)",
@@ -38,14 +43,33 @@ const evColor = (e: Ev) => COLORS[e.color ?? "auto"] ?? COLORS.auto;
 /** Tinted fill + coloured edge + normal ink: readable in light and dark themes. */
 const evStyle = (e: Ev) => ({ background: `color-mix(in oklch, ${evColor(e)} 22%, var(--card))`, borderLeft: `3px solid ${evColor(e)}` });
 
-export function CalendarView({ view, who, anchor, events, tasks, users, clients, meId, settings }: {
-  view: CalView; who: string; anchor: string; from: string; to: string; events: Ev[]; tasks: Tk[]; meId: string;
+export function CalendarView({ view, who, anchor, events: serverEvents, tasks, users, clients, meId, settings, canEdit = true }: {
+  view: CalView; who: string; anchor: string; from: string; to: string; events: Ev[]; tasks: Tk[]; meId: string; canEdit?: boolean;
   users: { id: string; name: string }[]; clients: { id: string; name: string }[];
   settings: { defaultRemindMinutes: number; dayStartHour: number; dayEndHour: number; defaultDurationMin: number };
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [draft, setDraft] = useState<Draft | null>(null);
+  // Drag results show at once; the server answer (refresh) replaces them, a refusal puts the event back.
+  const [overrides, setOverrides] = useState<Record<string, { startAt: string; endAt: string }>>({});
+  const [prevEvents, setPrevEvents] = useState(serverEvents);
+  if (prevEvents !== serverEvents) {
+    setPrevEvents(serverEvents);
+    setOverrides({});
+  }
+  const events = useMemo(() => serverEvents.map((e) => (overrides[e.id] ? { ...e, ...overrides[e.id] } : e)), [serverEvents, overrides]);
+  const change = (e: Ev, startAt: string, endAt: string, kind: "move" | "resize") => {
+    setOverrides((o) => ({ ...o, [e.id]: { startAt, endAt } }));
+    start(async () => {
+      const r = kind === "move" ? await moveEvent(e.id, startAt) : await resizeEvent(e.id, endAt);
+      if (!r.ok) {
+        setOverrides((o) => { const n = { ...o }; delete n[e.id]; return n; });
+        toast.error(r.error ?? "Не получилось");
+      } else toast.success(kind === "move" ? `«${e.title}» → ${format(msk(startAt), "d MMM, HH:mm", { locale: ru })}` : `«${e.title}» до ${hm(endAt)}`);
+      router.refresh();
+    });
+  };
   const a = parseISO(anchor);
   const go = (patch: { view?: CalView; date?: string; who?: string }) => {
     const p = new URLSearchParams({ view: patch.view ?? view, date: patch.date ?? anchor, who: patch.who ?? who });
@@ -94,10 +118,15 @@ export function CalendarView({ view, who, anchor, events, tasks, users, clients,
         </div>
       </div>
 
-      {view === "month" ? <MonthGrid anchor={a} events={events} tasks={tasks} onDay={(d) => go({ view: "day", date: d })} onNew={(d) => setDraft({ date: d })} onOpen={(e) => setDraft({ event: e, date: ymd(new Date(e.startAt)) })} />
+      {view === "month" ? <MonthGrid anchor={a} events={events} tasks={tasks} canEdit={canEdit} onDay={(d) => go({ view: "day", date: d })} onNew={(d) => setDraft({ date: d })} onOpen={(e) => setDraft({ event: e, date: ymd(new Date(e.startAt)) })}
+          onMoveDay={(e, day) => {
+            const startAt = e.allDay ? new Date(`${day}T00:00:00+03:00`).toISOString() : atMsk(day, minutesOf(e.startAt));
+            change(e, startAt, new Date(new Date(startAt).getTime() + (new Date(e.endAt).getTime() - new Date(e.startAt).getTime())).toISOString(), "move");
+          }} />
         : view === "agenda" ? <Agenda anchor={a} events={events} tasks={tasks} onOpen={(e) => setDraft({ event: e, date: ymd(new Date(e.startAt)) })} />
-          : <TimeGrid days={view === "week" ? 7 : 1} anchor={a} events={events} tasks={tasks} settings={settings}
-              onNew={(d, h) => setDraft({ date: d, start: h })} onOpen={(e) => setDraft({ event: e, date: ymd(new Date(e.startAt)) })} />}
+          : <TimeGrid days={view === "week" ? 7 : 1} anchor={a} events={events} tasks={tasks} settings={settings} canEdit={canEdit}
+              onNew={(d, h, end) => setDraft({ date: d, start: h, end })} onOpen={(e) => setDraft({ event: e, date: ymd(new Date(e.startAt)) })}
+              onChange={change} />}
 
       <EventDialog draft={draft} onClose={() => setDraft(null)} users={users} clients={clients} meId={meId} settings={settings} />
     </div>
@@ -113,9 +142,12 @@ function dayItems(day: Date, events: Ev[], tasks: Tk[]) {
   return { evs, tks };
 }
 
-function MonthGrid({ anchor, events, tasks, onDay, onNew, onOpen }: {
-  anchor: Date; events: Ev[]; tasks: Tk[]; onDay: (d: string) => void; onNew: (d: string) => void; onOpen: (e: Ev) => void;
+function MonthGrid({ anchor, events, tasks, canEdit, onDay, onNew, onOpen, onMoveDay }: {
+  anchor: Date; events: Ev[]; tasks: Tk[]; canEdit: boolean; onDay: (d: string) => void; onNew: (d: string) => void; onOpen: (e: Ev) => void;
+  onMoveDay: (e: Ev, day: string) => void;
 }) {
+  const [over, setOver] = useState<string | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
   const first = addDays(new Date(anchor.getFullYear(), anchor.getMonth(), 1), -((new Date(anchor.getFullYear(), anchor.getMonth(), 1).getDay() + 6) % 7));
   const days = eachDayOfInterval({ start: first, end: addDays(first, 41) });
   return (
@@ -127,7 +159,11 @@ function MonthGrid({ anchor, events, tasks, onDay, onNew, onOpen }: {
         {days.map((day) => {
           const { evs, tks } = dayItems(day, events, tasks);
           const items = [...evs.map((e) => ({ k: `e${e.id}`, node: (
-            <button key={e.id} type="button" onClick={(ev) => { ev.stopPropagation(); onOpen(e); }} className="flex w-full min-w-0 items-center gap-1 rounded px-1 text-left text-[11px] hover:bg-muted">
+            <button key={e.id} type="button" onClick={(ev) => { ev.stopPropagation(); onOpen(e); }}
+              draggable={movable(e, canEdit)}
+              onDragStart={(ev) => { ev.dataTransfer.setData("text/x-ryurik-event", e.id); ev.dataTransfer.effectAllowed = "move"; setDragId(e.id); }}
+              onDragEnd={() => { setDragId(null); setOver(null); }}
+              className={cn("flex w-full min-w-0 items-center gap-1 rounded px-1 text-left text-[11px] hover:bg-muted", movable(e, canEdit) && "cursor-grab active:cursor-grabbing", dragId === e.id && "ry-dragging")}>
               <span className="size-1.5 shrink-0 rounded-full" style={{ background: evColor(e) }} />
               {!e.allDay ? <span className="tabular text-muted-foreground">{hm(e.startAt)}</span> : null}
               <span className="truncate">{e.title}</span>
@@ -136,7 +172,16 @@ function MonthGrid({ anchor, events, tasks, onDay, onNew, onOpen }: {
               <div key={t.id} className="flex min-w-0 items-center gap-1 px-1 text-[11px] text-muted-foreground"><CircleCheck className="size-3 shrink-0" /><span className="truncate">{t.title}</span></div>) }))];
           return (
             <div key={day.toISOString()} onClick={() => onNew(ymd(day))}
-              className={cn("group/day min-h-24 cursor-pointer border-r border-b p-1 text-left sm:min-h-28 [&:nth-child(7n)]:border-r-0", !isSameMonth(day, anchor) && "bg-muted/30 text-muted-foreground")}>
+              onDragOver={(ev) => { if (!dragId) return; ev.preventDefault(); ev.dataTransfer.dropEffect = "move"; if (over !== ymd(day)) setOver(ymd(day)); }}
+              onDragLeave={() => setOver((o) => (o === ymd(day) ? null : o))}
+              onDrop={(ev) => {
+                ev.preventDefault();
+                const id = ev.dataTransfer.getData("text/x-ryurik-event");
+                const e = events.find((x) => x.id === id);
+                setOver(null); setDragId(null);
+                if (e && ymd(msk(e.startAt)) !== ymd(day)) onMoveDay(e, ymd(day));
+              }}
+              className={cn("group/day min-h-24 cursor-pointer border-r border-b p-1 text-left transition-colors sm:min-h-28 [&:nth-child(7n)]:border-r-0", !isSameMonth(day, anchor) && "bg-muted/30 text-muted-foreground", over === ymd(day) && "ry-drop-target")}>
               <div className="mb-0.5 flex items-center justify-between">
                 <button type="button" onClick={(e) => { e.stopPropagation(); onDay(ymd(day)); }} aria-label={format(day, "d MMMM, EEEE", { locale: ru })}
                   className={cn("flex size-6 items-center justify-center rounded-full text-xs hover:bg-muted", isToday(day) && "bg-primary font-semibold text-primary-foreground hover:bg-primary")}>
@@ -159,10 +204,61 @@ function MonthGrid({ anchor, events, tasks, onDay, onNew, onOpen }: {
   );
 }
 
-function TimeGrid({ days, anchor, events, tasks, settings, onNew, onOpen }: {
-  days: number; anchor: Date; events: Ev[]; tasks: Tk[]; settings: { dayStartHour: number; dayEndHour: number };
-  onNew: (d: string, h: string) => void; onOpen: (e: Ev) => void;
+type Gesture = { kind: "move" | "resize" | "select"; ev?: Ev; day: string; from: number; to: number; grab: number; x: number; y: number; active: boolean };
+const SNAP = 15;
+
+function TimeGrid({ days, anchor, events, tasks, settings, canEdit, onNew, onOpen, onChange }: {
+  days: number; anchor: Date; events: Ev[]; tasks: Tk[]; settings: { dayStartHour: number; dayEndHour: number }; canEdit: boolean;
+  onNew: (d: string, h: string, end?: string) => void; onOpen: (e: Ev) => void; onChange: (e: Ev, startAt: string, endAt: string, kind: "move" | "resize") => void;
 }) {
+  const [g, setG] = useState<Gesture | null>(null);
+  const justDragged = useRef(false);
+  const dayStart = settings.dayStartHour * 60, dayEnd = settings.dayEndHour * 60;
+  /** Where the pointer is on the grid: which day column and which minute (snapped). */
+  const pointAt = (x: number, y: number) => {
+    const col = document.elementsFromPoint(x, y).find((el) => el instanceof HTMLElement && el.dataset.day) as HTMLElement | undefined;
+    if (!col) return null;
+    const r = col.getBoundingClientRect();
+    const raw = dayStart + ((y - r.top) / HOUR) * 60;
+    return { day: col.dataset.day!, min: Math.max(dayStart, Math.min(dayEnd, Math.round(raw / SNAP) * SNAP)) };
+  };
+  const begin = (e: React.PointerEvent, kind: Gesture["kind"], ev?: Ev) => {
+    if (!canEdit || e.button !== 0 || (ev && !movable(ev, canEdit))) return;
+    const p = pointAt(e.clientX, e.clientY);
+    if (!p) return;
+    // An event keeps the pointer from the start; an empty slot only once it is really a drag, so a plain click still
+    // reaches the slot button («новое событие в 10:00»).
+    if (kind !== "select") (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const from = ev ? minutesOf(ev.startAt) : p.min, to = ev ? minutesOf(ev.endAt) : p.min + SNAP;
+    setG({ kind, ev, day: ev ? ymd(msk(ev.startAt)) : p.day, from, to, grab: ev ? p.min - from : 0, x: e.clientX, y: e.clientY, active: false });
+  };
+  const moveTo = (e: React.PointerEvent) => {
+    if (!g) return;
+    const active = g.active || Math.abs(e.clientX - g.x) + Math.abs(e.clientY - g.y) > 5;
+    if (active && !g.active && g.kind === "select") (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const p = pointAt(e.clientX, e.clientY);
+    if (!p) return setG({ ...g, active });
+    if (g.kind === "move") {
+      const len = minutesOf(g.ev!.endAt) - minutesOf(g.ev!.startAt);
+      const from = Math.max(dayStart, Math.min(dayEnd - len, p.min - g.grab));
+      setG({ ...g, active, day: p.day, from, to: from + len });
+    } else if (g.kind === "resize") setG({ ...g, active, to: Math.max(g.from + SNAP, p.min) });
+    else setG({ ...g, active, to: p.day === g.day ? p.min : g.to });
+  };
+  const end = () => {
+    if (!g) return;
+    setG(null);
+    if (!g.active) return;
+    justDragged.current = true;
+    setTimeout(() => { justDragged.current = false; }, 0);
+    if (g.kind === "select") {
+      const a = Math.min(g.from, g.to), b = Math.max(g.from, g.to);
+      onNew(g.day, clock(a), clock(Math.max(b, a + SNAP)));
+    } else if (g.ev) {
+      const startAt = atMsk(g.day, g.from), endAt = atMsk(g.day, g.to);
+      if (startAt !== new Date(g.ev.startAt).toISOString() || endAt !== new Date(g.ev.endAt).toISOString()) onChange(g.ev, startAt, endAt, g.kind === "move" ? "move" : "resize");
+    }
+  };
   const start = days === 7 ? addDays(anchor, -((anchor.getDay() + 6) % 7)) : anchor;
   const cols = eachDayOfInterval({ start, end: addDays(start, days - 1) });
   const hours = Array.from({ length: settings.dayEndHour - settings.dayStartHour }, (_, i) => settings.dayStartHour + i);
@@ -199,22 +295,44 @@ function TimeGrid({ days, anchor, events, tasks, settings, onNew, onOpen }: {
             const timed = events.filter((e) => !e.allDay && isSameDay(msk(e.startAt), d));
             const lanes = layoutLanes(timed);
             return (
-              <div key={d.toISOString()} className="relative border-l" data-day={ymd(d)}>
+              <div key={d.toISOString()} className={cn("relative touch-pan-y border-l", g?.active && g.day === ymd(d) && "bg-accent/20")} data-day={ymd(d)}
+                onPointerDown={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).dataset.slot === "hour") begin(e, "select"); }}
+                onPointerMove={moveTo} onPointerUp={end} onPointerCancel={() => setG(null)}>
                 {hours.map((h) => (
-                  <button key={h} type="button" aria-label={`Новое событие ${format(d, "d MMMM", { locale: ru })} в ${h}:00`} onClick={() => onNew(ymd(d), `${String(h).padStart(2, "0")}:00`)}
+                  <button key={h} type="button" data-slot="hour" aria-label={`Новое событие ${format(d, "d MMMM", { locale: ru })} в ${h}:00`}
+                    onClick={() => { if (!justDragged.current) onNew(ymd(d), `${String(h).padStart(2, "0")}:00`); }}
                     style={{ height: HOUR }} className="block w-full border-b border-dashed border-border/60 hover:bg-accent/40" />
                 ))}
+                {g?.active && g.kind === "select" && g.day === ymd(d) ? (
+                  <div className="pointer-events-none absolute inset-x-1 z-10 rounded-md border-2 border-primary/60 bg-primary/10 px-1.5 text-[11px] font-medium text-primary"
+                    style={{ top: ((Math.min(g.from, g.to) - dayStart) / 60) * HOUR, height: Math.max(12, (Math.abs(g.to - g.from) / 60) * HOUR) }}>
+                    {clock(Math.min(g.from, g.to))}–{clock(Math.max(g.from, g.to))}
+                  </div>
+                ) : null}
+                {g?.active && g.ev && g.kind !== "select" && g.day === ymd(d) ? (
+                  <div className="pointer-events-none absolute inset-x-1 z-20 overflow-hidden rounded-md px-1.5 py-0.5 text-[11px] leading-tight shadow-lg ring-2 ring-primary/50"
+                    style={{ top: ((g.from - dayStart) / 60) * HOUR, height: Math.max(22, ((g.to - g.from) / 60) * HOUR - 2), ...evStyle(g.ev) }}>
+                    <div className="truncate font-medium">{g.ev.title}</div>
+                    <div className="truncate tabular">{clock(g.from)}–{clock(g.to)}</div>
+                  </div>
+                ) : null}
                 {timed.map((e) => {
                   const s = msk(e.startAt), en = msk(e.endAt);
                   const top = Math.max(0, (s.getHours() - settings.dayStartHour) * HOUR + (s.getMinutes() / 60) * HOUR);
                   const height = Math.max(22, ((en.getTime() - s.getTime()) / 3_600_000) * HOUR - 2);
                   const { lane, lanes: n } = lanes.get(e.id) ?? { lane: 0, lanes: 1 };
                   return (
-                    <button key={e.id} type="button" onClick={() => onOpen(e)} data-testid={`event-${e.title}`}
-                      className="absolute overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[11px] leading-tight text-foreground shadow-sm ring-1 ring-background"
+                    <button key={e.id} type="button" onClick={() => { if (!justDragged.current) onOpen(e); }} data-testid={`event-${e.title}`}
+                      onPointerDown={(p) => { p.stopPropagation(); begin(p, "move", e); }} onPointerMove={moveTo} onPointerUp={end} onPointerCancel={() => setG(null)}
+                      className={cn("group/ev absolute flex flex-col justify-start overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[11px] leading-tight text-foreground shadow-sm ring-1 ring-background transition-shadow hover:shadow-md",
+                        movable(e, canEdit) && "cursor-grab touch-none active:cursor-grabbing", g?.active && g.ev?.id === e.id && "opacity-35")}
                       style={{ top, height, left: `calc(${(lane / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 4px)`, ...evStyle(e) }}>
                       <div className="truncate font-medium">{e.title}</div>
                       <div className="truncate">{hm(e.startAt)}–{hm(e.endAt)}{e.clientName ? ` · ${e.clientName}` : ""}</div>
+                      {movable(e, canEdit) ? (
+                        <span aria-hidden onPointerDown={(p) => { p.stopPropagation(); begin(p, "resize", e); }}
+                          className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize opacity-0 group-hover/ev:bg-foreground/15 group-hover/ev:opacity-100" />
+                      ) : null}
                     </button>
                   );
                 })}
@@ -306,10 +424,11 @@ function EventDialog({ draft, onClose, users, clients, meId, settings }: {
   const startDefault = e ? hm(e.startAt) : draft?.start ?? "10:00";
   const endDefault = useMemo(() => {
     if (e) return hm(e.endAt);
+    if (draft?.end) return draft.end;
     const [h, m] = (draft?.start ?? "10:00").split(":").map(Number);
     const t = h * 60 + m + settings.defaultDurationMin;
     return `${String(Math.floor(t / 60) % 24).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
-  }, [e, draft?.start, settings.defaultDurationMin]);
+  }, [e, draft?.start, draft?.end, settings.defaultDurationMin]);
   const [, start] = useTransition();
   return (
     <FormDialog

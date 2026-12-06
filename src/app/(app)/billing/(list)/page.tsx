@@ -13,7 +13,7 @@ import { getSetting } from "@/lib/settings/store";
 import { cn } from "@/lib/utils";
 import { clientOptions } from "@/server/crm";
 import { BILLING_LIMIT, billingSummary, listBillingDocs, listProducts } from "@/server/billing/queries";
-import { SearchBox } from "./search-box";
+import { SearchBox } from "../search-box";
 import { ownerScope } from "@/server/scope";
 
 export const metadata: Metadata = { title: "Финансы" };

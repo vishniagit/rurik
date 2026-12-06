@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth/session";
 import { DOCS_LIMIT, listDocuments, listFolders, suggestedCount } from "@/server/documents/queries";
 import { activeUsers, clientOptions } from "@/server/crm";
 import { PageHeader } from "@/components/app/page-header";
-import { DocumentsView } from "./documents-view";
+import { DocumentsView } from "../documents-view";
 
 export const metadata: Metadata = { title: "Документы" };
 

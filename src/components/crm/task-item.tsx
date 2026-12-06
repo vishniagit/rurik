@@ -21,7 +21,7 @@ export function TaskItem({ t, onEdit, showClient = true }: { t: TaskRow; onEdit:
   return (
     <div data-testid={`task-${t.title}`} className="group flex items-start gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-muted/50">
       <Checkbox
-        className="mt-0.5 size-5 rounded-full"
+        className={cn("mt-0.5 size-5 rounded-full", done && "ry-pop")}
         checked={done}
         aria-label={done ? `Вернуть в работу: ${t.title}` : `Выполнить: ${t.title}`}
         onCheckedChange={(v) => start(async () => { setDone(v === true); await toggleTask(t.id, v === true); })}

@@ -29,6 +29,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
     <CalendarView
       view={view} who={who} anchor={new Intl.DateTimeFormat("sv-SE", { timeZone: TZ }).format(anchor)}
       from={new Date(from).toISOString()} to={new Date(to).toISOString()} meId={me.id} users={users} clients={clients} settings={settings.value}
+      canEdit={me.role !== "observer"}
       events={events.map(({ e, clientName }) => ({
         id: e.id, title: e.title, description: e.description, location: e.location, startAt: e.startAt.toISOString(), endAt: e.endAt.toISOString(),
         allDay: e.allDay, color: e.color, clientId: e.clientId, clientName, attendeeIds: e.attendeeIds, remindMinutes: e.remindMinutes, source: e.source,

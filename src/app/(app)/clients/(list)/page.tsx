@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { requireUser } from "@/lib/auth/session";
 import { activeUsers, allTags, dictionary, listClients, LIST_LIMIT } from "@/server/crm";
 import { PageHeader } from "@/components/app/page-header";
-import { ClientsView } from "./clients-view";
+import { ClientsView } from "../clients-view";
 import { getSetting } from "@/lib/settings/store";
 import { ownerScope } from "@/server/scope";
 
