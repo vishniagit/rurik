@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev -H 0.0.0.0 -p 3000",
     "build": "next build",
-    "deploy": "scripts/deploy.sh",
+    "release": "scripts/deploy.sh",
     "start": "node server.mjs",
     "network:open": "node --conditions=react-server --env-file=.env --import tsx scripts/network-open.mts",
     "lint": "eslint",
