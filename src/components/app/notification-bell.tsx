@@ -18,7 +18,8 @@ export function NotificationBell() {
   const [rows, setRows] = useState<NotificationRow[] | null>(null);
 
   const refresh = useCallback(() => {
-    if (document.visibilityState === "visible") unreadNotifications().then(setCount).catch(() => undefined);
+    // A failure here is often a page older than the running build: let VersionWatch check and offer a reload.
+    if (document.visibilityState === "visible") unreadNotifications().then(setCount).catch(() => window.dispatchEvent(new Event("ryurik:check-version")));
   }, []);
   useEffect(() => {
     refresh();

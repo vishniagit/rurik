@@ -4,6 +4,8 @@ import { AppSidebar } from "@/components/app/app-sidebar";
 import { Topbar } from "@/components/app/topbar";
 import { MobileNav } from "@/components/app/mobile-nav";
 import { ForbiddenNotice } from "@/components/app/forbidden-notice";
+import { VersionWatch } from "@/components/app/version-watch";
+import { buildId } from "@/lib/build-id";
 import { OfflineBanner } from "@/components/app/offline-banner";
 import { requireUser } from "@/lib/auth/session";
 import { navCounts } from "@/server/dashboard";
@@ -30,6 +32,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       </SidebarInset>
       <MobileNav counts={counts} hidden={hidden} />
       <ForbiddenNotice />
+      <VersionWatch build={buildId()} />
     </SidebarProvider>
     </AiProvider>
   );

@@ -143,3 +143,13 @@ test("deals board: a moved deal can be put back with «Вернуть»", async 
   await expect(page.getByText("«Сделка туда-обратно» возвращена")).toBeVisible();
   await expect(page.getByRole("region", { name: "Новая" }).getByText("Сделка туда-обратно")).toBeVisible();
 });
+
+test("after a deploy an open page offers «Обновить» instead of failing", async ({ page }) => {
+  await login(page);
+  // The page was opened on this build; now the server says another one is live.
+  await page.route("**/api/version", (r) => r.fulfill({ json: { build: "a-newer-build" } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("ryurik:check-version")));
+  const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Рюрик обновился" });
+  await expect(toast).toBeVisible();
+  await expect(toast.getByRole("button", { name: "Обновить" })).toBeVisible();
+});
