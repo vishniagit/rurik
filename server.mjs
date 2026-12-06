@@ -30,8 +30,30 @@ async function currentPolicy() {
       readAt = Date.now();
     })
     .finally(() => { reading = null; });
-  await reading;
+  // A database that does not answer must not hold every visitor: after 2 s the last known rule applies.
+  const timedOut = await Promise.race([reading.then(() => false), new Promise((r) => setTimeout(() => r(true), 2000).unref())]);
+  if (timedOut) {
+    console.error("network policy: the database did not answer in 2 s — keeping the previous rule");
+    reading = null;
+    readAt = Date.now();
+  }
   return policy;
+}
+
+/** Journal only what helps when «the site is loading forever»: slow, failed and dropped requests. */
+function logRequest(req, res, client) {
+  const start = Date.now();
+  const path = (req.url ?? "").split("?")[0].slice(0, 200);
+  let finished = false;
+  res.on("finish", () => {
+    finished = true;
+    const ms = Date.now() - start;
+    if (ms > 3000 || res.statusCode >= 500) console.log(`[http] ${req.method} ${path} ${res.statusCode} ${ms}ms from ${client}`);
+  });
+  res.on("close", () => {
+    const ms = Date.now() - start;
+    if (!finished && ms > 3000) console.log(`[http] ${req.method} ${path} dropped after ${ms}ms from ${client}`);
+  });
 }
 
 /** The address to judge and to log. Only a proxy on this computer (Caddy) may name someone else. */
@@ -52,6 +74,7 @@ function visitor(req) {
 
 const server = createServer((req, res) => {
   const client = visitor(req);
+  logRequest(req, res, client);
   currentPolicy()
     .then((p) => {
       if (isAllowed(client, p)) return handle(req, res);

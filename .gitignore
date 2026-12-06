@@ -46,5 +46,10 @@ next-env.d.ts
 
 # tests
 .next-e2e/
+# deploy slots (scripts/deploy.sh) and side builds
+.next-a/
+.next-b/
+.next-preview/
+.next-check/
 test-results/
 playwright-report/

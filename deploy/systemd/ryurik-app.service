@@ -1,0 +1,15 @@
+[Unit]
+Description=Рюрик web app (server.mjs on :3000)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/ryurik
+Environment=NODE_ENV=production
+# Which build slot to serve (.next-a / .next-b), written by scripts/deploy.sh; without it — .next.
+EnvironmentFile=-%h/ryurik/.data/dist.env
+ExecStart=/usr/bin/node server.mjs
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
