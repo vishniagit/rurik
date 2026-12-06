@@ -7,24 +7,25 @@ import { getSetting } from "@/lib/settings/store";
 export type LaunchItem = { id: string; title: string; hint: string; href?: string; done: boolean; command?: string };
 
 /**
- * Will the WireGuard VPN come back after a reboot? The connection in use must have autoconnect=yes. Read-only nmcli;
- * null when NetworkManager is not there (other machines, tests).
+ * Will the WireGuard VPN come back after a reboot? Either systemd brings the tunnel up (wg-quick@<iface> enabled —
+ * NetworkManager then only mirrors it as an «external» profile with autoconnect=no), or NetworkManager does
+ * (a saved profile with autoconnect=yes). Read-only; null when there is no NetworkManager (other machines, tests).
  */
 async function vpnAutostart(): Promise<{ ok: boolean; fix?: string } | null> {
   const { execFile } = await import("node:child_process");
-  const out = await new Promise<string | null>((resolve) =>
-    execFile("nmcli", ["-t", "-f", "NAME,UUID,AUTOCONNECT,DEVICE,TYPE", "con", "show"], { timeout: 3000 }, (err, stdout) => resolve(err ? null : stdout)));
+  const run = (cmd: string, args: string[]) => new Promise<string | null>((resolve) =>
+    execFile(cmd, args, { timeout: 3000 }, (err, stdout) => resolve(err ? (stdout || null) : stdout)));
+  const out = await run("nmcli", ["-t", "-f", "NAME,UUID,AUTOCONNECT,DEVICE,TYPE", "con", "show"]);
   if (out === null) return null;
-  const wg = out.split("\n").map((l) => l.split(":")).filter((f) => f[4] === "wireguard").map(([name, uuid, auto, device]) => ({ name, uuid, auto: auto === "yes", active: !!device }));
-  const active = wg.filter((w) => w.active);
+  const wg = out.split("\n").map((l) => l.split(":")).filter((f) => f[4] === "wireguard").map(([name, uuid, auto, device]) => ({ name, uuid, auto: auto === "yes", device }));
+  const active = wg.filter((w) => w.device);
   if (!active.length) return wg.length ? { ok: false } : null;
-  const off = active.filter((w) => !w.auto);
-  if (!off.length) return { ok: true };
-  const dupes = wg.filter((w) => !w.active && w.name === off[0].name);
-  return {
-    ok: false,
-    fix: [`sudo nmcli connection modify ${off[0].uuid} connection.autoconnect yes`, ...dupes.map((d) => `sudo nmcli connection delete ${d.uuid}`)].join(" && "),
-  };
+  for (const a of active) {
+    const enabled = (await run("systemctl", ["is-enabled", `wg-quick@${a.device}`]))?.trim();
+    if (enabled === "enabled") return { ok: true };
+  }
+  if (active.every((w) => w.auto)) return { ok: true };
+  return { ok: false, fix: `sudo systemctl enable wg-quick@${active[0].device}` };
 }
 
 /**
