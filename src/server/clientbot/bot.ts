@@ -100,7 +100,7 @@ async function download(token: string, fileId: string, name: string, proxy: stri
   const res = await httpFetch(`${API_ROOT()}/file/bot${token}/${info.file_path}`, {}, { proxyUrl: proxy, timeoutMs: 120_000 });
   if (!res.ok || !res.body) throw new Error(`Файл не скачался (${res.status})`);
   const dir = await mkdtemp(join(tmpdir(), "ryurik-cb-"));
-  const path = join(dir, basename(name).replace(/[/\\\0]/g, "_").slice(0, 120) || "file");
+  const path = join(/* turbopackIgnore: true */ dir, basename(name).replace(/[/\\\0]/g, "_").slice(0, 120) || "file");
   await pipeline(Readable.fromWeb(res.body as import("node:stream/web").ReadableStream), createWriteStream(path));
   return { path, dir };
 }

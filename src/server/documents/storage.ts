@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-export const DEFAULT_FILES_DIR = resolve(process.env.FILES_DIR ?? "/srv/ryurik/files");
+export const DEFAULT_FILES_DIR = resolve(/* turbopackIgnore: true */ process.env.FILES_DIR ?? "/srv/ryurik/files");
 /** Written after a move (Настройки → Хранилище); read by the web app and the worker alike. */
 export const LOCATION_FILE = `${DEFAULT_FILES_DIR}.location`;
 /** Proves that a moved storage is really there: an unmounted disk leaves an empty folder without it. */

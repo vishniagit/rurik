@@ -27,10 +27,10 @@ async function dirSize(path: string): Promise<number> {
 }
 
 export async function listBackups() {
-  if (!existsSync(BACKUP_DIR)) return [];
-  const names = (await readdir(BACKUP_DIR)).filter((n) => STAMP_RE.test(n)).sort().reverse();
+  if (!existsSync(/* turbopackIgnore: true */ BACKUP_DIR)) return [];
+  const names = (await readdir(/* turbopackIgnore: true */ BACKUP_DIR)).filter((n) => STAMP_RE.test(n)).sort().reverse();
   return Promise.all(names.map(async (n) => {
-    const p = join(BACKUP_DIR, n);
+    const p = join(/* turbopackIgnore: true */ BACKUP_DIR, n);
     const dbSize = await stat(join(p, "db.dump")).then((s) => s.size).catch(() => 0);
     return { name: n, dbSize, hasFiles: existsSync(join(p, "files")), complete: existsSync(join(p, "COMPLETE")) };
   }));
@@ -40,7 +40,7 @@ export async function listBackups() {
 export async function runBackup() {
   const cfg = (await getSetting("backup")).value;
   const name = stamp();
-  const dir = join(BACKUP_DIR, name);
+  const dir = join(/* turbopackIgnore: true */ BACKUP_DIR, name);
   await mkdir(dir, { recursive: true, mode: 0o750 });
   try {
     const dbName = new URL(process.env.DATABASE_URL!).pathname.slice(1);
@@ -70,7 +70,7 @@ export async function runBackup() {
     for (const b of await listBackups()) {
       const [d, t] = b.name.split("_");
       const at = new Date(`${d}T${t.slice(0, 2)}:${t.slice(2)}:00+03:00`).getTime();
-      if (b.name !== name && at < cutoff) await rm(join(BACKUP_DIR, b.name), { recursive: true, force: true });
+      if (b.name !== name && at < cutoff) await rm(join(/* turbopackIgnore: true */ BACKUP_DIR, b.name), { recursive: true, force: true });
     }
     const size = await dirSize(dir);
     await setSetting("backup", { lastRun: checkStatus(true, `Копия ${name} создана`) }, {}, null);

@@ -2,3 +2,8 @@ allowBuilds:
   sharp: true
   unrs-resolver: false
   esbuild: true
+  msgpackr-extract: false # prebuilt @msgpackr-extract/*-linux-x64 binary is used
+# Security: shadcn CLI pulls vulnerable versions (GHSA-3xgq-45jj-v275, GHSA-w3gc-668g-rf8f, GHSA-3924-r96c-gp9w).
+overrides:
+  cross-spawn@>=7.0.0 <7.1.1: ^7.1.2
+  minimatch@>=11.0.6 <11.0.10: ^11.0.10

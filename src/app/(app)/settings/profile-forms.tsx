@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Check } from "lucide-react";
 import { ACCENTS, applyAppearance, DENSITIES, RADII, type Appearance } from "@/lib/appearance";
 import { useTheme } from "next-themes";
@@ -76,8 +76,13 @@ const THEMES = [
   { value: "system", label: "Как в системе", icon: Monitor },
 ] as const;
 
+const noop = () => () => {};
+/** False during SSR and hydration, true afterwards: the chosen theme is known only in the browser. */
+const useHydrated = () => useSyncExternalStore(noop, () => true, () => false);
+
 export function ThemePicker() {
-  const { theme, setTheme } = useTheme();
+  const { theme: chosen, setTheme } = useTheme();
+  const theme = useHydrated() ? chosen : undefined;
   return (
     <div role="radiogroup" aria-label="Тема" className="grid grid-cols-3 gap-2 sm:max-w-md">
       {THEMES.map((t) => (
