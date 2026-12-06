@@ -82,9 +82,9 @@ test("mail: connect mailbox, receive, auto-link to client, attachment to documen
   await page.getByRole("article").getByRole("link", { name: "Ромашка Тест", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Ромашка Тест" })).toBeVisible();
   await expect(page.getByText(/Входящее письмо: Запрос цены на пармезан/)).toBeVisible();
-  await expect(page.getByText(/Исходящее письмо: Re: Запрос цены на пармезан/)).toBeVisible();
+  await expect(page.getByRole("tabpanel", { name: "Лента" }).getByText(/Исходящее письмо: Re: Запрос цены на пармезан/)).toBeVisible();
   await page.getByRole("tab", { name: /Документы/ }).click();
-  await expect(page.getByText("dogovor.pdf")).toBeVisible();
+  await expect(page.getByRole("tabpanel", { name: /Документы/ }).getByText("dogovor.pdf")).toBeVisible();
 
   // Compose from the client card with a template: placeholders are filled.
   await page.getByRole("tab", { name: /Почта/ }).click();

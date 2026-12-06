@@ -22,7 +22,7 @@ test("deal page links tasks, notes and documents to the deal", async ({ page }) 
   await page.getByRole("dialog").getByLabel("Сумма, ₽").fill("1200000");
   await page.getByRole("dialog").getByRole("button", { name: "Создать" }).click();
   await page.getByRole("tab", { name: /Сделки/ }).click();
-  await page.getByRole("link", { name: /Годовой контракт/ }).click();
+  await page.getByRole("tabpanel", { name: /Сделки/ }).getByRole("link", { name: /Годовой контракт/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Годовой контракт" })).toBeVisible();
   await expect(page.getByText(/1\s200\s000\s₽/).first()).toBeVisible();
 

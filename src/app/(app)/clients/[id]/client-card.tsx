@@ -50,8 +50,10 @@ const EVENT_ICONS: Record<string, React.ElementType> = {
 
 export type Registry = { director: string | null; directorPost: string | null; okved: string | null; status: string | null; checkedAt: string | null };
 
-export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes, timeline, users, stages, sources, clients, documents, threads, mailAccounts, registry, canLookup, finance }: {
+export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes, timeline, users, stages, sources, clients, documents, threads, mailAccounts, registry, canLookup, finance, snapshot }: {
   me: { id: string; role: string };
+  /** «Сейчас по клиенту» (server-rendered). */
+  snapshot?: React.ReactNode;
   registry: Registry; canLookup: boolean;
   finance: React.ReactNode;
   client: ClientInitial & { ownerName: string | null; createdAt: string };
@@ -141,6 +143,8 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
           <Stat label="Задачи" value={String(openTasks.length)} />
         </div>
       </div>
+
+      {snapshot}
 
       <div className="grid gap-5 lg:grid-cols-[1fr_20rem]">
         <Tabs defaultValue="feed" className="min-w-0">
@@ -374,12 +378,40 @@ function NoteCard({ n, clientId, me }: { n: Note; clientId: string; me: { id: st
   );
 }
 
+/** Timeline filters: the history of talks, of documents, of money, of deals and tasks — or all of it. */
+const FEED_FILTERS = [
+  { id: "all", label: "Всё", types: null },
+  { id: "talk", label: "Переговоры", types: ["note_added", "email_in", "email_out", "consultation", "telegram", "telegram_out", "event", "ai"] },
+  { id: "docs", label: "Документы", types: ["document_added", "contract_terms", "billing_doc", "document"] },
+  { id: "money", label: "Деньги", types: ["billing_status", "billing_doc", "payment", "invoice_paid"] },
+  { id: "work", label: "Сделки и задачи", types: ["deal_created", "deal_stage", "deal_items", "task_created", "task_done", "task"] },
+] as const;
+
 function Timeline({ events, notes, clientId, me }: { events: Ev[]; notes: Note[]; clientId: string; me: { id: string; role: string } }) {
   const notesById = new Map(notes.map((n) => [n.id, n]));
+  const [filter, setFilter] = useState<(typeof FEED_FILTERS)[number]["id"]>("all");
+  const types = FEED_FILTERS.find((f) => f.id === filter)?.types as readonly string[] | null;
+  const shown = types ? events.filter((e) => types.includes(e.type)) : events;
+  const chips = (
+    <div role="radiogroup" aria-label="Что показать в ленте" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
+      {FEED_FILTERS.map((f) => {
+        const n = f.types ? events.filter((e) => (f.types as readonly string[]).includes(e.type)).length : events.length;
+        return (
+          <button key={f.id} type="button" role="radio" aria-checked={filter === f.id} onClick={() => setFilter(f.id)}
+            className={cn("shrink-0 rounded-full border px-3 py-1 text-xs transition-colors", filter === f.id ? "border-primary bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted")}>
+            {f.label}{n ? <span className="ml-1 tabular opacity-70">{n}</span> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
   if (events.length === 0) return <p className="py-6 text-center text-sm text-muted-foreground">Событий пока нет</p>;
   return (
-    <ol className="relative grid gap-1 before:absolute before:top-2 before:bottom-2 before:left-[15px] before:w-px before:bg-border">
-      {events.map((e) => {
+    <div className="grid gap-2">
+    {chips}
+    {shown.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">В этом разделе пока ничего нет</p> : null}
+    <ol className="ry-stagger relative grid gap-1 before:absolute before:top-2 before:bottom-2 before:left-[15px] before:w-px before:bg-border">
+      {shown.map((e) => {
         const n = e.refType === "note" && e.refId ? notesById.get(e.refId) : undefined;
         if (n?.pinned) return null;
         const Icon = EVENT_ICONS[e.type] ?? ActivityIcon;
@@ -398,6 +430,7 @@ function Timeline({ events, notes, clientId, me }: { events: Ev[]; notes: Note[]
         );
       })}
     </ol>
+    </div>
   );
 }
 

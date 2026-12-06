@@ -1,5 +1,7 @@
 // Рюрик web server: Next.js behind a small gate that knows the visitor's real address and applies «Сеть и доступ».
 import { createServer } from "node:http";
+import { createReadStream, statSync } from "node:fs";
+import { extname, join, normalize } from "node:path";
 import { isIP } from "node:net";
 import next from "next";
 import postgres from "postgres";
@@ -72,12 +74,34 @@ function visitor(req) {
   return client;
 }
 
+/**
+ * Pages opened before a deploy still ask for the previous build's script chunks. The deploy keeps that build in the
+ * other slot (PREV_DIST_DIR): if the current build has no such file, it is served from there — otherwise the old page
+ * fails with «This page couldn't load» the moment it opens a dialog.
+ */
+const distDir = process.env.NEXT_DIST_DIR || ".next";
+const prevDir = process.env.PREV_DIST_DIR || "";
+const TYPES = { ".js": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".map": "application/json", ".json": "application/json", ".woff2": "font/woff2", ".woff": "font/woff", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8" };
+function previousStatic(req, res) {
+  if (!prevDir || prevDir === distDir || req.method !== "GET" || !req.url?.startsWith("/_next/static/")) return false;
+  let rel;
+  try { rel = normalize(decodeURIComponent(req.url.split("?")[0].slice("/_next/static/".length))); } catch { return false; }
+  if (rel.startsWith("..") || rel.includes("\0")) return false;
+  const exists = (path) => { try { return statSync(path).isFile(); } catch { return false; } };
+  if (exists(join(distDir, "static", rel))) return false;
+  const old = join(prevDir, "static", rel);
+  if (!exists(old)) return false;
+  res.writeHead(200, { "content-type": TYPES[extname(old)] ?? "application/octet-stream", "cache-control": "public, max-age=31536000, immutable" });
+  createReadStream(old).pipe(res);
+  return true;
+}
+
 const server = createServer((req, res) => {
   const client = visitor(req);
   logRequest(req, res, client);
   currentPolicy()
     .then((p) => {
-      if (isAllowed(client, p)) return handle(req, res);
+      if (isAllowed(client, p)) return previousStatic(req, res) || handle(req, res);
       res.writeHead(403, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
       res.end(`<!doctype html><meta charset="utf-8"><title>Доступ закрыт</title><body style="font-family:system-ui;padding:2rem"><h1>Доступ закрыт</h1><p>С адреса ${client} Рюрик не открывается. Разрешить его может администратор: Настройки → Сеть и доступ.</p>`);
     })

@@ -71,7 +71,7 @@ test("inbox with Claude: key check, AI suggestion, edit and accept → task + ev
   await page.goto("/clients?q=Сырный");
   await page.getByRole("link", { name: "Сырный Двор" }).first().click();
   await expect(page.getByText(/Разбор: Клиент Сырный Двор/)).toBeVisible();
-  await expect(page.getByText(/Встреча с клиентом —/)).toBeVisible();
+  await expect(page.getByRole("tabpanel", { name: "Лента" }).getByText(/Встреча с клиентом —/)).toBeVisible();
   await expect(page.getByText("Иван").first()).toBeVisible();
   await page.getByRole("tab", { name: /Задачи/ }).click();
   await expect(page.getByTestId("task-Отправить КП Сырному Двору")).toContainText("Завтра");

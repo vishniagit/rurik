@@ -18,7 +18,9 @@ pnpm -s db:migrate
 echo "→ сборка в $next (сайт работает из $current)"
 rm -rf "$next"
 NEXT_DIST_DIR="$next" pnpm -s build
-echo "NEXT_DIST_DIR=$next" > .data/dist.env.new && mv .data/dist.env.new .data/dist.env
+# The previous build stays next to it: pages opened before the deploy still get their script chunks (server.mjs).
+{ echo "NEXT_DIST_DIR=$next"; if [ -d "$current" ]; then echo "PREV_DIST_DIR=$current"; fi; } > .data/dist.env.new
+mv .data/dist.env.new .data/dist.env
 echo "→ перезапуск"
 systemctl --user restart ryurik-app ryurik-worker
 for i in $(seq 1 30); do
@@ -27,6 +29,6 @@ for i in $(seq 1 30); do
   sleep 1
 done
 echo "✗ сайт не ответил за 30 с — возвращаю $current" >&2
-echo "NEXT_DIST_DIR=$current" > .data/dist.env
+{ echo "NEXT_DIST_DIR=$current"; if [ -d "$next" ]; then echo "PREV_DIST_DIR=$next"; fi; } > .data/dist.env
 systemctl --user restart ryurik-app
 exit 1

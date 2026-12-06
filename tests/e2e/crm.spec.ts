@@ -19,7 +19,7 @@ test("client card: create, note, contact, task, duplicate INN guard", async ({ p
 
   await page.getByLabel("Новая заметка").fill("Договорились о поставке в декабре");
   await page.getByRole("button", { name: "Сохранить", exact: true }).click();
-  await expect(page.getByText("Договорились о поставке в декабре")).toBeVisible();
+  await expect(page.getByText("Договорились о поставке в декабре", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Добавить контакт" }).click();
   let dialog = page.getByRole("dialog");

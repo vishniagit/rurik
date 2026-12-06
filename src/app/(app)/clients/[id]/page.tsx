@@ -6,6 +6,7 @@ import { listDocuments, listFolders } from "@/server/documents/queries";
 import { listThreads, mailAccountsForUser } from "@/server/mail/queries";
 import { visibleAccountIds } from "@/server/mail/access";
 import { ClientCard } from "./client-card";
+import { ClientSnapshot } from "./snapshot";
 import { getSetting } from "@/lib/settings/store";
 import { ownerScope } from "@/server/scope";
 import { ClientFinance } from "@/components/billing/client-finance";
@@ -37,6 +38,9 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
       me={{ id: me.id, role: me.role }}
       canLookup={!!dd.secret.apiKey}
       registry={{ director: c.director, directorPost: c.directorPost, okved: c.okved, status: c.registryStatus, checkedAt: iso(c.registryCheckedAt) }}
+      snapshot={<ClientSnapshot clientId={c.id}
+        docs={docs.slice(0, 5).map((d) => ({ id: d.id, title: d.title, createdAt: d.createdAt.toISOString(), folderName: d.folderName }))}
+        threads={threads.slice(0, 5).map((t) => ({ id: t.id, subject: t.subject, lastFrom: t.lastFrom, lastMessageAt: t.lastMessageAt.toISOString() }))} />}
       finance={<><CustomValues entity="client" values={c.custom} /><ClientConsulting clientId={c.id} meId={me.id} readOnly={me.role === "observer"} /><ClientFinance clientId={c.id} /></>}
       users={users}
       stages={stages.map((s) => ({ id: s.id, name: s.name, color: s.color }))}

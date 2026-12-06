@@ -33,7 +33,7 @@ test("merge duplicate clients moves everything into one card", async ({ page }) 
   await newClient(page, "Дубль Альфа");
   await page.getByLabel("Новая заметка").fill("Заметка у дубля");
   await page.getByRole("button", { name: "Сохранить", exact: true }).click();
-  await expect(page.getByText("Заметка у дубля")).toBeVisible();
+  await expect(page.getByText("Заметка у дубля", { exact: true })).toBeVisible();
   await newClient(page, "Альфа Основной");
   await page.goto("/clients?q=Дубль");
   await page.getByRole("link", { name: "Дубль Альфа" }).first().click();
@@ -43,7 +43,7 @@ test("merge duplicate clients moves everything into one card", async ({ page }) 
   await page.getByRole("option", { name: "Альфа Основной" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Объединить" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Альфа Основной" })).toBeVisible();
-  await expect(page.getByText("Заметка у дубля")).toBeVisible();
+  await expect(page.getByText("Заметка у дубля", { exact: true })).toBeVisible();
   await expect(page.getByText(/Объединён с «Дубль Альфа»/)).toBeVisible();
   await page.goto("/clients?q=Дубль");
   await expect(page.getByText("Никого не нашли")).toBeVisible();

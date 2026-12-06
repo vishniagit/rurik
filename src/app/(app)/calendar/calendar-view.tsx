@@ -66,7 +66,15 @@ export function CalendarView({ view, who, anchor, events: serverEvents, tasks, u
       if (!r.ok) {
         setOverrides((o) => { const n = { ...o }; delete n[e.id]; return n; });
         toast.error(r.error ?? "Не получилось");
-      } else toast.success(kind === "move" ? `«${e.title}» → ${format(msk(startAt), "d MMM, HH:mm", { locale: ru })}` : `«${e.title}» до ${hm(endAt)}`);
+      } else {
+        const undo = { label: "Вернуть", onClick: () => void (async () => {
+          setOverrides((o) => ({ ...o, [e.id]: { startAt: e.startAt, endAt: e.endAt } }));
+          const back = kind === "move" ? await moveEvent(e.id, e.startAt) : await resizeEvent(e.id, e.endAt);
+          if (back.ok) toast.success(`«${e.title}» возвращено`); else toast.error(back.error ?? "Не получилось вернуть");
+          router.refresh();
+        })() };
+        toast.success(kind === "move" ? `«${e.title}» → ${format(msk(startAt), "d MMM, HH:mm", { locale: ru })}` : `«${e.title}» до ${hm(endAt)}`, { action: undo, duration: 8000 });
+      }
       router.refresh();
     });
   };

@@ -92,7 +92,18 @@ export function TasksBoard({ rows, canEdit, onEdit }: { rows: TaskRow[]; canEdit
       if (!r.ok) {
         setMoved((m) => { const n = { ...m }; delete n[id]; return n; });
         toast.error(r.error ?? "Не удалось перенести");
-      } else toast.success(r.message ?? "Перенесено");
+      } else {
+        // Back to the old date — not for a recurring task (moving it already made the next one in the series).
+        const back = t.dueAt ? dayKey(new Date(t.dueAt)) : null;
+        toast.success(r.message ?? "Перенесено", t.recurrence ? undefined : {
+          action: { label: "Вернуть", onClick: () => void (async () => {
+            setMoved((m) => ({ ...m, [id]: back }));
+            const r2 = await moveTaskTo(id, back);
+            if (r2.ok) toast.success("Срок возвращён"); else toast.error(r2.error ?? "Не получилось вернуть");
+            router.refresh();
+          })() }, duration: 8000,
+        });
+      }
       router.refresh();
     });
   };

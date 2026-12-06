@@ -72,10 +72,23 @@ export function DealsBoard({ stages, deals, users, clients, owner }: { stages: S
     const newIndex = overIndex === -1 ? column.length - 1 : overIndex;
     const reordered = arrayMove(column, oldIndex, newIndex);
     setItems((prev) => [...prev.filter((d) => d.stageId !== to), ...reordered]);
+    // Where it was before the drag (server state), for «Вернуть».
+    const before = deals.find((d) => d.id === id);
+    const backIndex = before ? deals.filter((d) => d.stageId === before.stageId).sort((a, b) => a.position - b.position).findIndex((d) => d.id === id) : -1;
     start(async () => {
       const r = await moveDeal(id, to, newIndex);
-      if (r.message === "needReason") toast("Сделка проиграна", { description: "Укажите причину отказа", action: { label: "Указать", onClick: () => router.push(`/deals/${id}`) }, duration: 12_000 });
-      else if (!r.ok) toast.error(r.error);
+      if (!r.ok) toast.error(r.error);
+      else if (before && before.stageId !== to) {
+        const stage = stages.find((s) => s.id === to)?.name ?? "";
+        const undo = { label: "Вернуть", onClick: () => void (async () => {
+          setItems((prev) => prev.map((d) => (d.id === id ? { ...d, stageId: before.stageId } : d)));
+          const back = await moveDeal(id, before.stageId, Math.max(0, backIndex));
+          if (back.ok) toast.success(`«${before.title}» возвращена`); else toast.error(back.error ?? "Не получилось вернуть");
+          router.refresh();
+        })() };
+        if (r.message === "needReason") toast("Сделка проиграна", { description: "Укажите причину отказа", action: { label: "Указать", onClick: () => router.push(`/deals/${id}`) }, cancel: undo, duration: 12_000 });
+        else toast.success(`«${before.title}» → ${stage}`, { action: undo, duration: 8000 });
+      }
       router.refresh();
     });
   };

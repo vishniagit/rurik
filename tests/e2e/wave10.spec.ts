@@ -88,3 +88,58 @@ test("calendar: drag on empty time creates an event with that range; drag moves 
   await page.getByRole("button", { name: /Новое событие .* в 16:00/ }).first().click();
   await expect(page.getByRole("dialog").getByLabel("Начало")).toHaveValue("16:00");
 });
+
+test("client card: «Сейчас по клиенту» shows the latest contact and the next step; the feed filters by kind", async ({ page }) => {
+  await login(page);
+  await page.goto("/clients");
+  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Название", { exact: true }).fill("ООО Сводка Клиента");
+  await dialog.getByRole("button", { name: "Создать" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "ООО Сводка Клиента" })).toBeVisible();
+  const snap = page.getByTestId("client-snapshot");
+  await expect(snap.getByText("Контактов пока не было")).toBeVisible();
+  await page.getByLabel("Новая заметка").fill("Обсудили договор, ждут правки до пятницы");
+  await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await expect(snap.getByText("Обсудили договор, ждут правки до пятницы")).toBeVisible();
+  // Filters: «Переговоры» keeps the note, «Документы» is empty.
+  await page.getByRole("radio", { name: /^Переговоры/ }).click();
+  await expect(page.getByText("Обсудили договор, ждут правки до пятницы").last()).toBeVisible();
+  await page.getByRole("radio", { name: /^Документы/ }).click();
+  await expect(page.getByText("В этом разделе пока ничего нет")).toBeVisible();
+});
+
+test("deals board: a moved deal can be put back with «Вернуть»", async ({ page }) => {
+  await login(page);
+  await page.goto("/clients");
+  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  const cd = page.getByRole("dialog");
+  await cd.getByLabel("Название", { exact: true }).fill("ООО Туда-Обратно");
+  await cd.getByRole("button", { name: "Создать" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "ООО Туда-Обратно" })).toBeVisible();
+  await page.goto("/deals");
+  await page.getByRole("button", { name: "Новая сделка: Новая" }).click();
+  const dialog = page.getByRole("dialog", { name: "Новая сделка" });
+  await dialog.getByLabel("Название").fill("Сделка туда-обратно");
+  await dialog.getByRole("combobox", { name: "Клиент" }).click();
+  await page.getByRole("option", { name: "ООО Туда-Обратно" }).click();
+  await dialog.getByRole("button", { name: "Создать" }).click();
+  await expect(dialog).toBeHidden();
+  const card = page.getByTestId("deal-Сделка туда-обратно");
+  const target = page.getByRole("region", { name: "Переговоры" });
+  const from = (await card.boundingBox())!, to = (await target.boundingBox())!;
+  await page.mouse.move(from.x + 20, from.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 40, from.y + 30, { steps: 5 });
+  await page.mouse.move(to.x + to.width / 2, to.y + 120, { steps: 15 });
+  await page.mouse.up();
+  await expect(target.getByText("Сделка туда-обратно")).toBeVisible();
+  // The toast slides in; it takes clicks once it has settled.
+  const toast = page.locator("[data-sonner-toast]").filter({ hasText: "«Сделка туда-обратно» → Переговоры" });
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveAttribute("data-mounted", "true");
+  await page.waitForTimeout(400);
+  await toast.getByRole("button", { name: "Вернуть" }).click();
+  await expect(page.getByText("«Сделка туда-обратно» возвращена")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Новая" }).getByText("Сделка туда-обратно")).toBeVisible();
+});
