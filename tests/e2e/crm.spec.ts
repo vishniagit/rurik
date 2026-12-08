@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { login, SHOTS } from "./helpers";
+import { login, settle, SHOTS } from "./helpers";
 
 async function createClient(page: Page, name: string, inn?: string) {
   await page.goto("/clients");
@@ -38,6 +38,7 @@ test("client card: create, note, contact, task, duplicate INN guard", async ({ p
   await expect(page.getByRole("checkbox", { name: "Вернуть в работу: Позвонить Ивану" })).toBeVisible();
   await page.getByRole("tab", { name: /Лента/ }).click();
   await expect(page.getByText(/Задача выполнена/)).toBeVisible();
+  await settle(page);
   await page.screenshot({ path: `${SHOTS}/client-card-1440-light.png`, fullPage: false });
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations.filter((v) => ["serious", "critical"].includes(v.impact ?? ""))).toEqual([]);

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { ChevronsUpDown, LogOut, Monitor, Moon, Sun, UserRound } from "lucide-react";
+import { ChevronsUpDown, LogOut, Monitor, Moon, Smartphone, Sun, UserRound } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub,
@@ -62,6 +62,11 @@ export function UserMenu({ user, variant }: { user: CurrentUser; variant: "sideb
           <DropdownMenuItem asChild>
             <Link href="/settings"><UserRound />Профиль</Link>
           </DropdownMenuItem>
+          {user.role === "admin" ? (
+            <DropdownMenuItem asChild>
+              <Link href="/m"><Smartphone />Приложение руководителя</Link>
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuSub>
             <DropdownMenuSubTrigger><Sun className="dark:hidden" /><Moon className="hidden dark:block" />Тема</DropdownMenuSubTrigger>
             <DropdownMenuSubContent>

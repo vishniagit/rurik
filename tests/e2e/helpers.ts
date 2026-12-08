@@ -14,3 +14,10 @@ export async function login(page: Page, email = ADMIN.email, password = ADMIN.pa
 export async function logout(page: Page) {
   await page.context().clearCookies();
 }
+
+/** Waits for the finite CSS animations to end: axe measures a half-faded text as low contrast. */
+export async function settle(page: Page) {
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+    .map((a) => a.finished.catch(() => undefined))));
+}

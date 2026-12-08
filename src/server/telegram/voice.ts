@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { and, asc, desc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import { InlineKeyboard, type Context } from "grammy";
 import { z } from "zod";
 import { db } from "@/db";
@@ -194,7 +194,9 @@ async function heldTarget(u: BotUser, cmd: Command) {
     ...(cmd.date ? day(cmd.date) : [gte(consultation.startAt, new Date(Date.now() - 3 * 86_400_000)), lte(consultation.startAt, new Date(Date.now() + 3_600_000))]),
   )).orderBy(desc(consultation.startAt)).limit(1);
   if (planned) return { planned, held: null };
-  const [held] = await db.select().from(consultation).where(and(mine, inArray(consultation.status, ["done", "no_show"]), ...day(cmd.date ?? today))).limit(1);
+  // Without a date: today or the last 12 hours — a session recorded just before midnight is still «already recorded» after it.
+  const when = cmd.date ? and(...day(cmd.date)) : or(and(...day(today)), gte(consultation.startAt, new Date(Date.now() - 12 * 3_600_000)));
+  const [held] = await db.select().from(consultation).where(and(mine, inArray(consultation.status, ["done", "no_show"]), when)).orderBy(desc(consultation.startAt)).limit(1);
   return { planned: null, held: held ?? null };
 }
 

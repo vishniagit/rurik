@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { login, SHOTS } from "./helpers";
+import { login, settle, SHOTS } from "./helpers";
 
 const PAGES = [
   "/dashboard", "/inbox", "/clients", "/clients/contacts", "/deals", "/tasks", "/mail", "/documents", "/reports", "/calendar?view=week", "/calendar?view=month",
@@ -8,7 +8,7 @@ const PAGES = [
   "/settings/calendar", "/settings/templates", "/settings/documents", "/settings/import", "/settings/backups", "/settings/audit", "/settings/system",
   "/billing", "/billing/payments", "/billing/debts", "/billing/products", "/assistant", "/settings/security", "/settings/company",
   "/settings/automations", "/settings/alerts", "/chats", "/documents/contracts", "/mail?box=scheduled", "/mail?box=snoozed",
-  "/consultations", "/consultations?view=all", "/knowledge", "/settings/crm", "/settings/mail-rules", "/settings/network", "/documents/trash", "/documents?folder=suggested",
+  "/consultations", "/consultations?view=all", "/m", "/m/tasks?seg=team", "/m/calendar?who=all", "/m/clients", "/knowledge", "/settings/crm", "/settings/mail-rules", "/settings/network", "/documents/trash", "/documents?folder=suggested",
 ];
 
 for (const scheme of ["dark", "light"] as const) {
@@ -24,6 +24,7 @@ for (const scheme of ["dark", "light"] as const) {
       const res = await page.goto(path);
       expect(res?.status(), path).toBeLessThan(400);
       await page.waitForLoadState("networkidle");
+      await settle(page);
       if (errors.length) problems.push(`${path}: JS error ${errors[0]}`);
       // Against the device width: on a phone an overflowing page widens window.innerWidth along with itself.
       const overflow = await page.evaluate((width) => document.documentElement.scrollWidth - width, page.viewportSize()!.width);

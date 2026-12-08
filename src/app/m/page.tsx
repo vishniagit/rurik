@@ -1,0 +1,100 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { AlarmClock, CalendarClock, Inbox, Wallet } from "lucide-react";
+import { requireUser } from "@/lib/auth/session";
+import { formatMoney, plural } from "@/lib/crm/constants";
+import { billingSummary } from "@/server/billing/queries";
+import { listCalendar } from "@/server/calendar/queries";
+import { dashboardData, navCounts } from "@/server/dashboard";
+import { ownerScope } from "@/server/scope";
+import { dayEnd, dayKey, dayStart, dayTitle, dueBucket, hm } from "./dates";
+import { TaskRow } from "./task-row";
+import { leaderTasks, toMTask } from "./tasks-data";
+import { Card, Empty, Group, Row, Rows, Screen, type Tone } from "./ui";
+
+export const metadata: Metadata = { title: "Сегодня" };
+
+function greeting() {
+  const h = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Moscow", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+  return h < 5 ? "Доброй ночи" : h < 12 ? "Доброе утро" : h < 18 ? "Добрый день" : "Добрый вечер";
+}
+
+/** «Сегодня»: at most three things that need the leader now (each with its reason), then the day. */
+export default async function TodayPage() {
+  const me = await requireUser();
+  const scope = await ownerScope(me);
+  const today = dayKey(new Date());
+  const now = new Date();
+  const [mine, delegated, day, money, counts, d] = await Promise.all([
+    leaderTasks(me.id, "mine"), leaderTasks(me.id, "delegated"), listCalendar(dayStart(today), dayEnd(today), "me", me.id),
+    billingSummary(scope), navCounts(me.id, me.role), dashboardData(me.id, scope),
+  ]);
+  const myToday = mine.filter((r) => ["overdue", "today"].includes(dueBucket(r.task.dueAt, today)));
+  const myOverdue = myToday.filter((r) => dueBucket(r.task.dueAt, today) === "overdue");
+  const delegatedOverdue = delegated.filter((r) => dueBucket(r.task.dueAt, today) === "overdue");
+  const meetings = day.events.filter(({ e }) => !e.allDay || dayKey(e.startAt) <= today);
+  const next = meetings.find(({ e }) => !e.allDay && e.endAt > now);
+
+  // Deterministic priorities, like DocumentMD's «Главное»: the first three that apply.
+  const priorities: { title: string; reason: string; href: string; tone: Tone; icon: React.ReactNode }[] = [];
+  if (next) {
+    const mins = Math.round((+next.e.startAt - +now) / 60_000);
+    priorities.push({ title: next.e.title, reason: mins > 0 ? (mins < 90 ? `Встреча через ${mins} мин` : `Встреча в ${hm(next.e.startAt)}`) : "Встреча идёт сейчас", href: "/m/calendar", tone: "accent", icon: <CalendarClock /> });
+  }
+  if (myOverdue.length) priorities.push({ title: myOverdue[0].task.title, reason: myOverdue.length > 1 ? `Просрочено, и ещё ${myOverdue.length - 1} ${plural(myOverdue.length - 1, "задача", "задачи", "задач")}` : "Просроченная задача", href: "/m/tasks", tone: "danger", icon: <AlarmClock /> });
+  if (money.overdue > 0) priorities.push({ title: `Просрочена оплата: ${formatMoney(money.overdue)}`, reason: `${money.overdueCount} ${plural(money.overdueCount, "счёт", "счёта", "счетов")} — напомните клиентам`, href: "/billing?state=overdue&kind=invoice", tone: "warning", icon: <Wallet /> });
+  if (delegatedOverdue.length) priorities.push({ title: `Поручения просрочены: ${delegatedOverdue.length}`, reason: delegatedOverdue.slice(0, 2).map((r) => r.assigneeName).filter(Boolean).join(", "), href: "/m/tasks?seg=delegated", tone: "danger", icon: <AlarmClock /> });
+  if ((counts["/inbox"] ?? 0) > 0) priorities.push({ title: `Разобрать входящие: ${counts["/inbox"]}`, reason: "Новые письма и сообщения", href: "/inbox", tone: "accent", icon: <Inbox /> });
+
+  return (
+    <Screen eyebrow={dayTitle(today)} title={`${greeting()}, ${me.name.split(" ")[0]}`} top={<><span /><Link href="/dashboard">Полная версия</Link></>}>
+      <Group label="Главное">
+        <Card>
+          {priorities.length ? (
+            <Rows inset>
+              {priorities.slice(0, 3).map((p) => <Row key={p.title} title={p.title} sub={p.reason} href={p.href} lead={p.icon} leadTone={p.tone} chevron wrap />)}
+            </Rows>
+          ) : <Empty>Всё спокойно: просрочек нет, встреч на сегодня больше нет.</Empty>}
+        </Card>
+      </Group>
+
+      <Group label="Встречи сегодня" count={meetings.length} action={{ href: "/m/calendar", label: "Календарь" }}>
+        <Card>
+          {meetings.length ? (
+            <Rows inset>
+              {meetings.map(({ e, clientName }) => (
+                <Row key={e.id} title={e.title} sub={[clientName, e.location].filter(Boolean).join(" · ")} lead={e.allDay ? "день" : hm(e.startAt)}
+                  leadTone={next?.e.id === e.id ? "accent" : undefined} meta={e.allDay ? undefined : `до ${hm(e.endAt)}`} />
+              ))}
+            </Rows>
+          ) : <Empty>Встреч сегодня нет.</Empty>}
+        </Card>
+      </Group>
+
+      <Group label="Мои дела" count={myToday.length} action={{ href: "/m/tasks", label: "Все" }}>
+        <Card>
+          {myToday.length ? <Rows>{myToday.slice(0, 8).map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, false)} canEdit />)}</Rows> : <Empty>На сегодня дел нет.</Empty>}
+        </Card>
+      </Group>
+
+      <Group label="Я поручил" count={delegated.length} action={{ href: "/m/tasks?seg=delegated", label: "Все" }}>
+        <Card>
+          {delegated.length ? (
+            <Rows>{[...delegatedOverdue, ...delegated.filter((r) => !delegatedOverdue.includes(r))].slice(0, 5).map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, true)} canEdit />)}</Rows>
+          ) : <Empty>Открытых поручений нет. Поручить — кнопка «+» → «Кому».</Empty>}
+        </Card>
+      </Group>
+
+      <Group label="Деньги и клиенты">
+        <Card>
+          <div className="dm-figures">
+            <Link className="dm-figure" href="/billing?state=unpaid&kind=invoice"><b>{formatMoney(money.unpaid)}</b><span>ждём оплату</span></Link>
+            <Link className="dm-figure" href="/billing?state=overdue&kind=invoice" data-tone={money.overdue ? "danger" : undefined}><b>{formatMoney(money.overdue)}</b><span>просрочено</span></Link>
+            <Link className="dm-figure" href="/billing/payments"><b>{formatMoney(money.paidThisMonth)}</b><span>поступило в месяце</span></Link>
+            <Link className="dm-figure" href="/m/clients"><b>{d.newClients}</b><span>{plural(d.newClients, "новый клиент", "новых клиента", "новых клиентов")} в месяце</span></Link>
+          </div>
+        </Card>
+      </Group>
+    </Screen>
+  );
+}
