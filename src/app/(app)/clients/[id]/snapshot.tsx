@@ -11,8 +11,8 @@ type Thread = { id: string; subject: string; lastFrom: string | null; lastMessag
  * «Сейчас по клиенту»: the latest and the next — last contact, next step, last consultation results, open deals,
  * money, newest documents and letters. Documents and letters come in already filtered by the viewer's rights.
  */
-export async function ClientSnapshot({ clientId, docs, threads }: { clientId: string; docs: Doc[]; threads: Thread[] }) {
-  const { lastTalk, next, overdueTask, lastConsult, openDeals, dealsSum, unpaid, overdueInvoices, lastPay, nextIsTask } = await clientSnapshot(clientId);
+export async function ClientSnapshot({ clientId, viewerId, docs, threads }: { clientId: string; viewerId: string; docs: Doc[]; threads: Thread[] }) {
+  const { lastTalk, next, overdueTask, lastConsult, openDeals, dealsSum, unpaid, overdueInvoices, lastPay, nextIsTask } = await clientSnapshot(clientId, viewerId);
 
   return (
     <section aria-label="Сейчас по клиенту" data-testid="client-snapshot" className="grid gap-px overflow-hidden rounded-xl bg-border shadow-[var(--shadow-hairline)] sm:grid-cols-2 xl:grid-cols-3">

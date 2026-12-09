@@ -3,6 +3,7 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { activity, client, contact, deal, mailMessage, note, pipelineStage, task } from "@/db/schema";
+import { taskVisible } from "@/server/task-visible";
 import { requireUser } from "@/lib/auth/session";
 import { anthropicClient } from "@/lib/integrations/anthropic";
 import { getSetting } from "@/lib/settings/store";
@@ -23,7 +24,7 @@ export async function summarizeClient(clientId: string): Promise<{ ok: boolean; 
     db.select({ name: contact.name, position: contact.position }).from(contact).where(eq(contact.clientId, clientId)),
     db.select({ title: deal.title, amount: deal.amount, stage: pipelineStage.name, kind: pipelineStage.kind }).from(deal)
       .innerJoin(pipelineStage, eq(pipelineStage.id, deal.stageId)).where(and(eq(deal.clientId, clientId), isNull(deal.deletedAt))),
-    db.select({ title: task.title, status: task.status, dueAt: task.dueAt }).from(task).where(eq(task.clientId, clientId)).orderBy(desc(task.createdAt)).limit(15),
+    db.select({ title: task.title, status: task.status, dueAt: task.dueAt }).from(task).where(and(eq(task.clientId, clientId), taskVisible(null))).orderBy(desc(task.createdAt)).limit(15),
     db.select({ body: note.body, at: note.createdAt }).from(note).where(eq(note.clientId, clientId)).orderBy(desc(note.createdAt)).limit(10),
     db.select({ type: activity.type, summary: activity.summary, at: activity.createdAt }).from(activity).where(eq(activity.clientId, clientId)).orderBy(desc(activity.createdAt)).limit(30),
     db.select({ dir: mailMessage.direction, subject: mailMessage.subject, snippet: mailMessage.snippet, at: mailMessage.date }).from(mailMessage)

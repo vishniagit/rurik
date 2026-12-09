@@ -250,15 +250,26 @@ export async function saveTask(id: string | null, form: FormData): Promise<CrmRe
   if (!parsed.success) return fe(parsed.error);
   const d = parsed.data;
   if ((id && !(await taskInScope(me, id))) || !(await clientInScope(me, d.clientId)) || !(await dealInScope(me, d.dealId))) return { ok: false, error: "Нет доступа к этому клиенту" };
+  const [prev] = id ? await db.select({ isPrivate: task.isPrivate, createdBy: task.createdBy }).from(task).where(eq(task.id, id)) : [];
+  // A personal task is always the author's own: it cannot be delegated, and only one's own task can become personal.
+  const isPrivate = d.personal ?? prev?.isPrivate ?? false;
+  if (d.personal && !prev?.isPrivate && me.role !== "admin") return { ok: false, error: "Личные задачи есть только у руководителя" };
+  if (isPrivate && prev && !prev.isPrivate && prev.createdBy !== me.id) return { ok: false, error: "Личной можно сделать только задачу, которую вы поставили сами" };
   const values = {
     title: d.title, description: d.description ?? null, priority: d.priority,
     dueAt: d.dueDate ? moscowToUtc(d.dueDate, d.dueTime ?? "23:59") : null, dueHasTime: !!(d.dueDate && d.dueTime),
-    assigneeId: d.assigneeId ?? me.id, clientId: d.clientId ?? null, dealId: d.dealId ?? null, remindedAt: null,
-    recurrence: d.dueDate ? d.recurrence ?? null : null,
+    assigneeId: isPrivate ? me.id : d.assigneeId ?? me.id, clientId: d.clientId ?? null, dealId: d.dealId ?? null, remindedAt: null,
+    recurrence: d.dueDate ? d.recurrence ?? null : null, isPrivate,
   };
-  if (id) await db.update(task).set(values).where(eq(task.id, id));
-  else {
+  if (id) {
+    await db.update(task).set(values).where(eq(task.id, id));
+    if (isPrivate && !prev?.isPrivate) await forgetTaskInFeed(id);
+  } else {
     const [t] = await db.insert(task).values({ ...values, createdBy: me.id }).returning({ id: task.id });
+    if (isPrivate) {
+      revalidateCrm(values.clientId);
+      return { ok: true, message: "Личная задача создана" };
+    }
     if (values.assigneeId && values.assigneeId !== me.id) {
       const { notifyUsers } = await import("@/server/notify");
       await notifyUsers([values.assigneeId], "assigned", `📝 ${escHtml(me.name)} поручил(а) вам задачу: <b>${escHtml(d.title)}</b>`, "/tasks").catch(() => undefined);
@@ -267,6 +278,35 @@ export async function saveTask(id: string | null, form: FormData): Promise<CrmRe
   }
   revalidateCrm(values.clientId);
   return { ok: true, message: id ? "Задача сохранена" : "Задача создана" };
+}
+
+/** A task turned personal disappears from the client's feed («Задача создана: …» there is read by the team). */
+async function forgetTaskInFeed(id: string) {
+  await db.delete(activity).where(and(eq(activity.refType, "task"), eq(activity.refId, id)));
+}
+
+/** Importance and «личная» from the leader app's task sheet. */
+export async function setTaskMeta(id: string, patch: { priority?: "low" | "normal" | "high"; personal?: boolean }): Promise<CrmResult> {
+  const me = await requireWriter();
+  if (!/^[0-9a-f-]{36}$/.test(id)) return { ok: false, error: "Неверные данные" };
+  if (patch.priority !== undefined && !["low", "normal", "high"].includes(patch.priority)) return { ok: false, error: "Неверная важность" };
+  if (!(await taskInScope(me, id))) return { ok: false, error: "Нет доступа к этой задаче" };
+  const [t] = await db.select({ isPrivate: task.isPrivate, createdBy: task.createdBy, clientId: task.clientId }).from(task).where(eq(task.id, id));
+  if (!t) return { ok: false, error: "Задача не найдена" };
+  const set: Partial<typeof task.$inferInsert> = {};
+  if (patch.priority) set.priority = patch.priority;
+  if (patch.personal !== undefined && patch.personal !== t.isPrivate) {
+    if (patch.personal && me.role !== "admin") return { ok: false, error: "Личные задачи есть только у руководителя" };
+    if (patch.personal && t.createdBy !== me.id) return { ok: false, error: "Личной можно сделать только задачу, которую вы поставили сами" };
+    set.isPrivate = patch.personal;
+    if (patch.personal) set.assigneeId = me.id;
+  }
+  if (!Object.keys(set).length) return { ok: true };
+  await db.update(task).set(set).where(eq(task.id, id));
+  if (set.isPrivate) await forgetTaskInFeed(id);
+  revalidateCrm(t.clientId);
+  revalidatePath("/m", "layout");
+  return { ok: true, message: patch.personal === true ? "Теперь задача личная — её видите только вы" : patch.personal === false ? "Задача снова видна команде" : "Важность изменена" };
 }
 
 export async function toggleTask(id: string, done: boolean): Promise<CrmResult> {
@@ -404,7 +444,7 @@ export async function globalSearch(q: string) {
   const { visibleAccountIds } = await import("@/server/mail/access");
   const { ownerScope } = await import("@/server/scope");
   const { hiddenFolderIds } = await import("@/server/documents/folders");
-  return searchEverything(q, await visibleAccountIds(me), await ownerScope(me), await hiddenFolderIds(me));
+  return searchEverything(q, await visibleAccountIds(me), await ownerScope(me), await hiddenFolderIds(me), me.id);
 }
 
 // ---------------- Merge duplicate clients ----------------

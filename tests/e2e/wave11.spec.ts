@@ -123,3 +123,93 @@ test("leader app is linked from the user menu for administrators", async ({ page
   await expect(page).toHaveURL(/\/m$/);
   await expect(page.getByRole("link", { name: "Полная версия" })).toBeVisible();
 });
+
+test("leader app: personal tasks are seen by nobody else (not even another admin); importance orders the day; voice fills the field", async ({ page }) => {
+  test.setTimeout(240_000);
+  // Another administrator and a client.
+  const email = `second-admin-${Date.now()}@ryurik.local`;
+  await login(page);
+  await page.goto("/settings/users");
+  await page.getByRole("button", { name: "Добавить" }).click();
+  await page.getByLabel("Имя").fill("Второй Администратор");
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Создать" }).click();
+  const password = (await page.getByTestId("secret-password").textContent())!.trim();
+  await page.getByRole("button", { name: "Готово" }).click();
+  await page.getByRole("button", { name: "Действия: Второй Администратор" }).click();
+  await page.getByRole("menuitemradio", { name: "Администратор" }).click();
+  await expect(page.getByTestId(`user-row-${email}`)).toContainText("Администратор");
+  await page.goto("/clients");
+  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  const cd = page.getByRole("dialog");
+  await cd.getByLabel("Название", { exact: true }).fill("ООО Тайная Линия");
+  await cd.getByRole("button", { name: "Создать" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "ООО Тайная Линия" })).toBeVisible();
+  const clientUrl = page.url();
+
+  // A personal, important task about the client; and two ordinary ones of different importance.
+  await page.goto("/m/tasks");
+  let sheet = await add(page, "Задача");
+  await sheet.getByLabel("Что сделать").fill("Личное: обсудить скидку с владельцем");
+  await sheet.getByRole("button", { name: "Сегодня", exact: true }).click();
+  await sheet.getByRole("group", { name: "Важность" }).getByRole("button", { name: "Важно" }).click();
+  await sheet.getByText("Личная", { exact: true }).click();
+  await expect(sheet.getByLabel("Кому")).toHaveCount(0);
+  await sheet.getByLabel("Клиент (необязательно)").selectOption({ label: "ООО Тайная Линия" });
+  await sheet.getByRole("button", { name: "Создать задачу" }).click();
+  await expect(page.getByText("Личная задача создана")).toBeVisible();
+  for (const [title, imp] of [["Сделать потом", "Потом"], ["Сделать важное", "Важно"]] as const) {
+    sheet = await add(page, "Задача");
+    await sheet.getByLabel("Что сделать").fill(title);
+    await sheet.getByRole("button", { name: "Сегодня", exact: true }).click();
+    await sheet.getByRole("group", { name: "Важность" }).getByRole("button", { name: imp }).click();
+    await sheet.getByRole("button", { name: "Создать задачу" }).click();
+    await expect(sheet).toBeHidden();
+  }
+  // Within the day: важное above «потом».
+  const todayRows = page.getByRole("region", { name: "Сегодня" }).locator("[data-testid^=m-task-]");
+  await expect(todayRows.filter({ hasText: "Сделать потом" })).toBeVisible();
+  const order = await todayRows.evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
+  expect(order.indexOf("m-task-Сделать важное")).toBeLessThan(order.indexOf("m-task-Сделать потом"));
+  expect(order.indexOf("m-task-Личное: обсудить скидку с владельцем")).toBeLessThan(order.indexOf("m-task-Сделать потом"));
+  await expect(page.getByTestId("m-task-Личное: обсудить скидку с владельцем")).toContainText("Личная");
+
+  // An existing task of mine becomes personal from its sheet.
+  await page.getByRole("button", { name: "Сделать потом", exact: true }).click();
+  await page.getByRole("dialog", { name: "Сделать потом" }).getByText("Личная", { exact: true }).click();
+  await expect(page.getByText("Теперь задача личная")).toBeVisible();
+  await page.getByRole("link", { name: "Личные" }).click();
+  await expect(page.getByTestId("m-task-Сделать потом")).toBeVisible();
+  await expect(page.getByTestId("m-task-Личное: обсудить скидку с владельцем")).toBeVisible();
+  await expect(page.getByTestId("m-task-Сделать важное")).toHaveCount(0);
+
+  // The leader still sees it in the main Рюрик, marked.
+  await page.goto(clientUrl);
+  await page.getByRole("tab", { name: /Задачи/ }).click();
+  await expect(page.getByRole("tabpanel")).toContainText("Личное: обсудить скидку с владельцем");
+  await expect(page.getByRole("tabpanel")).toContainText("Личная");
+
+  // Voice: the recording is recognised on the server and lands in the field.
+  await page.goto("/m");
+  sheet = await add(page, "Задача");
+  await sheet.getByTestId("m-voice-file").setInputFiles("tests/e2e/fixtures/voice-bank.ogg");
+  await expect(sheet.getByLabel("Что сделать")).toHaveValue(/банк/i, { timeout: 60_000 });
+  await sheet.getByRole("button", { name: "Закрыть" }).click();
+
+  // Another administrator: nowhere — not in lists, the client card, its feed, the calendar, search or the leader app.
+  await logout(page);
+  await login(page, email, password);
+  // The ordinary task is there for the team — so the lists below are not simply empty.
+  await page.goto("/m/tasks?seg=team");
+  await expect(page.getByTestId("m-task-Сделать важное")).toBeVisible();
+  for (const url of ["/tasks?view=all", "/m/tasks?seg=team", "/calendar?view=agenda", "/m", clientUrl]) {
+    await page.goto(url);
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator("body")).not.toContainText("обсудить скидку");
+    await expect(page.locator("body")).not.toContainText("Сделать потом");
+  }
+  await page.getByRole("tab", { name: /Задачи/ }).click();
+  await expect(page.getByRole("tabpanel")).not.toContainText("обсудить скидку");
+  await page.getByRole("tab", { name: /Лента/ }).click();
+  await expect(page.getByRole("tabpanel")).not.toContainText("обсудить скидку");
+});

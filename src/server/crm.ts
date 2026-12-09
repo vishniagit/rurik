@@ -5,6 +5,7 @@ import { db } from "@/db";
 /** Lists show at most this many rows; the query takes one more to know that more exist. */
 export const LIST_LIMIT = 500;
 import { activity, client, contact, deal, dictionaryItem, note, pipelineStage, task, user } from "@/db/schema";
+import { taskVisible, taskVisibleRaw } from "@/server/task-visible";
 
 export type ClientFilters = { q?: string; status?: string; owner?: string; tag?: string; sort?: "recent" | "name" | "created" };
 
@@ -42,7 +43,7 @@ export async function listClients(f: ClientFilters, meId: string, scopeOwner: st
       status: client.status, tags: client.tags, ownerId: client.ownerId, ownerName: user.name,
       lastActivityAt: client.lastActivityAt, createdAt: client.createdAt,
       openDeals: sql<number>`(select count(*)::int from ${deal} d join ${pipelineStage} s on s.id = d.stage_id where d.client_id = ${client.id} and d.deleted_at is null and s.kind = 'open')`,
-      openTasks: sql<number>`(select count(*)::int from ${task} t where t.client_id = ${client.id} and t.status = 'open')`,
+      openTasks: sql<number>`(select count(*)::int from ${task} t where t.client_id = ${client.id} and t.status = 'open' and ${taskVisibleRaw(meId)})`,
     })
     .from(client)
     .leftJoin(user, eq(user.id, client.ownerId))
@@ -51,7 +52,8 @@ export async function listClients(f: ClientFilters, meId: string, scopeOwner: st
     .limit(LIST_LIMIT + 1);
 }
 
-export async function getClient(id: string, scopeOwner: string | null = null) {
+/** `viewerId` decides which personal tasks show; without it none do. */
+export async function getClient(id: string, scopeOwner: string | null = null, viewerId: string | null = null) {
   const [c] = await db
     .select({ client, ownerName: user.name })
     .from(client)
@@ -70,7 +72,7 @@ export async function getClient(id: string, scopeOwner: string | null = null) {
       .select({ task, assigneeName: user.name })
       .from(task)
       .leftJoin(user, eq(user.id, task.assigneeId))
-      .where(eq(task.clientId, id))
+      .where(and(eq(task.clientId, id), taskVisible(viewerId)))
       .orderBy(asc(task.status), sql`${task.dueAt} asc nulls last`, desc(task.createdAt)),
     db.select({ note, authorName: user.name }).from(note).leftJoin(user, eq(user.id, note.createdBy)).where(eq(note.clientId, id)).orderBy(desc(note.pinned), desc(note.createdAt)),
     db.select({ activity, actorName: user.name }).from(activity).leftJoin(user, eq(user.id, activity.actorId)).where(eq(activity.clientId, id)).orderBy(desc(activity.createdAt)).limit(200),
@@ -100,6 +102,9 @@ export async function listDealsBoard(f: { owner?: string; q?: string }, meId: st
     .orderBy(asc(deal.position), desc(deal.updatedAt));
 }
 
+/** Важные first, then обычные, then «потом» (the text values do not sort that way by themselves). */
+const PRIORITY_ORDER = sql`case ${task.priority} when 'high' then 0 when 'normal' then 1 else 2 end`;
+
 export type TaskView = "today" | "overdue" | "upcoming" | "nodate" | "done" | "all";
 
 export async function listTasks(view: TaskView, who: "me" | "all" | string, meId: string) {
@@ -108,6 +113,7 @@ export async function listTasks(view: TaskView, who: "me" | "all" | string, meId
   const startOfTomorrow = sql`(date_trunc('day', now() at time zone 'Europe/Moscow') + interval '1 day') at time zone 'Europe/Moscow'`;
   if (who === "me") where.push(eq(task.assigneeId, meId));
   else if (who !== "all") where.push(eq(task.assigneeId, who));
+  where.push(taskVisible(meId));
   const { currentScope, clientIdVisible } = await import("@/server/scope");
   const scope = await currentScope();
   if (scope) where.push(or(eq(task.assigneeId, meId), eq(task.createdBy, meId), clientIdVisible(task.clientId, scope.owner))!);
@@ -126,7 +132,7 @@ export async function listTasks(view: TaskView, who: "me" | "all" | string, meId
     .leftJoin(client, eq(client.id, task.clientId))
     .leftJoin(deal, eq(deal.id, task.dealId))
     .where(where.length ? and(...where) : undefined)
-    .orderBy(view === "done" ? desc(task.completedAt) : sql`${task.dueAt} asc nulls last`, desc(task.priority), desc(task.createdAt))
+    .orderBy(view === "done" ? desc(task.completedAt) : sql`${task.dueAt} asc nulls last`, PRIORITY_ORDER, desc(task.createdAt))
     .limit(500);
 }
 
@@ -166,7 +172,7 @@ export async function allTags() {
 }
 
 /** Global search for the command palette: clients, deals, tasks, documents (incl. text inside), mail. */
-export async function searchEverything(q: string, accountIds: string[] = [], scopeOwner: string | null = null, hiddenFolders: string[] = []) {
+export async function searchEverything(q: string, accountIds: string[] = [], scopeOwner: string | null = null, hiddenFolders: string[] = [], viewerId: string | null = null) {
   const { documentFolderVisible } = await import("@/server/documents/folders");
   const { document, mailThread, billingDoc } = await import("@/db/schema");
   const like = `%${escapeLike(q.trim())}%`;
@@ -179,7 +185,7 @@ export async function searchEverything(q: string, accountIds: string[] = [], sco
       .orderBy(desc(sql`similarity(${client.name}, ${q})`)).limit(6),
     db.select({ id: deal.id, title: deal.title, clientName: client.name }).from(deal).innerJoin(client, eq(client.id, deal.clientId))
       .where(and(isNull(deal.deletedAt), scopeOwner ? or(eq(client.ownerId, scopeOwner), eq(deal.ownerId, scopeOwner)) : undefined, ilike(deal.title, like))).limit(5),
-    db.select({ id: task.id, title: task.title, clientId: task.clientId }).from(task).where(and(eq(task.status, "open"), ilike(task.title, like),
+    db.select({ id: task.id, title: task.title, clientId: task.clientId }).from(task).where(and(eq(task.status, "open"), ilike(task.title, like), taskVisible(viewerId),
       scopeOwner ? sql`(${task.clientId} is null or ${task.clientId} in (select id from client where owner_id = ${scopeOwner}))` : undefined)).limit(5),
     db.select({ id: document.id, title: document.title }).from(document)
       .where(and(isNull(document.deletedAt), documentFolderVisible(hiddenFolders), scopeOwner ? sql`(${document.clientId} is null or ${document.clientId} in (select id from client where owner_id = ${scopeOwner}))` : undefined, or(ilike(document.title, like), sql`to_tsvector('russian', coalesce(${document.title}, '') || ' ' || coalesce(${document.textContent}, '')) @@ ${tsq}`)))
@@ -195,7 +201,7 @@ export async function searchEverything(q: string, accountIds: string[] = [], sco
   return { clients, deals, tasks, docs, mail, billing: billing.map((b) => ({ ...b, link: `/billing/${b.id}` })), articles: articles.map((a) => ({ id: a.id, title: a.title, link: `/knowledge/${a.id}` })) };
 }
 
-export async function getDeal(id: string, accountIds: string[] = [], scopeOwner: string | null = null) {
+export async function getDeal(id: string, accountIds: string[] = [], scopeOwner: string | null = null, viewerId: string | null = null) {
   const { calendarEvent, document, mailThread } = await import("@/db/schema");
   const { currentHiddenFolders, documentFolderVisible } = await import("@/server/documents/folders");
   const [d] = await db
@@ -207,7 +213,7 @@ export async function getDeal(id: string, accountIds: string[] = [], scopeOwner:
     .where(and(eq(deal.id, id), isNull(deal.deletedAt), scopeOwner ? or(eq(client.ownerId, scopeOwner), eq(deal.ownerId, scopeOwner)) : undefined));
   if (!d) return null;
   const [tasks, events, docs, notes, timeline, threads] = await Promise.all([
-    db.select({ task, assigneeName: user.name }).from(task).leftJoin(user, eq(user.id, task.assigneeId)).where(eq(task.dealId, id)).orderBy(asc(task.status), sql`${task.dueAt} asc nulls last`),
+    db.select({ task, assigneeName: user.name }).from(task).leftJoin(user, eq(user.id, task.assigneeId)).where(and(eq(task.dealId, id), taskVisible(viewerId))).orderBy(asc(task.status), sql`${task.dueAt} asc nulls last`),
     db.select().from(calendarEvent).where(eq(calendarEvent.dealId, id)).orderBy(desc(calendarEvent.startAt)),
     db.select({ id: document.id, title: document.title, mime: document.mime, size: document.size, hasThumb: document.hasThumb, createdAt: document.createdAt })
       .from(document).where(and(eq(document.dealId, id), isNull(document.deletedAt), documentFolderVisible(await currentHiddenFolders()))).orderBy(desc(document.createdAt)),

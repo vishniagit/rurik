@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { client, deal, pipelineStage, task } from "@/db/schema";
+import { taskVisible } from "@/server/task-visible";
 
 /** Compact client context shown next to correspondence and inbox items. */
 export async function clientContext(clientId: string) {
@@ -18,7 +19,7 @@ export async function clientContext(clientId: string) {
       .innerJoin(pipelineStage, eq(pipelineStage.id, deal.stageId))
       .where(and(eq(deal.clientId, clientId), isNull(deal.deletedAt), eq(pipelineStage.kind, "open"))).limit(5),
     db.select({ id: task.id, title: task.title, dueAt: task.dueAt }).from(task)
-      .where(and(eq(task.clientId, clientId), eq(task.status, "open"))).orderBy(sql`${task.dueAt} asc nulls last`, asc(task.createdAt)).limit(5),
+      .where(and(eq(task.clientId, clientId), eq(task.status, "open"), taskVisible(null))).orderBy(sql`${task.dueAt} asc nulls last`, asc(task.createdAt)).limit(5),
   ]);
   return { id: clientId, ...c, deals, tasks: tasks.map((t) => ({ ...t, dueAt: t.dueAt?.toISOString() ?? null })) };
 }

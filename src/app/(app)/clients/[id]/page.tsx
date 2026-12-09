@@ -25,7 +25,7 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
   const me = await requireUser();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const c = await getClient(id, await ownerScope(me));
+  const c = await getClient(id, await ownerScope(me), me.id);
   if (!c) notFound();
   const [dd, users, stages, sources, clients, docs, threads, accounts] = await Promise.all([
     getSetting("dadata"),
@@ -38,7 +38,7 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
       me={{ id: me.id, role: me.role }}
       canLookup={!!dd.secret.apiKey}
       registry={{ director: c.director, directorPost: c.directorPost, okved: c.okved, status: c.registryStatus, checkedAt: iso(c.registryCheckedAt) }}
-      snapshot={<ClientSnapshot clientId={c.id}
+      snapshot={<ClientSnapshot clientId={c.id} viewerId={me.id}
         docs={docs.slice(0, 5).map((d) => ({ id: d.id, title: d.title, createdAt: d.createdAt.toISOString(), folderName: d.folderName }))}
         threads={threads.slice(0, 5).map((t) => ({ id: t.id, subject: t.subject, lastFrom: t.lastFrom, lastMessageAt: t.lastMessageAt.toISOString() }))} />}
       finance={<><CustomValues entity="client" values={c.custom} /><ClientConsulting clientId={c.id} meId={me.id} readOnly={me.role === "observer"} /><ClientFinance clientId={c.id} /></>}
@@ -62,7 +62,7 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
       }))}
       tasks={c.tasks.map(({ task: t, assigneeName }) => ({
         id: t.id, title: t.title, description: t.description, dueAt: iso(t.dueAt), dueHasTime: t.dueHasTime, priority: t.priority, status: t.status,
-        assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, recurrence: t.recurrence, assigneeName, clientName: c.name,
+        assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, recurrence: t.recurrence, isPrivate: t.isPrivate, assigneeName, clientName: c.name,
       }))}
       notes={c.notes.map(({ note: n, authorName }) => ({ id: n.id, body: n.body, pinned: n.pinned, source: n.source, createdBy: n.createdBy, authorName, createdAt: n.createdAt.toISOString() }))}
       timeline={c.timeline.map(({ activity: a, actorName }) => ({ id: a.id, type: a.type, summary: a.summary, refType: a.refType, refId: a.refId, actorName, createdAt: a.createdAt.toISOString() }))}

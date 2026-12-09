@@ -9,6 +9,7 @@ import {
   activity, assistantChat, billingDoc, calendarEvent, client, contact, deal, document, mailMessage, mailThread, note, pipelineStage, task, user,
   type AssistantMessage, type AssistantProposal,
 } from "@/db/schema";
+import { taskVisible } from "@/server/task-visible";
 import { anthropicClient } from "@/lib/integrations/anthropic";
 import { createMasker, passthrough, unmaskDeep, type Masker } from "@/lib/ai/mask";
 import { getSetting } from "@/lib/settings/store";
@@ -45,7 +46,7 @@ function buildTools(me: Me, accountIds: string[], status: AssistantStatus, propo
       inputSchema: z.object({ query: z.string().min(2).describe("Что искать: название компании, фамилия, ИНН, слово из документа") }),
       run: async ({ query }) => {
         status(`Ищу «${query}»`);
-        return out(await searchEverything(query, accountIds, scopeOwner, await hiddenFolderIds(me)));
+        return out(await searchEverything(query, accountIds, scopeOwner, await hiddenFolderIds(me), me.id));
       },
     }),
     betaZodTool({
@@ -61,7 +62,7 @@ function buildTools(me: Me, accountIds: string[], status: AssistantStatus, propo
           db.select({ id: deal.id, title: deal.title, amount: deal.amount, stage: pipelineStage.name, kind: pipelineStage.kind, expected: deal.expectedCloseDate })
             .from(deal).innerJoin(pipelineStage, eq(pipelineStage.id, deal.stageId)).where(and(eq(deal.clientId, clientId), isNull(deal.deletedAt))),
           db.select({ id: task.id, title: task.title, dueAt: task.dueAt, assignee: user.name }).from(task).leftJoin(user, eq(user.id, task.assigneeId))
-            .where(and(eq(task.clientId, clientId), eq(task.status, "open"))).orderBy(asc(task.dueAt)).limit(20),
+            .where(and(eq(task.clientId, clientId), eq(task.status, "open"), taskVisible(me.id))).orderBy(asc(task.dueAt)).limit(20),
           db.select({ type: activity.type, summary: activity.summary, at: activity.createdAt }).from(activity).where(eq(activity.clientId, clientId)).orderBy(desc(activity.createdAt)).limit(20),
           db.select({ body: note.body, at: note.createdAt }).from(note).where(eq(note.clientId, clientId)).orderBy(desc(note.pinned), desc(note.createdAt)).limit(8),
           db.select({ id: billingDoc.id, kind: billingDoc.kind, number: billingDoc.number, date: billingDoc.date, dueDate: billingDoc.dueDate, status: billingDoc.status, total: billingDoc.total, paid: billingDoc.paidTotal })
@@ -103,6 +104,7 @@ function buildTools(me: Me, accountIds: string[], status: AssistantStatus, propo
         status("Смотрю задачи");
         const where: SQL[] = [eq(task.status, "open")];
         if (mine) where.push(eq(task.assigneeId, me.id));
+        where.push(taskVisible(me.id));
         if (scopeOwner) where.push(sql`(${task.assigneeId} = ${me.id} or ${task.clientId} is null or ${task.clientId} in (select id from client where owner_id = ${scopeOwner}))`);
         const endOfDay = sql`(date_trunc('day', now() at time zone 'Europe/Moscow') + interval '1 day') at time zone 'Europe/Moscow'`;
         if (when === "overdue") where.push(lt(task.dueAt, new Date()));

@@ -70,6 +70,8 @@ export const taskFormSchema = z.object({
   assigneeId: z.preprocess((v) => (v === "" || v === "none" ? undefined : v), z.string().optional()),
   clientId: z.preprocess(blank, z.uuid().optional()),
   dealId: z.preprocess(blank, z.uuid().optional()),
+  /** «Личная»; absent = keep what the task has. */
+  personal: z.preprocess((v) => (v === undefined ? undefined : v === "true" || v === "on"), z.boolean().optional()),
 });
 
 export const noteFormSchema = z.object({

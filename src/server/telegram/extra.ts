@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte, ilike, isNull, lt, or, sql } from "drizzle-orm
 import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { db } from "@/db";
 import { activity, billingDoc, calendarEvent, client, contact, deal, note, pipelineStage, task } from "@/db/schema";
+import { taskVisible } from "@/server/task-visible";
 import { escHtml as esc } from "@/lib/html";
 import { redis } from "@/lib/redis";
 import { moscowToUtc } from "@/lib/validation/crm";
@@ -43,7 +44,7 @@ export async function clientSummary(u: BotUser, clientId: string) {
     db.select({ name: contact.name, phone: contact.phone, email: contact.email }).from(contact).where(eq(contact.clientId, clientId)).orderBy(desc(contact.isPrimary)).limit(3),
     db.select({ title: deal.title, amount: deal.amount, stage: pipelineStage.name }).from(deal).innerJoin(pipelineStage, eq(pipelineStage.id, deal.stageId))
       .where(and(eq(deal.clientId, clientId), isNull(deal.deletedAt), eq(pipelineStage.kind, "open"))).limit(5),
-    db.select({ title: task.title, dueAt: task.dueAt }).from(task).where(and(eq(task.clientId, clientId), eq(task.status, "open"))).orderBy(sql`${task.dueAt} asc nulls last`).limit(5),
+    db.select({ title: task.title, dueAt: task.dueAt }).from(task).where(and(eq(task.clientId, clientId), eq(task.status, "open"), taskVisible(u.userId))).orderBy(sql`${task.dueAt} asc nulls last`).limit(5),
     db.select({ sum: sql<string>`coalesce(sum(${billingDoc.total} - ${billingDoc.paidTotal}), 0)`, overdue: sql<string>`coalesce(sum(${billingDoc.total} - ${billingDoc.paidTotal}) filter (where ${billingDoc.dueDate} < ${today}), 0)` })
       .from(billingDoc).where(and(eq(billingDoc.clientId, clientId), eq(billingDoc.kind, "invoice"), isNull(billingDoc.deletedAt), sql`${billingDoc.status} in ('sent','partial')`)),
     db.select({ summary: activity.summary, at: activity.createdAt }).from(activity).where(eq(activity.clientId, clientId)).orderBy(desc(activity.createdAt)).limit(3),
@@ -188,7 +189,7 @@ export function registerExtra(b: Bot, me: Me) {
     const [cmd, id] = ctx.callbackQuery.data.split(":");
     const [t] = UUID.test(id) ? await db.select().from(task).where(eq(task.id, id)) : [];
     // Only the person responsible (or who set it, or an admin) may change a task from Telegram.
-    if (!t || (t.assigneeId !== u.userId && t.createdBy !== u.userId && u.role !== "admin")) return void ctx.answerCallbackQuery({ text: "Задача недоступна" });
+    if (!t || (t.isPrivate && t.assigneeId !== u.userId) || (t.assigneeId !== u.userId && t.createdBy !== u.userId && u.role !== "admin")) return void ctx.answerCallbackQuery({ text: "Задача недоступна" });
     let result: string;
     if (cmd === "td") {
       result = (await setTaskDone(t.id, true, u.userId)) ? "✅ Выполнено" : "Уже выполнена";

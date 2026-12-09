@@ -174,7 +174,7 @@ export async function automationsTick() {
   }
   for (const r of await rulesFor("task.overdue")) {
     const rows = await db.select({ id: task.id, clientId: task.clientId, dealId: task.dealId, dueAt: task.dueAt, assigneeId: task.assigneeId }).from(task)
-      .where(and(eq(task.status, "open"), lt(task.dueAt, new Date()), gt(task.dueAt, new Date(Date.now() - 30 * 86_400_000)),
+      .where(and(eq(task.status, "open"), eq(task.isPrivate, false), lt(task.dueAt, new Date()), gt(task.dueAt, new Date(Date.now() - 30 * 86_400_000)),
         // Tasks made by rules never trigger rules again (no chains).
         sql`coalesce(${task.description}, '') not like ${`${AUTO_TASK_NOTE}%`}`));
     for (const tk of rows) {

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useState, useTransition } from "react";
+import { useCallback, useId, useRef, useState, useTransition } from "react";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { IconCalendar, IconClients, IconDashboard, IconTasks } from "@/components/icons/ryurik-icons";
@@ -10,7 +10,9 @@ import { parseTaskText } from "@/lib/ru-date";
 import { saveEvent } from "@/server/calendar/actions";
 import { addNote, quickTask, saveTask } from "@/server/crm-actions";
 import { addDays, dayKey } from "./dates";
+import { IMPORTANCE, type Importance } from "./importance";
 import { Sheet } from "./sheet";
+import { appendTo, VoiceButton } from "./voice";
 
 type Opt = { id: string; name: string };
 
@@ -91,42 +93,65 @@ function useSubmit(onDone: () => void) {
   return { pending, error, run };
 }
 
+/** A field whose label row also has «Надиктовать». */
+function SpokenField({ label, children, onText }: { label: string; children: (id: string) => React.ReactNode; onText: (t: string) => void }) {
+  const id = useId();
+  return (
+    <div className="dm-field">
+      <div className="dm-field-head"><label htmlFor={id}>{label}</label><VoiceButton onText={onText} /></div>
+      {children(id)}
+    </div>
+  );
+}
+
 function TaskForm({ meId, users, clients, clientHere, onDone }: { meId: string; users: Opt[]; clients: Opt[]; clientHere: string; onDone: () => void }) {
   const { pending, error, run } = useSubmit(onDone);
   const [when, setWhen] = useState<"text" | "today" | "tomorrow" | "none">("text");
+  const [priority, setPriority] = useState<Importance>("normal");
+  const [personal, setPersonal] = useState(false);
+  const title = useRef<HTMLTextAreaElement>(null);
   const today = dayKey(new Date());
   return (
     <form className="grid gap-3.5" action={(fd) => {
       const text = String(fd.get("title") ?? "").trim();
-      const assignee = String(fd.get("assigneeId") ?? meId);
+      const assignee = personal ? meId : String(fd.get("assigneeId") ?? meId);
       const clientId = String(fd.get("clientId") ?? "");
       // Plain phrase for myself: the server also finds the client named in it («позвонить Ромашке завтра»).
-      if (when === "text" && assignee === meId && !clientId) return run(() => quickTask(text), "Задача создана");
+      if (when === "text" && assignee === meId && !clientId && !personal && priority === "normal") return run(() => quickTask(text), "Задача создана");
       const parsed = when === "text" ? parseTaskText(text) : { title: text, date: when === "today" ? today : when === "tomorrow" ? addDays(today, 1) : null, time: null };
       const out = new FormData();
       out.set("title", parsed.title || text);
       if (parsed.date) out.set("dueDate", parsed.date);
       if (parsed.time) out.set("dueTime", parsed.time);
-      out.set("priority", "normal");
+      out.set("priority", priority);
       out.set("assigneeId", assignee);
+      if (personal) out.set("personal", "true");
       if (clientId) out.set("clientId", clientId);
-      run(() => saveTask(null, out), assignee === meId ? "Задача создана" : "Поручение отправлено", assignee !== meId);
+      run(() => saveTask(null, out), personal ? "Личная задача создана" : assignee === meId ? "Задача создана" : "Поручение отправлено", assignee !== meId || personal);
     }}>
-      <label className="dm-field">
-        <span>Что сделать</span>
-        <textarea name="title" className="dm-input" required autoFocus rows={2} placeholder="Позвонить Иванову завтра в 15:00" />
-      </label>
+      <SpokenField label="Что сделать" onText={(t) => appendTo(title.current, t)}>
+        {(id) => <textarea ref={title} id={id} name="title" className="dm-input" required autoFocus rows={2} placeholder="Позвонить Иванову завтра в 15:00" />}
+      </SpokenField>
       <div className="dm-chips" role="group" aria-label="Срок" style={{ flexWrap: "wrap", margin: 0 }}>
         {([["text", "Срок из текста"], ["today", "Сегодня"], ["tomorrow", "Завтра"], ["none", "Без срока"]] as const).map(([k, l]) => (
           <button key={k} type="button" className="dm-chip" aria-pressed={when === k} onClick={() => setWhen(k)}>{l}</button>
         ))}
       </div>
-      <label className="dm-field">
-        <span>Кому</span>
-        <select name="assigneeId" className="dm-input" defaultValue={meId}>
-          {users.map((u) => <option key={u.id} value={u.id}>{u.id === meId ? `${u.name} (я)` : u.name}</option>)}
-        </select>
+      <div className="dm-seg" role="group" aria-label="Важность" style={{ margin: 0 }}>
+        {IMPORTANCE.map(([k, l]) => <button key={k} type="button" aria-pressed={priority === k} data-prio={k} onClick={() => setPriority(k)}>{l}</button>)}
+      </div>
+      <label className="dm-switch">
+        <input type="checkbox" checked={personal} onChange={(e) => setPersonal(e.target.checked)} />
+        <span><b>Личная</b><small>Видите только вы — ни команда, ни другие администраторы</small></span>
       </label>
+      {personal ? null : (
+        <label className="dm-field">
+          <span>Кому</span>
+          <select name="assigneeId" className="dm-input" defaultValue={meId}>
+            {users.map((u) => <option key={u.id} value={u.id}>{u.id === meId ? `${u.name} (я)` : u.name}</option>)}
+          </select>
+        </label>
+      )}
       <ClientSelect clients={clients} value={clientHere} />
       {error ? <p className="dm-error" role="alert">{error}</p> : null}
       <button type="submit" className="dm-button" data-primary disabled={pending}>{pending ? "Сохраняю…" : "Создать задачу"}</button>
@@ -136,6 +161,7 @@ function TaskForm({ meId, users, clients, clientHere, onDone }: { meId: string; 
 
 function EventForm({ clients, clientHere, onDone }: { clients: Opt[]; clientHere: string; onDone: () => void }) {
   const { pending, error, run } = useSubmit(onDone);
+  const title = useRef<HTMLInputElement>(null);
   const now = new Date();
   // The next whole hour in Moscow, within the working day.
   const h = Math.min(20, Math.max(8, Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Moscow", hour: "2-digit", hourCycle: "h23" }).format(now)) + 1));
@@ -147,7 +173,9 @@ function EventForm({ clients, clientHere, onDone }: { clients: Opt[]; clientHere
       fd.set("attendeeIds", "");
       run(() => saveEvent(null, fd), "Встреча добавлена");
     }}>
-      <label className="dm-field"><span>Название</span><input name="title" className="dm-input" required autoFocus placeholder="Встреча с клиентом" /></label>
+      <SpokenField label="Название" onText={(t) => appendTo(title.current, t)}>
+        {(id) => <input ref={title} id={id} name="title" className="dm-input" required autoFocus placeholder="Встреча с клиентом" />}
+      </SpokenField>
       <label className="dm-field"><span>Дата</span><input name="date" type="date" className="dm-input" required defaultValue={dayKey(now)} /></label>
       <div className="dm-pair">
         <label className="dm-field"><span>Начало</span><input name="start" type="time" className="dm-input" required defaultValue={`${pad(h)}:00`} /></label>
@@ -163,10 +191,13 @@ function EventForm({ clients, clientHere, onDone }: { clients: Opt[]; clientHere
 
 function NoteForm({ clients, clientHere, onDone }: { clients: Opt[]; clientHere: string; onDone: () => void }) {
   const { pending, error, run } = useSubmit(onDone);
+  const body = useRef<HTMLTextAreaElement>(null);
   return (
     <form className="grid gap-3.5" action={(fd) => run(() => addNote(fd), "Заметка сохранена")}>
       <ClientSelect clients={clients} value={clientHere} required />
-      <label className="dm-field"><span>Заметка</span><textarea name="body" className="dm-input" required autoFocus={!!clientHere} placeholder="О чём договорились, что важно помнить" /></label>
+      <SpokenField label="Заметка" onText={(t) => appendTo(body.current, t)}>
+        {(id) => <textarea ref={body} id={id} name="body" className="dm-input" required autoFocus={!!clientHere} placeholder="О чём договорились, что важно помнить" />}
+      </SpokenField>
       {error ? <p className="dm-error" role="alert">{error}</p> : null}
       <button type="submit" className="dm-button" data-primary disabled={pending}>{pending ? "Сохраняю…" : "Сохранить заметку"}</button>
     </form>

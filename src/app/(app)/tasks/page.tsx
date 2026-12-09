@@ -20,7 +20,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
         view={view} who={who} counts={counts} users={users} clients={clients} canEdit={me.role !== "observer"}
         rows={rows.map(({ task: t, assigneeName, clientName }) => ({
           id: t.id, title: t.title, description: t.description, dueAt: t.dueAt?.toISOString() ?? null, dueHasTime: t.dueHasTime,
-          priority: t.priority, status: t.status, assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, recurrence: t.recurrence, assigneeName, clientName,
+          priority: t.priority, status: t.status, assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, recurrence: t.recurrence, isPrivate: t.isPrivate, assigneeName, clientName,
         }))}
       />
     </div>

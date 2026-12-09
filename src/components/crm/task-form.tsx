@@ -13,6 +13,8 @@ export type TaskInitial = {
   id: string; title: string; description: string | null; dueAt: string | null; dueHasTime: boolean;
   priority: "low" | "normal" | "high"; assigneeId: string | null; clientId: string | null; dealId: string | null;
   recurrence?: "daily" | "weekdays" | "weekly" | "monthly" | null;
+  /** «Личная»: only its owner sees it; it stays theirs (set in the leader app). */
+  isPrivate?: boolean;
 };
 
 export function TaskFormDialog({ open, onOpenChange, initial, clients, users, defaultClientId, defaultDealId }: {
@@ -34,8 +36,12 @@ export function TaskFormDialog({ open, onOpenChange, initial, clients, users, de
             options={Object.entries(PRIORITIES).map(([v, p]) => ({ value: v, label: p.label }))} />
           <SelectField name="recurrence" label="Повторять" defaultValue={initial?.recurrence ?? "none"}
             options={[["none", "Не повторять"], ["daily", "Каждый день"], ["weekdays", "По будням"], ["weekly", "Каждую неделю"], ["monthly", "Каждый месяц"]].map(([v, l]) => ({ value: v, label: l }))} />
-          <SelectField name="assigneeId" label="Исполнитель" defaultValue={initial?.assigneeId ?? "none"}
-            options={[{ value: "none", label: "Я" }, ...users.map((u) => ({ value: u.id, label: u.name }))]} />
+          {initial?.isPrivate ? (
+            <p className="self-end pb-2 text-sm text-muted-foreground">Личная задача — видите только вы</p>
+          ) : (
+            <SelectField name="assigneeId" label="Исполнитель" defaultValue={initial?.assigneeId ?? "none"}
+              options={[{ value: "none", label: "Я" }, ...users.map((u) => ({ value: u.id, label: u.name }))]} />
+          )}
           <div className="sm:col-span-2"><ClientPicker optional options={clients} defaultValue={initial?.clientId ?? defaultClientId} /></div>
           <input type="hidden" name="dealId" value={initial?.dealId ?? defaultDealId ?? ""} />
           <TextField className="sm:col-span-2" multiline name="description" label="Подробности" defaultValue={initial?.description ?? ""} error={e.description} />

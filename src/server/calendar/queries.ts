@@ -2,10 +2,11 @@ import "server-only";
 import { and, asc, eq, gte, lt, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { calendarEvent, client, task, user } from "@/db/schema";
+import { taskVisible } from "@/server/task-visible";
 
 export async function listCalendar(from: Date, to: Date, who: "me" | "all" | string, meId: string) {
   const ew: SQL[] = [lt(calendarEvent.startAt, to), gte(calendarEvent.endAt, from)];
-  const tw: SQL[] = [eq(task.status, "open"), gte(task.dueAt, from), lt(task.dueAt, to)];
+  const tw: SQL[] = [eq(task.status, "open"), gte(task.dueAt, from), lt(task.dueAt, to), taskVisible(meId)];
   const uid = who === "me" ? meId : who !== "all" ? who : null;
   if (uid) {
     ew.push(sql`(${uid} = any(${calendarEvent.attendeeIds}) or ${calendarEvent.createdBy} = ${uid})`);

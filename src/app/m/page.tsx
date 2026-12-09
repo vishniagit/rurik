@@ -9,7 +9,7 @@ import { dashboardData, navCounts } from "@/server/dashboard";
 import { ownerScope } from "@/server/scope";
 import { dayEnd, dayKey, dayStart, dayTitle, dueBucket, hm } from "./dates";
 import { TaskRow } from "./task-row";
-import { leaderTasks, toMTask } from "./tasks-data";
+import { byImportance, leaderTasks, toMTask } from "./tasks-data";
 import { Card, Empty, Group, Row, Rows, Screen, type Tone } from "./ui";
 
 export const metadata: Metadata = { title: "Сегодня" };
@@ -29,7 +29,7 @@ export default async function TodayPage() {
     leaderTasks(me.id, "mine"), leaderTasks(me.id, "delegated"), listCalendar(dayStart(today), dayEnd(today), "me", me.id),
     billingSummary(scope), navCounts(me.id, me.role), dashboardData(me.id, scope),
   ]);
-  const myToday = mine.filter((r) => ["overdue", "today"].includes(dueBucket(r.task.dueAt, today)));
+  const myToday = mine.filter((r) => ["overdue", "today"].includes(dueBucket(r.task.dueAt, today))).sort(byImportance);
   const myOverdue = myToday.filter((r) => dueBucket(r.task.dueAt, today) === "overdue");
   const delegatedOverdue = delegated.filter((r) => dueBucket(r.task.dueAt, today) === "overdue");
   const meetings = day.events.filter(({ e }) => !e.allDay || dayKey(e.startAt) <= today);
@@ -73,14 +73,14 @@ export default async function TodayPage() {
 
       <Group label="Мои дела" count={myToday.length} action={{ href: "/m/tasks", label: "Все" }}>
         <Card>
-          {myToday.length ? <Rows>{myToday.slice(0, 8).map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, false)} canEdit />)}</Rows> : <Empty>На сегодня дел нет.</Empty>}
+          {myToday.length ? <Rows>{myToday.slice(0, 8).map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, false, me.id)} canEdit />)}</Rows> : <Empty>На сегодня дел нет.</Empty>}
         </Card>
       </Group>
 
       <Group label="Я поручил" count={delegated.length} action={{ href: "/m/tasks?seg=delegated", label: "Все" }}>
         <Card>
           {delegated.length ? (
-            <Rows>{[...delegatedOverdue, ...delegated.filter((r) => !delegatedOverdue.includes(r))].slice(0, 5).map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, true)} canEdit />)}</Rows>
+            <Rows>{[...delegatedOverdue, ...delegated.filter((r) => !delegatedOverdue.includes(r))].slice(0, 5).map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, true, me.id)} canEdit />)}</Rows>
           ) : <Empty>Открытых поручений нет. Поручить — кнопка «+» → «Кому».</Empty>}
         </Card>
       </Group>

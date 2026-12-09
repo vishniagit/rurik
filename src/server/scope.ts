@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { billingDoc, calendarEvent, client, deal, document, task } from "@/db/schema";
 import { getSetting } from "@/lib/settings/store";
 import { hiddenFolderIds } from "@/server/documents/folders";
+export { taskVisible } from "@/server/task-visible";
 
 /**
  * When «менеджер видит только своих клиентов» is on, managers are limited to clients they own
@@ -55,9 +56,11 @@ export async function dealInScope(me: { id: string; role: string }, dealId: stri
 }
 
 export async function taskInScope(me: { id: string; role: string }, taskId: string) {
+  const [t] = await db.select({ assigneeId: task.assigneeId, clientId: task.clientId, createdBy: task.createdBy, isPrivate: task.isPrivate }).from(task).where(eq(task.id, taskId));
+  // Someone else's personal task does not exist for this user, whatever their role.
+  if (t?.isPrivate && t.assigneeId !== me.id) return false;
   const owner = await ownerScope(me);
   if (!owner) return true;
-  const [t] = await db.select({ assigneeId: task.assigneeId, clientId: task.clientId, createdBy: task.createdBy }).from(task).where(eq(task.id, taskId));
   if (!t) return true;
   return t.assigneeId === me.id || t.createdBy === me.id || (await clientInScope(me, t.clientId));
 }

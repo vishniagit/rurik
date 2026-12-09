@@ -3,34 +3,34 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth/session";
 import { dayKey } from "../dates";
 import { TaskRow } from "../task-row";
-import { BUCKETS, byBucket, leaderTasks, toMTask } from "../tasks-data";
+import { BUCKETS, byBucket, leaderTasks, toMTask, type Seg } from "../tasks-data";
 import { Card, Group, Rows, Screen } from "../ui";
 
 export const metadata: Metadata = { title: "Задачи" };
 
-const SEGS = [["mine", "Мои"], ["delegated", "Я поручил"], ["team", "Команда"]] as const;
+const SEGS = [["mine", "Мои"], ["personal", "Личные"], ["delegated", "Я поручил"], ["team", "Команда"]] as const;
 
 /** Tasks by due day: mine, what I delegated (who and how late), or the whole team. */
 export default async function TasksPage({ searchParams }: PageProps<"/m/tasks">) {
   const me = await requireUser();
   const sp = await searchParams;
-  const seg = (SEGS.map((s) => s[0]) as string[]).includes(sp.seg as string) ? (sp.seg as "mine" | "delegated" | "team") : "mine";
+  const seg = (SEGS.map((s) => s[0]) as string[]).includes(sp.seg as string) ? (sp.seg as Seg) : "mine";
   const today = dayKey(new Date());
   const rows = await leaderTasks(me.id, seg);
   const groups = byBucket(rows, today);
   return (
-    <Screen title="Задачи" sub={seg === "delegated" ? "Что вы поручили команде — кому и какой срок" : seg === "team" ? "Открытые задачи всей команды" : undefined}>
+    <Screen title="Задачи" sub={seg === "delegated" ? "Что вы поручили команде — кому и какой срок" : seg === "team" ? "Открытые задачи всей команды" : seg === "personal" ? "Видите только вы — ни команда, ни другие администраторы" : undefined}>
       <nav className="dm-seg" aria-label="Чьи задачи">
         {SEGS.map(([k, l]) => <Link key={k} href={k === "mine" ? "/m/tasks" : `/m/tasks?seg=${k}`} aria-current={seg === k ? "page" : undefined}>{l}</Link>)}
       </nav>
       {rows.length === 0 ? (
-        <Card pad><p className="dm-note" style={{ color: "var(--dm-muted)" }}>{seg === "delegated" ? "Открытых поручений нет. Поручить задачу — «+» и выберите, кому." : "Открытых задач нет."}</p></Card>
+        <Card pad><p className="dm-note" style={{ color: "var(--dm-muted)" }}>{seg === "delegated" ? "Открытых поручений нет. Поручить задачу — «+» и выберите, кому." : seg === "personal" ? "Личных задач нет. Добавить — «+», переключатель «Личная»." : "Открытых задач нет."}</p></Card>
       ) : BUCKETS.map((b) => {
         const list = groups.get(b.id) ?? [];
         if (!list.length) return null;
         return (
           <Group key={b.id} label={b.label} count={list.length}>
-            <Card><Rows>{list.map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, seg !== "mine")} canEdit />)}</Rows></Card>
+            <Card><Rows>{list.map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, seg !== "mine" && seg !== "personal", me.id)} canEdit />)}</Rows></Card>
           </Group>
         );
       })}

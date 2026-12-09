@@ -111,6 +111,8 @@ export const task = pgTable(
     priority: text("priority").$type<"low" | "normal" | "high">().notNull().default("normal"),
     status: text("status").$type<"open" | "done">().notNull().default("open"),
     recurrence: text("recurrence").$type<"daily" | "weekdays" | "weekly" | "monthly">(),
+    /** «Личная»: seen only by its assignee, who is always its author (see taskVisible in server/scope.ts). */
+    isPrivate: boolean("is_private").notNull().default(false),
     assigneeId: text("assignee_id").references(() => user.id, { onDelete: "set null" }),
     clientId: uuid("client_id").references(() => client.id, { onDelete: "cascade" }),
     dealId: uuid("deal_id").references(() => deal.id, { onDelete: "set null" }),

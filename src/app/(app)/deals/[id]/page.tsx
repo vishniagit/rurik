@@ -25,7 +25,7 @@ export default async function DealPage({ params }: PageProps<"/deals/[id]">) {
   const me = await requireUser();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const d = await getDeal(id, await visibleAccountIds(me), await ownerScope(me));
+  const d = await getDeal(id, await visibleAccountIds(me), await ownerScope(me), me.id);
   if (!d) notFound();
   const [reasons, stages, users, clients, items, products, bdocs, company] = await Promise.all([
     dictionary("deal_loss_reason"),
@@ -53,7 +53,7 @@ export default async function DealPage({ params }: PageProps<"/deals/[id]">) {
       stages={stages.map((s) => ({ id: s.id, name: s.name, color: s.color }))}
       users={users} clients={clients}
       tasks={d.tasks.map(({ task: t, assigneeName }) => ({ id: t.id, title: t.title, description: t.description, dueAt: iso(t.dueAt), dueHasTime: t.dueHasTime, priority: t.priority,
-        status: t.status, assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, recurrence: t.recurrence, assigneeName, clientName: d.clientName }))}
+        status: t.status, assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, recurrence: t.recurrence, isPrivate: t.isPrivate, assigneeName, clientName: d.clientName }))}
       events={d.events.map((e) => ({ id: e.id, title: e.title, startAt: e.startAt.toISOString(), allDay: e.allDay, location: e.location }))}
       docs={d.docs.map((x) => ({ ...x, createdAt: x.createdAt.toISOString() }))}
       notes={d.notes.map(({ note: n, authorName }) => ({ id: n.id, body: n.body, authorName, createdAt: n.createdAt.toISOString() }))}

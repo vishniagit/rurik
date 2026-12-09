@@ -56,7 +56,7 @@ export async function reportsData(months = 6, scopeOwner: string | null = null) 
       group by 1 order by 1`),
     db.execute<{ name: string; n: number }>(sql`
       select u.name, count(*)::int n from task t join "user" u on u.id = t.assignee_id
-      where t.status = 'done' and t.completed_at >= date_trunc('month', now() at time zone 'Europe/Moscow') at time zone 'Europe/Moscow'
+      where t.status = 'done' and not t.is_private and t.completed_at >= date_trunc('month', now() at time zone 'Europe/Moscow') at time zone 'Europe/Moscow'
       group by u.name order by n desc limit 12`),
     db.execute<{ source: string; n: number }>(sql`
       select source, count(*)::int n from inbox_item

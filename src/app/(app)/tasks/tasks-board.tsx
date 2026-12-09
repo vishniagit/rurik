@@ -7,7 +7,7 @@ import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors,
   type DragEndEvent, type DragStartEvent,
 } from "@dnd-kit/core";
-import { CalendarClock, Circle, CircleCheck, Flag, GripVertical, Repeat } from "lucide-react";
+import { CalendarClock, Circle, CircleCheck, Flag, GripVertical, Lock, Repeat } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { moveTaskTo, toggleTask } from "@/server/crm-actions";
@@ -180,15 +180,19 @@ function CardBody({ t, done, onEdit, onDone, handle, lifted }: {
           {done ? <CircleCheck className="size-[18px]" /> : <Circle className="size-[18px]" />}
         </button>
       ) : <Circle className="mt-0.5 size-[18px] shrink-0 text-muted-foreground" aria-hidden />}
-      <button type="button" onClick={onEdit} className="min-w-0 flex-1 text-left outline-none focus-visible:underline">
-        <div className={cn("leading-snug", done && "text-muted-foreground line-through")}>{t.title}</div>
+      {/* As in TaskItem: the title button covers the block, the client link sits above it, not inside. */}
+      <div className="relative min-w-0 flex-1">
+        <button type="button" onClick={onEdit} className="block w-full text-left outline-none after:absolute after:inset-0 after:content-[''] focus-visible:underline">
+          <span className={cn("block leading-snug", done && "text-muted-foreground line-through")}>{t.title}</span>
+        </button>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
           {t.dueAt && t.dueHasTime ? <span className="inline-flex items-center gap-0.5"><CalendarClock className="size-3" />{timeOf(t.dueAt)}</span> : null}
           {t.recurrence ? <Repeat className="size-3" aria-label="Повторяется" /> : null}
           {t.priority === "high" ? <span className="inline-flex items-center gap-0.5 text-destructive"><Flag className="size-3" />Важно</span> : null}
-          {t.clientName && t.clientId ? <Link href={`/clients/${t.clientId}`} onClick={(e) => e.stopPropagation()} className="truncate hover:text-foreground hover:underline">{t.clientName}</Link> : null}
+          {t.isPrivate ? <Lock className="size-3" aria-label="Личная — видите только вы" /> : null}
+          {t.clientName && t.clientId ? <Link href={`/clients/${t.clientId}`} onPointerDown={(e) => e.stopPropagation()} className="relative z-10 truncate hover:text-foreground hover:underline">{t.clientName}</Link> : null}
         </div>
-      </button>
+      </div>
       {handle ? (
         <button type="button" {...handle} aria-label={`Перетащить: ${t.title}`} className="-mr-1 cursor-grab touch-none rounded p-0.5 text-muted-foreground/60 opacity-0 outline-none group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing max-sm:opacity-100">
           <GripVertical className="size-4" />

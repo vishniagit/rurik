@@ -22,9 +22,9 @@ export default async function ClientPage({ params }: PageProps<"/m/clients/[id]"
   const me = await requireUser();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const c = await getClient(id, await ownerScope(me));
+  const c = await getClient(id, await ownerScope(me), me.id);
   if (!c) notFound();
-  const s = await clientSnapshot(c.id);
+  const s = await clientSnapshot(c.id, me.id);
   const primary = c.contacts.find((x) => x.isPrimary) ?? c.contacts[0];
   const phone = c.phone ?? primary?.phone ?? null;
   const email = c.email ?? primary?.email ?? null;
