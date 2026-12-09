@@ -3,7 +3,9 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { listCalendar } from "@/server/calendar/queries";
-import { addDays, dayEnd, dayKey, dayStart, dayTitle, dueLabel, hm, weekStart } from "../dates";
+import { addDays, dayEnd, dayKey, dayStart, dayTitle, dueLabel, weekStart } from "../dates";
+import { EventRow } from "../event-row";
+import { toMEvent } from "../events-data";
 import { Card, Empty, Group, Row, Rows, Screen } from "../ui";
 
 export const metadata: Metadata = { title: "Календарь" };
@@ -53,11 +55,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/m/calen
         <Card>
           {events.length ? (
             <Rows inset>
-              {events.map(({ e, clientName }) => (
-                <Row key={e.id} title={e.title} lead={e.allDay ? "день" : hm(e.startAt)} leadTone={e.title.startsWith("Консультация") ? "accent" : undefined}
-                  sub={[clientName, e.location].filter(Boolean).join(" · ")} meta={e.allDay ? "весь день" : `до ${hm(e.endAt)}`}
-                  href={e.clientId ? `/m/clients/${e.clientId}` : undefined} chevron={!!e.clientId} testId={`m-event-${e.title}`} />
-              ))}
+              {events.map(({ e, clientName }) => <EventRow key={e.id} e={toMEvent(e, clientName)} canEdit />)}
             </Rows>
           ) : <Empty>{d === today ? "Сегодня встреч нет." : "Встреч нет."} Добавить — кнопка «+» → «Встреча».</Empty>}
         </Card>

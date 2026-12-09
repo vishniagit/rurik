@@ -1,6 +1,6 @@
 import "server-only";
 import { listTasks } from "@/server/crm";
-import { dueBucket, dueLabel } from "./dates";
+import { dayKey, dueBucket, dueLabel, hm } from "./dates";
 import { importanceRank, type Importance } from "./importance";
 import type { MTask } from "./task-row";
 
@@ -26,6 +26,8 @@ export function toMTask(r: Row, today: string, withAssignee: boolean, meId: stri
     due: dueLabel(t.dueAt, t.dueHasTime, today),
     priority: t.priority as Importance, personal: t.isPrivate,
     canPersonal: t.createdBy === meId && t.assigneeId === meId,
+    dueDate: t.dueAt ? dayKey(t.dueAt) : null, dueTime: t.dueAt && t.dueHasTime ? hm(t.dueAt) : null,
+    delegatedTo: t.assigneeId && t.assigneeId !== meId && !t.isPrivate ? r.assigneeName ?? "исполнитель" : null,
   };
 }
 
@@ -43,4 +45,19 @@ export function byBucket(rows: Row[], today: string) {
   for (const r of rows) m.get(dueBucket(r.task.dueAt, today))!.push(r);
   for (const list of m.values()) list.sort(byImportance);
   return m;
+}
+
+/** «Я поручил» and «Команда»: by person — who has the most overdue first; inside, by due date, then importance. */
+export function byPerson(rows: Row[], today: string) {
+  const m = new Map<string, { name: string; rows: Row[]; overdue: number }>();
+  for (const r of rows) {
+    const key = r.task.assigneeId ?? "";
+    const g = m.get(key) ?? { name: r.assigneeName ?? "Без исполнителя", rows: [], overdue: 0 };
+    g.rows.push(r);
+    if (dueBucket(r.task.dueAt, today) === "overdue") g.overdue++;
+    m.set(key, g);
+  }
+  const due = (r: Row) => (r.task.dueAt ? +r.task.dueAt : Number.MAX_SAFE_INTEGER);
+  for (const g of m.values()) g.rows.sort((a, b) => due(a) - due(b) || importanceRank(a.task.priority) - importanceRank(b.task.priority));
+  return [...m.entries()].map(([id, g]) => ({ id, ...g })).sort((a, b) => b.overdue - a.overdue || b.rows.length - a.rows.length || a.name.localeCompare(b.name, "ru"));
 }

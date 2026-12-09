@@ -5,9 +5,15 @@ import { buildId } from "@/lib/build-id";
 import { activeUsers, clientOptions } from "@/server/crm";
 import { VersionWatch } from "@/components/app/version-watch";
 import { Shell } from "./shell";
+import { TelegramBridge } from "./telegram-bridge";
 import "./leader.css";
 
-export const metadata: Metadata = { title: { default: "Руководитель", template: "%s · Руководитель" } };
+export const metadata: Metadata = {
+  title: { default: "Руководитель", template: "%s · Руководитель" },
+  // «На главный экран» from here installs the leader app (opens on «Сегодня»), not the full Рюрик.
+  manifest: "/leader.webmanifest",
+  appleWebApp: { capable: true, title: "Руководитель", statusBarStyle: "default" },
+};
 
 /**
  * «Рюрик · Руководитель»: the head of the firm's phone app on the same data as Рюрик (no copy, no sync to break).
@@ -22,6 +28,7 @@ export default async function LeaderLayout({ children }: LayoutProps<"/m">) {
       {children}
       <Shell meId={me.id} users={users.map((u) => ({ id: u.id, name: u.name }))} clients={clients} canEdit />
       <VersionWatch build={buildId()} />
+      <TelegramBridge />
     </div>
   );
 }

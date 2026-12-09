@@ -21,6 +21,7 @@ import { transcribe } from "./transcribe";
 import { EXTRA_COMMANDS, registerExtra } from "./extra";
 import { handleVoice, voiceButton } from "./voice";
 import { answerLogin, offerLogin } from "./login";
+import { registerMiniApp, syncMenuButtons } from "./miniapp";
 import { siteAddresses } from "@/server/network/addresses";
 
 let bot: Bot | null = null;
@@ -227,6 +228,7 @@ function buildBot(token: string, proxy: string | null) {
       await db.insert(telegramAccount).values({ userId: row.userId, chatId: ctx.chat.id, username: ctx.from?.username, firstName: ctx.from?.first_name })
         .onConflictDoUpdate({ target: telegramAccount.userId, set: { chatId: ctx.chat.id, username: ctx.from?.username, firstName: ctx.from?.first_name, linkedAt: new Date() } });
       await db.delete(telegramLinkCode).where(eq(telegramLinkCode.userId, row.userId));
+      await syncMenuButtons(ctx.api, row.userId).catch(() => undefined);
       const [u] = await db.select({ name: user.name }).from(user).where(eq(user.id, row.userId));
       // The link also opens the door to the web app, so the owner and (for invitations) the admins are told.
       const who = `${ctx.from?.first_name ?? ""}${ctx.from?.username ? ` (@${ctx.from.username})` : ""}`;
@@ -246,6 +248,7 @@ function buildBot(token: string, proxy: string | null) {
   b.command("help", async (ctx) => {
     const ai = await getSetting("ai");
     const ask = ai.value.enabled && !!ai.secret.apiKey && ai.value.assistantEnabled;
+    const admin = ctx.chat ? (await linkedUser(ctx.chat.id))?.role === "admin" : false;
     return void ctx.reply([
     "Что я умею:",
     "• Пришлите текст, голосовое, фото, документ или перешлите сообщение — я создам запись во «Входящих» и предложу клиента и действия.",
@@ -253,6 +256,7 @@ function buildBot(token: string, proxy: string | null) {
     "• /today — дела на сегодня, /week — на неделю",
     "• /client название — карточка клиента с кнопками «Задача» и «Заметка»",
     "• /debts — кто сколько должен, /chats — сообщения клиентов без ответа",
+    ...(admin ? ["• /app — приложение руководителя: сегодня, задачи, календарь, клиенты"] : []),
     "• 🎙 Голосом: «поставь задачу…», «напомни…», «запиши консультацию с … завтра в 11», «провёл консультацию с …, час, обсудили…», «заметка по …», «покажи клиента …», «что на сегодня», «кто должен», «подскажи…»",
     "• Уведомления о письмах, задачах и встречах настраиваются в профиле Рюрика.",
         ...(ask ? ["• ? вопрос (или /ask вопрос) — спросить помощника: «? кто должен больше всех», «? что с Ромашкой»"] : []),
@@ -282,6 +286,7 @@ function buildBot(token: string, proxy: string | null) {
 
   b.command("today", async (ctx) => ctx.reply(await todayText(me(ctx).userId), { parse_mode: "HTML" }));
   registerExtra(b, me);
+  registerMiniApp(b, me);
 
   b.callbackQuery(/^v:(ok|in|no):/, async (ctx) => {
     const u = me(ctx);
@@ -414,6 +419,7 @@ export async function syncTelegramBot() {
     { command: "ask", description: "Спросить помощника по базе" },
     { command: "help", description: "Что умеет бот" },
   ]).catch((e) => console.error("setMyCommands failed", e.message));
+  await syncMenuButtons(bot.api).catch((e) => console.error("menu buttons failed", (e as Error).message));
   void bot.start({ drop_pending_updates: false, allowed_updates: ["message", "callback_query"], onStart: (i) => console.log(`telegram: @${i.username} polling`) })
     .catch((e) => console.error("telegram polling stopped", e.message));
 }

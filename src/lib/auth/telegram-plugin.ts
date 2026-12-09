@@ -2,7 +2,7 @@ import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import QRCode from "qrcode";
-import { claimLogin, createLoginRequest, LOGIN_TTL, loginStatus } from "@/server/telegram/login";
+import { claimLogin, createLoginRequest, LOGIN_TTL, loginStatus, miniAppLogin } from "@/server/telegram/login";
 
 const COOKIE = "ryurik.tg_login";
 
@@ -15,7 +15,8 @@ async function pending(ctx: Ctx) {
 }
 
 /**
- * Sign-in confirmed in the team's Telegram bot. The final step is registered under «/sign-in/username» on purpose:
+ * Sign-in confirmed in the team's Telegram bot, or opened from its Mini App. The final step is registered under
+ * «/sign-in/username» on purpose:
  * the twoFactor plugin guards that path, so people with two-factor login are still asked for their code.
  * (The username plugin, which owns that path, is not used.)
  */
@@ -40,8 +41,11 @@ export const telegramLogin = () => ({
       return ctx.json({ status: p ? await loginStatus(p.id, p.secret) : "expired" });
     }),
     telegramSignIn: createAuthEndpoint("/sign-in/username", { method: "POST", requireHeaders: true }, async (ctx) => {
-      const p = await pending(ctx);
-      const userId = p ? await claimLogin(p.id, p.secret) : null;
+      // Two ways in, both under this path (two-factor still applies): launch data of the Telegram Mini App,
+      // or the number confirmed in the bot (signed cookie from /telegram-login/start).
+      const initData = typeof (ctx.body as { initData?: unknown } | undefined)?.initData === "string" ? (ctx.body as { initData: string }).initData : null;
+      const p = initData ? null : await pending(ctx);
+      const userId = initData ? await miniAppLogin(initData) : p ? await claimLogin(p.id, p.secret) : null;
       const user = userId ? await ctx.context.internalAdapter.findUserById(userId) : null;
       if (!user || (user as { banned?: boolean }).banned) throw new APIError("UNAUTHORIZED", { message: "Вход не подтверждён. Начните заново." });
       const session = await ctx.context.internalAdapter.createSession(user.id);
@@ -50,7 +54,7 @@ export const telegramLogin = () => ({
       ctx.setCookie(COOKIE, "", { path: "/", maxAge: 0 });
       const { audit } = await import("@/server/activity");
       // Recorded before a possible two-factor step: it says the bot confirmed, not that a session exists.
-      await audit(user.id, "auth.telegram_confirmed", "user", user.id, {});
+      await audit(user.id, initData ? "auth.telegram_miniapp" : "auth.telegram_confirmed", "user", user.id, {});
       return ctx.json({ ok: true });
     }),
   },

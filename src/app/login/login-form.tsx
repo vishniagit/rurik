@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Send, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { authClient } from "@/lib/auth/client";
 import { loginErrorMessage } from "@/lib/auth/messages";
+import { forgetTelegramLaunch, telegramLaunch } from "@/lib/telegram/webapp";
 import { TelegramStep } from "./telegram-step";
+
+const noSubscribe = () => () => {};
 
 export function LoginForm({ next, telegram }: { next: string; telegram: boolean }) {
   const router = useRouter();
@@ -23,6 +26,25 @@ export function LoginForm({ next, telegram }: { next: string; telegram: boolean 
   }, [router, next]);
   const twoFactor = useCallback(() => setStep("totp"), []);
   const back = useCallback(() => { setError(null); setStep("password"); }, []);
+
+  // Opened from the Telegram Mini App: sign in with its launch data (once — each launch string works one time).
+  const hasLaunch = useSyncExternalStore(noSubscribe, () => !!telegramLaunch(), () => false);
+  const [miniDone, setMiniDone] = useState(false);
+  const tried = useRef(false);
+  useEffect(() => {
+    if (!hasLaunch || tried.current) return;
+    tried.current = true;
+    void (async () => {
+      const res = await fetch("/api/auth/sign-in/username", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initData: telegramLaunch()?.initData ?? "" }), cache: "no-store" }).catch(() => null);
+      const data = (await res?.json().catch(() => ({}))) as { twoFactorRedirect?: boolean } | undefined;
+      setMiniDone(true);
+      if (res?.ok && data?.twoFactorRedirect) return twoFactor();
+      if (res?.ok) return done();
+      forgetTelegramLaunch();
+      setError(res?.status === 429 ? "Слишком много попыток. Подождите минуту." : "Telegram не подтвердил вход. Закройте приложение и откройте его снова из бота — или войдите по паролю.");
+    })();
+  }, [hasLaunch, done, twoFactor]);
+  const miniApp = hasLaunch && !miniDone;
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -64,7 +86,10 @@ export function LoginForm({ next, telegram }: { next: string; telegram: boolean 
     });
   }
 
-  if (step === "telegram") return <TelegramStep onDone={done} onTwoFactor={twoFactor} onBack={back} />;
+  if (miniApp) {
+    return <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Loader2 className="size-4 animate-spin" />Входим через Telegram…</p>;
+  }
+    if (step === "telegram") return <TelegramStep onDone={done} onTwoFactor={twoFactor} onBack={back} />;
 
   if (step !== "password") {
     return (

@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 const GROUPS: { title: string; admin?: boolean; items: { href: string; label: string }[] }[] = [
   { title: "Личное", items: [{ href: "/settings", label: "Профиль" }, { href: "/settings/security", label: "Безопасность" }] },
-  { title: "Команда", admin: true, items: [{ href: "/settings/users", label: "Пользователи" }] },
+  { title: "Команда", admin: true, items: [{ href: "/settings/users", label: "Пользователи" }, { href: "/settings/leader", label: "Приложение руководителя" }] },
   {
     title: "Подключения", admin: true,
     items: [

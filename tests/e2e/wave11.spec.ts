@@ -69,8 +69,9 @@ test("leader app: tasks from a phrase, delegation, done and moved; meetings; not
   await expect(page.getByText("Поручение отправлено")).toBeVisible();
   await page.getByRole("link", { name: "Я поручил" }).click();
   await expect(page).toHaveURL(/seg=delegated/);
-  const delegated = page.getByTestId("m-task-Подготовить сверку для руководителя");
-  await expect(delegated).toContainText("Пётр Поручений · ООО Руководящая Линия");
+  // Grouped by person: the colleague's name heads the group, the row shows the client.
+  const delegated = page.getByRole("region", { name: "Пётр Поручений" }).getByTestId("m-task-Подготовить сверку для руководителя");
+  await expect(delegated).toContainText("ООО Руководящая Линия");
   await expect(delegated).toContainText("сегодня");
   // Not among my own.
   await page.getByRole("link", { name: "Мои", exact: true }).click();
@@ -121,7 +122,7 @@ test("leader app is linked from the user menu for administrators", async ({ page
   await page.getByRole("button", { name: /Админ Тестов/ }).first().click();
   await page.getByRole("menuitem", { name: "Приложение руководителя" }).click();
   await expect(page).toHaveURL(/\/m$/);
-  await expect(page.getByRole("link", { name: "Полная версия" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Полная версия", exact: true })).toBeVisible();
 });
 
 test("leader app: personal tasks are seen by nobody else (not even another admin); importance orders the day; voice fills the field", async ({ page }) => {

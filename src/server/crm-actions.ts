@@ -360,6 +360,50 @@ export async function quickTask(text: string): Promise<CrmResult> {
   return { ok: true, message: `Задача создана${when}${r.clientName ? ` · ${r.clientName}` : ""}` };
 }
 
+/** Title and due day/time from the leader app's task sheet (a recurring task keeps its series on schedule). */
+export async function editTaskBasics(id: string, d: { title: string; date: string | null; time: string | null }): Promise<CrmResult> {
+  const me = await requireWriter();
+  const title = (d.title ?? "").trim();
+  if (!/^[0-9a-f-]{36}$/.test(id)) return { ok: false, error: "Неверные данные" };
+  if (title.length < 1 || title.length > 300) return { ok: false, error: "Напишите, что сделать" };
+  if ((d.date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(d.date)) || (d.time !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(d.time))) return { ok: false, error: "Проверьте дату и время" };
+  if (!(await taskInScope(me, id))) return { ok: false, error: "Нет доступа к этой задаче" };
+  const [t] = await db.select().from(task).where(eq(task.id, id));
+  if (!t || t.status !== "open") return { ok: false, error: "Задача уже закрыта" };
+  if (t.recurrence && !d.date) return { ok: false, error: "У повторяющейся задачи должен быть срок" };
+  const dueAt = d.date ? moscowToUtc(d.date, d.time ?? "23:59") : null;
+  const dueHasTime = !!(d.date && d.time);
+  const moved = +(dueAt ?? 0) !== +(t.dueAt ?? 0) || dueHasTime !== t.dueHasTime;
+  if (title !== t.title) await db.update(task).set({ title }).where(eq(task.id, id));
+  if (moved && t.recurrence && dueAt) {
+    const { postponeTask } = await import("@/server/tasks");
+    await postponeTask(id, dueAt, dueHasTime);
+  } else if (moved) {
+    await db.update(task).set({ dueAt, dueHasTime, remindedAt: null }).where(eq(task.id, id));
+  }
+  revalidateCrm(t.clientId);
+  revalidatePath("/calendar");
+  revalidatePath("/dashboard");
+  return { ok: true, message: "Задача сохранена" };
+}
+
+/** «Напомнить» about a delegated task: a nudge to the assignee in Рюрик, push and Telegram — at most once an hour per task. */
+export async function nudgeTask(id: string): Promise<CrmResult> {
+  const me = await requireWriter();
+  if (!/^[0-9a-f-]{36}$/.test(id)) return { ok: false, error: "Неверные данные" };
+  if (!(await taskInScope(me, id))) return { ok: false, error: "Нет доступа к этой задаче" };
+  const [t] = await db.select({ title: task.title, assigneeId: task.assigneeId, status: task.status, isPrivate: task.isPrivate, dueAt: task.dueAt, dueHasTime: task.dueHasTime }).from(task).where(eq(task.id, id));
+  if (!t || t.status !== "open") return { ok: false, error: "Задача уже закрыта" };
+  if (!t.assigneeId || t.assigneeId === me.id || t.isPrivate) return { ok: false, error: "Напомнить можно только о задаче, поручённой другому" };
+  const { redis } = await import("@/lib/redis");
+  if ((await redis().set(`ryurik:nudge:${id}`, String(Date.now()), "EX", 3600, "NX")) !== "OK") return { ok: false, error: "Уже напомнили — повторить можно через час" };
+  const { notifyUsers } = await import("@/server/notify");
+  const when = t.dueAt ? `\nСрок: ${new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", day: "numeric", month: "long", ...(t.dueHasTime ? { hour: "2-digit", minute: "2-digit" } : {}) }).format(t.dueAt)}` : "";
+  const n = await notifyUsers([t.assigneeId], "assigned", `🔔 ${escHtml(me.name)} напоминает о задаче: <b>${escHtml(t.title)}</b>${when}`, "/tasks");
+  await audit(me.id, "task.nudge", "task", id, {});
+  return { ok: true, message: n ? "Напомнили — в Рюрике и в Telegram" : "Напомнили в Рюрике" };
+}
+
 export async function deleteTask(id: string): Promise<CrmResult> {
   const me = await requireWriter();
   if (!(await taskInScope(me, id))) return { ok: false, error: "Нет доступа к этому клиенту" };

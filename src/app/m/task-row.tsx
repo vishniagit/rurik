@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
-import { Check, Flag, Lock } from "lucide-react";
+import { Bell, Check, Flag, Lock, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { moveTaskTo, setTaskMeta, toggleTask } from "@/server/crm-actions";
+import { deleteTask, editTaskBasics, moveTaskTo, nudgeTask, setTaskMeta, toggleTask } from "@/server/crm-actions";
+import { tgHaptic } from "@/lib/telegram/webapp";
 import { addDays, dayKey } from "./dates";
 import { IMPORTANCE, type Importance } from "./importance";
 import { Sheet } from "./sheet";
@@ -15,6 +16,10 @@ export type MTask = {
   priority: Importance; personal: boolean;
   /** Only a task I set myself (and that is mine) can become personal. */
   canPersonal: boolean;
+  /** Due day (Moscow) and time, for editing. */
+  dueDate: string | null; dueTime: string | null;
+  /** Name of the person it is assigned to, when that is someone else — «Напомнить» is offered then. */
+  delegatedTo: string | null;
 };
 
 /** A task in the leader app: the circle finishes it (with «Вернуть»), the title opens importance, «личная» and moves. */
@@ -23,10 +28,12 @@ export function TaskRow({ t, canEdit }: { t: MTask; canEdit: boolean }) {
   const [, start] = useTransition();
   const [done, setDone] = useState(false);
   const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
+  const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
+  const close = useCallback(() => { setOpen(false); setMode("view"); }, []);
 
   const finish = () => {
     setDone(true);
+    tgHaptic("success");
     start(async () => {
       const r = await toggleTask(t.id, true);
       if (!r.ok) { setDone(false); toast.error(r.error ?? "Не удалось отметить"); return; }
@@ -41,7 +48,7 @@ export function TaskRow({ t, canEdit }: { t: MTask; canEdit: boolean }) {
       router.refresh();
     });
   };
-  const move = (date: string | null, label: string) => { setOpen(false); act(async () => { const r = await moveTaskTo(t.id, date); return { ...r, message: `Перенесено: ${label}` }; }, `Перенесено: ${label}`); };
+  const move = (date: string | null, label: string) => { close(); act(async () => { const r = await moveTaskTo(t.id, date); return { ...r, message: `Перенесено: ${label}` }; }, `Перенесено: ${label}`); };
   const today = dayKey(new Date());
 
   return (
@@ -62,35 +69,85 @@ export function TaskRow({ t, canEdit }: { t: MTask; canEdit: boolean }) {
         ) : null}
       </span>
       <span className="dm-row-meta" data-tone={t.due.overdue ? "danger" : undefined}>{t.due.text}</span>
-      <Sheet open={open} title={t.title} onClose={close}>
-        <p className="dm-hint" style={{ margin: 0 }}>{[t.personal ? "Личная — видите только вы" : null, t.sub, t.due.text].filter(Boolean).join(" · ")}</p>
-        {canEdit ? (
+      <Sheet open={open} title={mode === "edit" ? "Изменить задачу" : t.title} onClose={close}>
+        {mode === "edit" ? (
+          <EditTask t={t} onDone={(saved) => { if (saved) { close(); router.refresh(); } else setMode("view"); }} />
+        ) : mode === "delete" ? (
           <>
-            <div className="dm-group-label">Важность</div>
-            <div className="dm-seg" role="group" aria-label="Важность" style={{ margin: 0 }}>
-              {IMPORTANCE.map(([k, l]) => (
-                <button key={k} type="button" aria-pressed={t.priority === k} data-prio={k}
-                  onClick={() => { if (k !== t.priority) { setOpen(false); act(() => setTaskMeta(t.id, { priority: k }), "Важность изменена"); } }}>{l}</button>
-              ))}
-            </div>
-            {t.canPersonal || t.personal ? (
-              <label className="dm-switch">
-                <input type="checkbox" checked={t.personal} onChange={(e) => { setOpen(false); act(() => setTaskMeta(t.id, { personal: e.target.checked }), "Сохранено"); }} />
-                <span><b>Личная</b><small>Видите только вы — ни команда, ни другие администраторы</small></span>
-              </label>
-            ) : null}
-            <div className="dm-group-label">Перенести</div>
-            <div className="dm-chips" style={{ flexWrap: "wrap", margin: 0 }}>
-              <button type="button" className="dm-chip" onClick={() => move(today, "сегодня")}>Сегодня</button>
-              <button type="button" className="dm-chip" onClick={() => move(addDays(today, 1), "завтра")}>Завтра</button>
-              <button type="button" className="dm-chip" onClick={() => move(addDays(today, 7), "через неделю")}>Через неделю</button>
-              {t.recurring ? null : <button type="button" className="dm-chip" onClick={() => move(null, "без срока")}>Без срока</button>}
-            </div>
-            <button type="button" className="dm-button" data-primary onClick={() => { setOpen(false); finish(); }}>Выполнено</button>
+            <p className="dm-note" style={{ margin: 0 }}>Удалить задачу «{t.title}»? Вернуть её будет нельзя.</p>
+            <button type="button" className="dm-button" data-danger onClick={() => { close(); act(() => deleteTask(t.id), "Задача удалена"); }}>Удалить</button>
+            <button type="button" className="dm-button" onClick={() => setMode("view")}>Отмена</button>
           </>
-        ) : null}
-        {t.clientId ? <Link className="dm-button" href={`/m/clients/${t.clientId}`} onClick={close}>Открыть клиента</Link> : null}
+        ) : (
+          <>
+            <p className="dm-hint" style={{ margin: 0 }}>{[t.personal ? "Личная — видите только вы" : null, t.sub, t.due.text].filter(Boolean).join(" · ")}</p>
+            {canEdit ? (
+              <>
+                <div className="dm-group-label">Важность</div>
+                <div className="dm-seg" role="group" aria-label="Важность" style={{ margin: 0 }}>
+                  {IMPORTANCE.map(([k, l]) => (
+                    <button key={k} type="button" aria-pressed={t.priority === k} data-prio={k}
+                      onClick={() => { if (k !== t.priority) { close(); act(() => setTaskMeta(t.id, { priority: k }), "Важность изменена"); } }}>{l}</button>
+                  ))}
+                </div>
+                {t.canPersonal || t.personal ? (
+                  <label className="dm-switch">
+                    <input type="checkbox" checked={t.personal} onChange={(e) => { close(); act(() => setTaskMeta(t.id, { personal: e.target.checked }), "Сохранено"); }} />
+                    <span><b>Личная</b><small>Видите только вы — ни команда, ни другие администраторы</small></span>
+                  </label>
+                ) : null}
+                <div className="dm-group-label">Перенести</div>
+                <div className="dm-chips" style={{ flexWrap: "wrap", margin: 0 }}>
+                  <button type="button" className="dm-chip" onClick={() => move(today, "сегодня")}>Сегодня</button>
+                  <button type="button" className="dm-chip" onClick={() => move(addDays(today, 1), "завтра")}>Завтра</button>
+                  <button type="button" className="dm-chip" onClick={() => move(addDays(today, 7), "через неделю")}>Через неделю</button>
+                  {t.recurring ? null : <button type="button" className="dm-chip" onClick={() => move(null, "без срока")}>Без срока</button>}
+                </div>
+                <button type="button" className="dm-button" data-primary onClick={() => { close(); finish(); }}>Выполнено</button>
+                {t.delegatedTo ? (
+                  <button type="button" className="dm-button" onClick={() => { close(); act(() => nudgeTask(t.id), "Напомнили"); }}><Bell aria-hidden />Напомнить: {t.delegatedTo}</button>
+                ) : null}
+                <div className="dm-sheet-row">
+                  <button type="button" className="dm-button" onClick={() => setMode("edit")}><Pencil aria-hidden />Изменить</button>
+                  <button type="button" className="dm-button" data-danger-text onClick={() => setMode("delete")}><Trash2 aria-hidden />Удалить</button>
+                </div>
+              </>
+            ) : null}
+            {t.clientId ? <Link className="dm-button" href={`/m/clients/${t.clientId}`} onClick={close}>Открыть клиента</Link> : null}
+          </>
+        )}
       </Sheet>
     </li>
+  );
+}
+
+/** Title, day and time of a task. */
+function EditTask({ t, onDone }: { t: MTask; onDone: (saved: boolean) => void }) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const date = String(f.get("date") ?? "") || null;
+    const time = String(f.get("time") ?? "") || null;
+    start(async () => {
+      const r = await editTaskBasics(t.id, { title: String(f.get("title") ?? ""), date, time: date ? time : null });
+      if (!r.ok) return setError(r.error ?? "Не удалось сохранить");
+      toast.success(r.message ?? "Задача сохранена");
+      onDone(true);
+    });
+  };
+  return (
+    <form className="grid gap-3.5" onSubmit={submit}>
+      <label className="dm-field"><span>Что сделать</span><input className="dm-input" name="title" defaultValue={t.title} required maxLength={300} /></label>
+      <div className="dm-sheet-row">
+        <label className="dm-field"><span>День</span><input className="dm-input" type="date" name="date" defaultValue={t.dueDate ?? ""} required={t.recurring} /></label>
+        <label className="dm-field"><span>Время</span><input className="dm-input" type="time" name="time" defaultValue={t.dueTime ?? ""} /></label>
+      </div>
+      {t.recurring ? <p className="dm-hint" style={{ margin: 0 }}>Задача повторяется: перенесётся только этот раз, график повторов не изменится.</p> : null}
+      {error ? <p className="dm-error" role="alert">{error}</p> : null}
+      <button type="submit" className="dm-button" data-primary disabled={pending}>Сохранить</button>
+      <button type="button" className="dm-button" onClick={() => onDone(false)}>Отмена</button>
+    </form>
   );
 }

@@ -8,6 +8,8 @@ import { listCalendar } from "@/server/calendar/queries";
 import { dashboardData, navCounts } from "@/server/dashboard";
 import { ownerScope } from "@/server/scope";
 import { dayEnd, dayKey, dayStart, dayTitle, dueBucket, hm } from "./dates";
+import { EventRow } from "./event-row";
+import { toMEvent } from "./events-data";
 import { TaskRow } from "./task-row";
 import { byImportance, leaderTasks, toMTask } from "./tasks-data";
 import { Card, Empty, Group, Row, Rows, Screen, type Tone } from "./ui";
@@ -62,10 +64,7 @@ export default async function TodayPage() {
         <Card>
           {meetings.length ? (
             <Rows inset>
-              {meetings.map(({ e, clientName }) => (
-                <Row key={e.id} title={e.title} sub={[clientName, e.location].filter(Boolean).join(" · ")} lead={e.allDay ? "день" : hm(e.startAt)}
-                  leadTone={next?.e.id === e.id ? "accent" : undefined} meta={e.allDay ? undefined : `до ${hm(e.endAt)}`} />
-              ))}
+              {meetings.map(({ e, clientName }) => <EventRow key={e.id} e={toMEvent(e, clientName)} canEdit accent={next?.e.id === e.id} />)}
             </Rows>
           ) : <Empty>Встреч сегодня нет.</Empty>}
         </Card>

@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useId, useRef, useState, useTransition } from "react";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { IconCalendar, IconClients, IconDashboard, IconTasks } from "@/components/icons/ryurik-icons";
 import { parseTaskText } from "@/lib/ru-date";
 import { saveEvent } from "@/server/calendar/actions";
-import { addNote, quickTask, saveTask } from "@/server/crm-actions";
+import { addNote, quickTask, saveClient, saveTask } from "@/server/crm-actions";
 import { addDays, dayKey } from "./dates";
 import { IMPORTANCE, type Importance } from "./importance";
 import { Sheet } from "./sheet";
@@ -26,17 +26,26 @@ const TABS = [
 /** Bottom bar with the four sections and the «+» button (task, meeting, note) — on every screen of the app. */
 export function Shell({ meId, users, clients, canEdit }: { meId: string; users: Opt[]; clients: Opt[]; canEdit: boolean }) {
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
+  const router = useRouter();
+  // Shortcuts of the installed app (long press on its icon) open the sheet: /m?add=task, /m?add=event.
+  const asked = useSearchParams().get("add");
+  const askedKind = canEdit && (KINDS as readonly (string | null)[]).includes(asked) ? (asked as Kind) : null;
+  const [opened, setOpened] = useState(false);
+  const open = opened || !!askedKind;
+  const close = useCallback(() => {
+    setOpened(false);
+    if (askedKind) router.replace(pathname);
+  }, [askedKind, router, pathname]);
   const active = (href: string) => (href === "/m" ? pathname === "/m" : pathname.startsWith(href));
   // A client card preselects its client in the «+» sheet.
   const clientHere = /^\/m\/clients\/([0-9a-f-]{36})/.exec(pathname)?.[1] ?? "";
   return (
     <>
       {canEdit ? (
-        <button type="button" className="dm-fab" aria-label="Добавить: задачу, встречу или заметку" onClick={() => setOpen(true)}><Plus /></button>
+        <button type="button" className="dm-fab" aria-label="Добавить: задачу, встречу, заметку или клиента" onClick={() => setOpened(true)}><Plus /></button>
       ) : null}
       <nav className="dm-nav" aria-label="Разделы">
+        <p className="dm-nav-brand">Рюрик<small>Руководитель</small></p>
         <div className="dm-nav-in">
           {TABS.map((t) => (
             <Link key={t.href} href={t.href} aria-current={active(t.href) ? "page" : undefined}>
@@ -44,26 +53,31 @@ export function Shell({ meId, users, clients, canEdit }: { meId: string; users: 
             </Link>
           ))}
         </div>
+        <div className="dm-nav-foot"><Link href="/dashboard">Полная версия Рюрика</Link></div>
       </nav>
       <Sheet open={open} title="Добавить" onClose={close}>
-        {open ? <AddForms meId={meId} users={users} clients={clients} clientHere={clientHere} onDone={close} /> : null}
+        {open ? <AddForms first={askedKind ?? "task"} meId={meId} users={users} clients={clients} clientHere={clientHere} onDone={close} /> : null}
       </Sheet>
     </>
   );
 }
 
-function AddForms({ meId, users, clients, clientHere, onDone }: { meId: string; users: Opt[]; clients: Opt[]; clientHere: string; onDone: () => void }) {
-  const [kind, setKind] = useState<"task" | "event" | "note">("task");
+const KINDS = ["task", "event", "note", "client"] as const;
+type Kind = (typeof KINDS)[number];
+
+function AddForms({ first, meId, users, clients, clientHere, onDone }: { first: Kind; meId: string; users: Opt[]; clients: Opt[]; clientHere: string; onDone: () => void }) {
+  const [kind, setKind] = useState<Kind>(first);
   return (
     <>
       <div className="dm-seg" role="group" aria-label="Что добавить">
-        {([["task", "Задача"], ["event", "Встреча"], ["note", "Заметка"]] as const).map(([k, l]) => (
+        {([["task", "Задача"], ["event", "Встреча"], ["note", "Заметка"], ["client", "Клиент"]] as const).map(([k, l]) => (
           <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>
         ))}
       </div>
       {kind === "task" ? <TaskForm meId={meId} users={users} clients={clients} clientHere={clientHere} onDone={onDone} />
         : kind === "event" ? <EventForm clients={clients} clientHere={clientHere} onDone={onDone} />
-          : <NoteForm clients={clients} clientHere={clientHere} onDone={onDone} />}
+          : kind === "note" ? <NoteForm clients={clients} clientHere={clientHere} onDone={onDone} />
+            : <ClientForm onDone={onDone} />}
     </>
   );
 }
@@ -82,13 +96,13 @@ function useSubmit(onDone: () => void) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const run = (fn: () => Promise<{ ok: boolean; message?: string; error?: string; fieldErrors?: Record<string, string | undefined> }>, success: string, override = false) => start(async () => {
+  const run = <T,>(fn: () => Promise<{ ok: boolean; message?: string; error?: string; fieldErrors?: Record<string, string | undefined>; data?: T }>, success: string, override = false, then?: (data: T | undefined) => void) => start(async () => {
     setError(null);
     const r = await fn();
     if (!r.ok) { setError(r.error ?? Object.values(r.fieldErrors ?? {}).filter(Boolean)[0] ?? "Не получилось"); return; }
     toast.success(override ? success : r.message ?? success);
     onDone();
-    router.refresh();
+    if (then) then(r.data); else router.refresh();
   });
   return { pending, error, run };
 }
@@ -200,6 +214,34 @@ function NoteForm({ clients, clientHere, onDone }: { clients: Opt[]; clientHere:
       </SpokenField>
       {error ? <p className="dm-error" role="alert">{error}</p> : null}
       <button type="submit" className="dm-button" data-primary disabled={pending}>{pending ? "Сохраняю…" : "Сохранить заметку"}</button>
+    </form>
+  );
+}
+
+/** A new client in a few fields (a lead); the rest is filled in later in the full version. */
+function ClientForm({ onDone }: { onDone: () => void }) {
+  const router = useRouter();
+  const { pending, error, run } = useSubmit(onDone);
+  const [kind, setKind] = useState<"company" | "person">("company");
+  const name = useRef<HTMLInputElement>(null);
+  return (
+    <form className="grid gap-3.5" action={(fd) => {
+      fd.set("kind", kind);
+      fd.set("status", "lead");
+      run(() => saveClient(null, fd), "Клиент добавлен", true, (d) => router.push(d?.id ? `/m/clients/${d.id}` : "/m/clients"));
+    }}>
+      <div className="dm-seg" role="group" aria-label="Кто клиент" style={{ margin: 0 }}>
+        <button type="button" aria-pressed={kind === "company"} onClick={() => setKind("company")}>Компания</button>
+        <button type="button" aria-pressed={kind === "person"} onClick={() => setKind("person")}>Человек</button>
+      </div>
+      <SpokenField label={kind === "company" ? "Название" : "Имя и фамилия"} onText={(t) => appendTo(name.current, t)}>
+        {(id) => <input ref={name} id={id} name="name" className="dm-input" required autoFocus maxLength={200} placeholder={kind === "company" ? "ООО «Ромашка»" : "Иван Петров"} />}
+      </SpokenField>
+      <label className="dm-field"><span>Телефон (необязательно)</span><input name="phone" type="tel" className="dm-input" autoComplete="off" /></label>
+      <label className="dm-field"><span>Email (необязательно)</span><input name="email" type="email" className="dm-input" autoComplete="off" /></label>
+      <p className="dm-hint" style={{ margin: 0 }}>Клиент появится со статусом «Лид». Реквизиты, контакты и сделки — в полной версии.</p>
+      {error ? <p className="dm-error" role="alert">{error}</p> : null}
+      <button type="submit" className="dm-button" data-primary disabled={pending}>{pending ? "Сохраняю…" : "Добавить клиента"}</button>
     </form>
   );
 }

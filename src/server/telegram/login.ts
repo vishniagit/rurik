@@ -108,3 +108,23 @@ export async function answerLogin(chatId: number, id: string, choice: string) {
   await write(id, { ...r, status: "approved", userId: u.userId });
   return { text: `✅ Вход подтверждён (${r.agent}). Вернитесь в браузер.\nЕсли это были не вы: Рюрик → Настройки → Безопасность — завершите сеансы и сообщите администратору.` };
 }
+
+/** How long a Mini App launch may be used to sign in (Telegram makes new launch data on every opening). */
+export const MINIAPP_MAX_AGE = 3600;
+
+/**
+ * Sign-in from the Telegram Mini App: launch data signed for our bot → the Рюрик user linked to that Telegram account.
+ * Each launch string works once (a leaked one cannot be replayed). Off when «вход через Telegram» is off.
+ * Banned users and the two-factor step are handled by the caller (the /sign-in/username endpoint).
+ */
+export async function miniAppLogin(initData: string): Promise<string | null> {
+  const tg = await getSetting("telegram");
+  if (!tg.value.webLogin || !tg.secret.token) return null;
+  const { verifyInitData } = await import("@/lib/telegram/init-data");
+  const v = verifyInitData(initData, tg.secret.token, MINIAPP_MAX_AGE);
+  if (!v) return null;
+  const fresh = await redis().set(`ryurik:tg:initdata:${v.hash}`, "1", "EX", MINIAPP_MAX_AGE + 120, "NX");
+  if (fresh !== "OK") return null;
+  const [acc] = await db.select({ userId: telegramAccount.userId }).from(telegramAccount).where(eq(telegramAccount.chatId, v.user.id));
+  return acc?.userId ?? null;
+}
