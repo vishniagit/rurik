@@ -6,6 +6,7 @@ import { activeUsers, clientOptions } from "@/server/crm";
 import { VersionWatch } from "@/components/app/version-watch";
 import { Shell } from "./shell";
 import { TelegramBridge } from "./telegram-bridge";
+import { MPromptHost } from "./prompt-host";
 import "./leader.css";
 
 export const metadata: Metadata = {
@@ -29,6 +30,7 @@ export default async function LeaderLayout({ children }: LayoutProps<"/m">) {
       <Shell meId={me.id} users={users.map((u) => ({ id: u.id, name: u.name }))} clients={clients} canEdit />
       <VersionWatch build={buildId()} />
       <TelegramBridge />
+      <MPromptHost />
     </div>
   );
 }

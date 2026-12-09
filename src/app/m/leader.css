@@ -108,6 +108,7 @@
 .dm-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 16px; border: 1px solid var(--dm-border); border-radius: var(--dm-radius-md); background: var(--dm-surface); color: var(--dm-foreground); font: inherit; font-size: 15px; font-weight: var(--dm-weight-medium); text-decoration: none; cursor: pointer; white-space: nowrap; }
 .dm-button[data-primary] { background: var(--dm-accent); border-color: transparent; color: var(--dm-on-accent); }
 .dm-button:disabled { opacity: 0.55; cursor: default; }
+.dm-check[data-review] { border-color: var(--dm-warning); color: var(--dm-warning); }
 .dm-button svg { width: 18px; height: 18px; flex: none; }
 .dm-button[data-danger] { background: var(--dm-danger); border-color: transparent; color: var(--dm-surface); }
 .dm-button[data-danger-text] { color: var(--dm-danger); }

@@ -133,7 +133,14 @@ export async function transferUserWork(fromId: string, toId: string): Promise<Ac
     const openStages = tx.select({ id: pipelineStage.id }).from(pipelineStage).where(eq(pipelineStage.kind, "open"));
     const deals = await tx.update(deal).set({ ownerId: toId }).where(and(eq(deal.ownerId, fromId), isNull(deal.deletedAt), inArray(deal.stageId, openStages))).returning({ id: deal.id });
     // Personal tasks stay with their owner: nobody else may see them.
-    const tasks = await tx.update(task).set({ assigneeId: toId }).where(and(eq(task.assigneeId, fromId), eq(task.status, "open"), eq(task.isPrivate, false))).returning({ id: task.id });
+    // The new person has not said «Принял» yet; a task delegated to them by themselves needs no review.
+    const tasks = await tx.update(task).set({ assigneeId: toId, ackAt: null, reviewBy: sql`nullif(${task.reviewBy}, ${toId})` })
+      .where(and(eq(task.assigneeId, fromId), inArray(task.status, ["open", "review"]), eq(task.isPrivate, false))).returning({ id: task.id });
+    // Results waiting for the person who leaves are checked by the new one.
+    await tx.update(task).set({ reviewBy: sql`case when ${task.assigneeId} = ${toId} then null else ${toId} end` })
+      .where(and(eq(task.reviewBy, fromId), inArray(task.status, ["open", "review"])));
+    // A result that now has nobody to check it (it came back to its own author) counts as accepted.
+    await tx.update(task).set({ status: "done", completedAt: new Date() }).where(and(eq(task.status, "review"), isNull(task.reviewBy)));
     const threads = await tx.update(mailThread).set({ assigneeId: toId }).where(and(eq(mailThread.assigneeId, fromId), sql`${mailThread.status} = 'open'`)).returning({ id: mailThread.id });
     const chats = await tx.update(clientChat).set({ assigneeId: toId }).where(and(eq(clientChat.assigneeId, fromId), sql`${clientChat.status} = 'open'`)).returning({ id: clientChat.id });
     await tx.update(mailFollowup).set({ userId: toId }).where(and(eq(mailFollowup.userId, fromId), sql`${mailFollowup.status} = 'waiting'`));

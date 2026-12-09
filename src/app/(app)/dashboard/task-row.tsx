@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Circle, CircleCheck } from "lucide-react";
 import { toast } from "sonner";
-import { toggleTask } from "@/server/crm-actions";
+import { finishTask } from "@/components/crm/task-actions";
 import { cn } from "@/lib/utils";
 
 /** A task on «Сводка»: the circle completes it, the title opens the client (or the task list). */
@@ -17,9 +17,9 @@ export function TaskRow({ id, title, href, clientName, due, canEdit }: {
   const [pending, start] = useTransition();
   const complete = () => start(async () => {
     setDone(true);
-    const r = await toggleTask(id, true);
-    if (!r.ok) { setDone(false); toast.error(r.error ?? "Не удалось отметить"); return; }
-    toast.success("Задача выполнена");
+    const r = await finishTask(id, title);
+    if (!r?.ok) { setDone(false); if (r) toast.error(r.error ?? "Не удалось отметить"); return; }
+    toast.success(r.message ?? "Задача выполнена");
     router.refresh();
   });
   return (

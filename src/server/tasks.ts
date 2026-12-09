@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { client, task } from "@/db/schema";
 import { moscowToUtc, nextOccurrence } from "@/lib/validation/crm";
@@ -11,11 +11,15 @@ import { logActivity } from "@/server/activity";
 export async function setTaskDone(id: string, done: boolean, actorId: string) {
   // One transaction: a recurring task never ends up done without its next occurrence.
   return db.transaction(async (tx) => {
-    const [t] = await tx.update(task).set({ status: done ? "done" : "open", completedAt: done ? new Date() : null })
-      .where(and(eq(task.id, id), eq(task.status, done ? "open" : "done"))).returning();
+    // Done from open (own task) or from review (accepted); reopened from done or review (taken back).
+    const [t] = await tx.update(task).set({ status: done ? "done" : "open", completedAt: done ? new Date() : null, ...(done ? {} : { submittedAt: null }) })
+      .where(and(eq(task.id, id), inArray(task.status, done ? ["open", "review"] : ["done", "review"]))).returning();
     if (!t) return null;
-    // A personal task leaves no trace in the client's feed: the team reads it.
-    if (t.clientId && done && !t.isPrivate) await logActivity({ clientId: t.clientId, dealId: t.dealId, type: "task_done", summary: t.title, refType: "task", refId: t.id, actorId }, tx);
+    // A personal task leaves no trace in the client's feed: the team reads it. A delegated one shows its result.
+    if (t.clientId && done && !t.isPrivate) {
+      const summary = (t.result ? `${t.title} — ${t.result}` : t.title).slice(0, 280);
+      await logActivity({ clientId: t.clientId, dealId: t.dealId, type: "task_done", summary, refType: "task", refId: t.id, actorId }, tx);
+    }
     if (done && t.recurrence && t.dueAt) {
       // The finished one no longer repeats, so a second "done" never creates another copy.
       const [claimed] = await tx.update(task).set({ recurrence: null }).where(and(eq(task.id, t.id), sql`${task.recurrence} is not null`)).returning({ id: task.id });
@@ -24,7 +28,7 @@ export async function setTaskDone(id: string, done: boolean, actorId: string) {
         while (next.getTime() < Date.now() - 86_400_000) next = nextOccurrence(next, t.recurrence);
         await tx.insert(task).values({
           title: t.title, description: t.description, dueAt: next, dueHasTime: t.dueHasTime, priority: t.priority, recurrence: t.recurrence,
-          assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, createdBy: t.createdBy, isPrivate: t.isPrivate,
+          assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, createdBy: t.createdBy, isPrivate: t.isPrivate, reviewBy: t.reviewBy,
         });
       }
     }
@@ -36,7 +40,7 @@ export async function setTaskDone(id: string, done: boolean, actorId: string) {
  * Move one occurrence to a new time. For a recurring task the series stays on its original schedule:
  * the next occurrence is created now, and the postponed one becomes a one-off.
  */
-export async function postponeTask(id: string, dueAt: Date, dueHasTime: boolean) {
+export async function postponeTask(id: string, dueAt: Date, dueHasTime: boolean, extra: Partial<typeof task.$inferInsert> = {}) {
   return db.transaction(async (tx) => {
     const [t] = await tx.select().from(task).where(and(eq(task.id, id), eq(task.status, "open"))).for("update");
     if (!t) return false;
@@ -45,10 +49,10 @@ export async function postponeTask(id: string, dueAt: Date, dueHasTime: boolean)
       while (next.getTime() < Date.now() - 86_400_000) next = nextOccurrence(next, t.recurrence);
       await tx.insert(task).values({
         title: t.title, description: t.description, dueAt: next, dueHasTime: t.dueHasTime, priority: t.priority, recurrence: t.recurrence,
-        assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, createdBy: t.createdBy, isPrivate: t.isPrivate,
+        assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, createdBy: t.createdBy, isPrivate: t.isPrivate, reviewBy: t.reviewBy,
       });
     }
-    await tx.update(task).set({ dueAt, dueHasTime, remindedAt: null, recurrence: null }).where(eq(task.id, id));
+    await tx.update(task).set({ ...extra, dueAt, dueHasTime, remindedAt: null, recurrence: null }).where(eq(task.id, id));
     return true;
   });
 }

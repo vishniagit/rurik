@@ -15,11 +15,11 @@ import { cn } from "@/lib/utils";
 import { saveTask } from "@/server/crm-actions";
 
 const TABS = [
-  ["board", "Неделя"], ["today", "Сегодня"], ["overdue", "Просрочено"], ["upcoming", "Предстоящие"], ["nodate", "Без срока"], ["done", "Готово"], ["all", "Все открытые"],
+  ["board", "Неделя"], ["today", "Сегодня"], ["overdue", "Просрочено"], ["upcoming", "Предстоящие"], ["nodate", "Без срока"], ["review", "На проверке"], ["done", "Готово"], ["all", "Все открытые"],
 ] as const;
 
 export function TasksView({ rows, view, who, counts, users, clients, canEdit = true }: {
-  rows: TaskRow[]; view: string; who: string; counts: { today: number; overdue: number }; canEdit?: boolean;
+  rows: TaskRow[]; view: string; who: string; counts: { today: number; overdue: number; review: number }; canEdit?: boolean;
   users: { id: string; name: string }[]; clients: { id: string; name: string }[];
 }) {
   const router = useRouter();
@@ -57,6 +57,7 @@ export function TasksView({ rows, view, who, counts, users, clients, canEdit = t
               {l}
               {v === "today" && counts.today ? <span className="rounded-full bg-primary px-1.5 text-[11px] text-primary-foreground tabular">{counts.today}</span> : null}
               {v === "overdue" && counts.overdue ? <span className="rounded-full bg-destructive px-1.5 text-[11px] text-white tabular">{counts.overdue}</span> : null}
+              {v === "review" && counts.review ? <span className="rounded-full bg-primary px-1.5 text-[11px] text-primary-foreground tabular">{counts.review}</span> : null}
             </button>
           ))}
         </nav>
@@ -81,7 +82,7 @@ export function TasksView({ rows, view, who, counts, users, clients, canEdit = t
         {view === "board" ? null : rows.length === 0 ? (
           <div className="flex flex-col items-center gap-2 border-t py-12 text-center text-sm text-muted-foreground">
             <CheckCheck className="size-8 text-success" />
-            {view === "done" ? "Выполненных задач нет" : view === "overdue" ? "Просроченных задач нет — отлично!" : "Здесь пусто"}
+            {view === "done" ? "Выполненных задач нет" : view === "overdue" ? "Просроченных задач нет — отлично!" : view === "review" ? "На проверке ничего нет: здесь появятся выполненные поручения — ваши и те, что ждут вашей проверки" : "Здесь пусто"}
           </div>
         ) : (
           <div className="ry-stagger grid gap-0.5 border-t pt-1">{rows.map((t) => <TaskItem key={t.id} t={t} onEdit={setEditing} />)}</div>

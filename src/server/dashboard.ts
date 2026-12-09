@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { activity, calendarEvent, client, deal, inboxItem, mailThread, pipelineStage, task, user } from "@/db/schema";
 
@@ -15,7 +15,11 @@ export async function navCounts(userId: string, role: string = "manager") {
   const [[inbox], [mail], [tasks]] = await Promise.all([
     db.select({ n: sql<number>`count(*)::int` }).from(inboxItem).where(and(inArray(inboxItem.status, ["new", "suggested", "error"]), visibleInboxWhere(ids))),
     ids.length ? db.select({ n: sql<number>`coalesce(sum(${mailThread.unreadCount}), 0)::int` }).from(mailThread).where(and(eq(mailThread.archived, false), inArray(mailThread.accountId, ids))) : Promise.resolve([{ n: 0 }]),
-    db.select({ n: sql<number>`count(*)::int` }).from(task).where(and(eq(task.status, "open"), eq(task.assigneeId, userId), lt(task.dueAt, dayEnd as unknown as Date))),
+    // Due today, plus results waiting for my check.
+    db.select({ n: sql<number>`count(*)::int` }).from(task).where(or(
+      and(eq(task.status, "open"), eq(task.assigneeId, userId), lt(task.dueAt, dayEnd as unknown as Date)),
+      and(eq(task.status, "review"), eq(task.reviewBy, userId)),
+    )),
   ]);
   const { unreadChats } = await import("@/server/clientbot/queries");
   const { ownerScope } = await import("@/server/scope");

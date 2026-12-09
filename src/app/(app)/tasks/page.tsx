@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { requireUser } from "@/lib/auth/session";
+import { flowOf } from "@/lib/task-flow";
 import { activeUsers, clientOptions, listTasks, taskCounts, type TaskView } from "@/server/crm";
 import { PageHeader } from "@/components/app/page-header";
 import { TasksView } from "./tasks-view";
 
 export const metadata: Metadata = { title: "Задачи" };
-const VIEWS = ["board", "today", "overdue", "upcoming", "nodate", "done", "all"] as const;
+const VIEWS = ["board", "today", "overdue", "upcoming", "nodate", "review", "done", "all"] as const;
 
 export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
   const me = await requireUser();
@@ -21,6 +22,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
         rows={rows.map(({ task: t, assigneeName, clientName }) => ({
           id: t.id, title: t.title, description: t.description, dueAt: t.dueAt?.toISOString() ?? null, dueHasTime: t.dueHasTime,
           priority: t.priority, status: t.status, assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, recurrence: t.recurrence, isPrivate: t.isPrivate, assigneeName, clientName,
+          flow: flowOf(t, me.id, me.role === "admin"),
         }))}
       />
     </div>

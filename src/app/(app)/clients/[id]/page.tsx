@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
+import { flowOf } from "@/lib/task-flow";
 import { activeUsers, clientOptions, dictionary, getClient, listStages } from "@/server/crm";
 import { listDocuments, listFolders } from "@/server/documents/queries";
 import { listThreads, mailAccountsForUser } from "@/server/mail/queries";
@@ -63,6 +64,7 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
       tasks={c.tasks.map(({ task: t, assigneeName }) => ({
         id: t.id, title: t.title, description: t.description, dueAt: iso(t.dueAt), dueHasTime: t.dueHasTime, priority: t.priority, status: t.status,
         assigneeId: t.assigneeId, clientId: t.clientId, dealId: t.dealId, recurrence: t.recurrence, isPrivate: t.isPrivate, assigneeName, clientName: c.name,
+        flow: flowOf(t, me.id, me.role === "admin"),
       }))}
       notes={c.notes.map(({ note: n, authorName }) => ({ id: n.id, body: n.body, pinned: n.pinned, source: n.source, createdBy: n.createdBy, authorName, createdAt: n.createdAt.toISOString() }))}
       timeline={c.timeline.map(({ activity: a, actorName }) => ({ id: a.id, type: a.type, summary: a.summary, refType: a.refType, refId: a.refId, actorName, createdAt: a.createdAt.toISOString() }))}

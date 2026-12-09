@@ -105,19 +105,22 @@ export async function listDealsBoard(f: { owner?: string; q?: string }, meId: st
 /** Важные first, then обычные, then «потом» (the text values do not sort that way by themselves). */
 const PRIORITY_ORDER = sql`case ${task.priority} when 'high' then 0 when 'normal' then 1 else 2 end`;
 
-export type TaskView = "today" | "overdue" | "upcoming" | "nodate" | "done" | "all";
+export type TaskView = "today" | "overdue" | "upcoming" | "nodate" | "done" | "all" | "review";
 
 export async function listTasks(view: TaskView, who: "me" | "all" | string, meId: string) {
   const where: SQL[] = [];
   const startOfToday = sql`date_trunc('day', now() at time zone 'Europe/Moscow') at time zone 'Europe/Moscow'`;
   const startOfTomorrow = sql`(date_trunc('day', now() at time zone 'Europe/Moscow') + interval '1 day') at time zone 'Europe/Moscow'`;
-  if (who === "me") where.push(eq(task.assigneeId, meId));
+  // «На проверке» for me: results I have to check, and my own results waiting for a check.
+  if (view === "review" && who === "me") where.push(or(eq(task.reviewBy, meId), eq(task.assigneeId, meId))!);
+  else if (who === "me") where.push(eq(task.assigneeId, meId));
   else if (who !== "all") where.push(eq(task.assigneeId, who));
   where.push(taskVisible(meId));
   const { currentScope, clientIdVisible } = await import("@/server/scope");
   const scope = await currentScope();
   if (scope) where.push(or(eq(task.assigneeId, meId), eq(task.createdBy, meId), clientIdVisible(task.clientId, scope.owner))!);
   if (view === "done") where.push(eq(task.status, "done"));
+  else if (view === "review") where.push(eq(task.status, "review"));
   else {
     where.push(eq(task.status, "open"));
     if (view === "today") where.push(sql`${task.dueAt} < ${startOfTomorrow}`);
@@ -132,11 +135,12 @@ export async function listTasks(view: TaskView, who: "me" | "all" | string, meId
     .leftJoin(client, eq(client.id, task.clientId))
     .leftJoin(deal, eq(deal.id, task.dealId))
     .where(where.length ? and(...where) : undefined)
-    .orderBy(view === "done" ? desc(task.completedAt) : sql`${task.dueAt} asc nulls last`, PRIORITY_ORDER, desc(task.createdAt))
+    .orderBy(view === "done" ? desc(task.completedAt) : view === "review" ? asc(task.submittedAt) : sql`${task.dueAt} asc nulls last`, PRIORITY_ORDER, desc(task.createdAt))
     .limit(500);
 }
 
 export async function taskCounts(meId: string) {
+  const [rv] = await db.select({ n: sql<number>`count(*)::int` }).from(task).where(and(eq(task.status, "review"), eq(task.reviewBy, meId)));
   const [r] = await db
     .select({
       today: sql<number>`count(*) filter (where ${task.dueAt} < (date_trunc('day', now() at time zone 'Europe/Moscow') + interval '1 day') at time zone 'Europe/Moscow')::int`,
@@ -144,7 +148,7 @@ export async function taskCounts(meId: string) {
     })
     .from(task)
     .where(and(eq(task.status, "open"), eq(task.assigneeId, meId)));
-  return r ?? { today: 0, overdue: 0 };
+  return { today: r?.today ?? 0, overdue: r?.overdue ?? 0, review: rv?.n ?? 0 };
 }
 
 export async function activeUsers() {

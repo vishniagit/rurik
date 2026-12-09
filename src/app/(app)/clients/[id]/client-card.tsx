@@ -75,7 +75,7 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
   const [taskDialog, setTaskDialog] = useState<TaskRow | "new" | null>(null);
   const [contactDialog, setContactDialog] = useState<Contact | "new" | null>(null);
   const [, start] = useTransition();
-  const openTasks = tasks.filter((t) => t.status === "open");
+  const openTasks = tasks.filter((t) => t.status !== "done");
   const openDeals = deals.filter((d) => d.stageKind === "open");
   const pipeline = openDeals.reduce((s, d) => s + Number(d.amount ?? 0), 0);
 

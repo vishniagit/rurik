@@ -101,6 +101,8 @@ test("bell: an assigned task shows up for the colleague; quick task from Ctrl+K;
   await admin.goto("/tasks?new=1");
   const d = admin.getByRole("dialog");
   await d.getByLabel("Что сделать").fill("Проверить остатки на складе");
+  // A task for a colleague is delegated, and a delegated task has a deadline.
+  await d.getByLabel("Срок").fill(new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(new Date(Date.now() + 86_400_000)));
   await d.getByRole("combobox", { name: "Исполнитель" }).click();
   await admin.getByRole("option", { name: "Коллега Колокольчик" }).click();
   await d.getByRole("button", { name: "Создать" }).click();

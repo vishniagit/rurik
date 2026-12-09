@@ -92,6 +92,12 @@ const ClientSelect = ({ clients, value, required }: { clients: Opt[]; value: str
   </label>
 );
 
+/**
+ * Submit without React's form action: that one clears the fields after every submit, so a refused one
+ * (say, a delegated task without a deadline) would lose what was typed.
+ */
+const keep = (fn: (fd: FormData) => void) => (e: React.FormEvent<HTMLFormElement>) => { e.preventDefault(); fn(new FormData(e.currentTarget)); };
+
 function useSubmit(onDone: () => void) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -126,7 +132,7 @@ function TaskForm({ meId, users, clients, clientHere, onDone }: { meId: string; 
   const title = useRef<HTMLTextAreaElement>(null);
   const today = dayKey(new Date());
   return (
-    <form className="grid gap-3.5" action={(fd) => {
+    <form className="grid gap-3.5" onSubmit={keep((fd) => {
       const text = String(fd.get("title") ?? "").trim();
       const assignee = personal ? meId : String(fd.get("assigneeId") ?? meId);
       const clientId = String(fd.get("clientId") ?? "");
@@ -142,7 +148,7 @@ function TaskForm({ meId, users, clients, clientHere, onDone }: { meId: string; 
       if (personal) out.set("personal", "true");
       if (clientId) out.set("clientId", clientId);
       run(() => saveTask(null, out), personal ? "Личная задача создана" : assignee === meId ? "Задача создана" : "Поручение отправлено", assignee !== meId || personal);
-    }}>
+    })}>
       <SpokenField label="Что сделать" onText={(t) => appendTo(title.current, t)}>
         {(id) => <textarea ref={title} id={id} name="title" className="dm-input" required autoFocus rows={2} placeholder="Позвонить Иванову завтра в 15:00" />}
       </SpokenField>
@@ -181,12 +187,12 @@ function EventForm({ clients, clientHere, onDone }: { clients: Opt[]; clientHere
   const h = Math.min(20, Math.max(8, Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Moscow", hour: "2-digit", hourCycle: "h23" }).format(now)) + 1));
   const pad = (n: number) => String(n).padStart(2, "0");
   return (
-    <form className="grid gap-3.5" action={(fd) => {
+    <form className="grid gap-3.5" onSubmit={keep((fd) => {
       fd.set("allDay", "false");
       fd.set("remindMinutes", "30");
       fd.set("attendeeIds", "");
       run(() => saveEvent(null, fd), "Встреча добавлена");
-    }}>
+    })}>
       <SpokenField label="Название" onText={(t) => appendTo(title.current, t)}>
         {(id) => <input ref={title} id={id} name="title" className="dm-input" required autoFocus placeholder="Встреча с клиентом" />}
       </SpokenField>
@@ -207,7 +213,7 @@ function NoteForm({ clients, clientHere, onDone }: { clients: Opt[]; clientHere:
   const { pending, error, run } = useSubmit(onDone);
   const body = useRef<HTMLTextAreaElement>(null);
   return (
-    <form className="grid gap-3.5" action={(fd) => run(() => addNote(fd), "Заметка сохранена")}>
+    <form className="grid gap-3.5" onSubmit={keep((fd) => run(() => addNote(fd), "Заметка сохранена"))}>
       <ClientSelect clients={clients} value={clientHere} required />
       <SpokenField label="Заметка" onText={(t) => appendTo(body.current, t)}>
         {(id) => <textarea ref={body} id={id} name="body" className="dm-input" required autoFocus={!!clientHere} placeholder="О чём договорились, что важно помнить" />}
@@ -225,11 +231,11 @@ function ClientForm({ onDone }: { onDone: () => void }) {
   const [kind, setKind] = useState<"company" | "person">("company");
   const name = useRef<HTMLInputElement>(null);
   return (
-    <form className="grid gap-3.5" action={(fd) => {
+    <form className="grid gap-3.5" onSubmit={keep((fd) => {
       fd.set("kind", kind);
       fd.set("status", "lead");
       run(() => saveClient(null, fd), "Клиент добавлен", true, (d) => router.push(d?.id ? `/m/clients/${d.id}` : "/m/clients"));
-    }}>
+    })}>
       <div className="dm-seg" role="group" aria-label="Кто клиент" style={{ margin: 0 }}>
         <button type="button" aria-pressed={kind === "company"} onClick={() => setKind("company")}>Компания</button>
         <button type="button" aria-pressed={kind === "person"} onClick={() => setKind("person")}>Человек</button>

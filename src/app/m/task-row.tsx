@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
-import { Bell, Check, Flag, Lock, Pencil, Trash2 } from "lucide-react";
+import { Bell, Check, Flag, Hourglass, Lock, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { deleteTask, editTaskBasics, moveTaskTo, nudgeTask, setTaskMeta, toggleTask } from "@/server/crm-actions";
+import { acceptTaskWork, acknowledgeTask, deleteTask, editTaskBasics, moveTaskTo, nudgeTask, setTaskMeta, toggleTask, type CrmResult } from "@/server/crm-actions";
+import { finishTask, sendBack, withPostponeReason } from "@/components/crm/task-actions";
+import type { TaskFlow } from "@/lib/task-flow";
 import { tgHaptic } from "@/lib/telegram/webapp";
 import { addDays, dayKey } from "./dates";
 import { IMPORTANCE, type Importance } from "./importance";
@@ -20,6 +22,8 @@ export type MTask = {
   dueDate: string | null; dueTime: string | null;
   /** Name of the person it is assigned to, when that is someone else — «Напомнить» is offered then. */
   delegatedTo: string | null;
+  status: "open" | "review" | "done";
+  flow: TaskFlow;
 };
 
 /** A task in the leader app: the circle finishes it (with «Вернуть»), the title opens importance, «личная» and moves. */
@@ -33,30 +37,44 @@ export function TaskRow({ t, canEdit }: { t: MTask; canEdit: boolean }) {
 
   const finish = () => {
     setDone(true);
-    tgHaptic("success");
     start(async () => {
-      const r = await toggleTask(t.id, true);
-      if (!r.ok) { setDone(false); toast.error(r.error ?? "Не удалось отметить"); return; }
-      toast.success("Задача выполнена", { action: { label: "Вернуть", onClick: () => void toggleTask(t.id, false).then(() => router.refresh()) } });
+      const r = await finishTask(t.id, t.title);
+      if (!r?.ok) { setDone(false); if (r) toast.error(r.error ?? "Не удалось отметить"); return; }
+      tgHaptic("success");
+      toast.success(r.message ?? "Задача выполнена", { action: { label: "Вернуть", onClick: () => void toggleTask(t.id, false).then(() => router.refresh()) } });
       setTimeout(() => router.refresh(), 750);
     });
   };
-  const act = (fn: () => Promise<{ ok: boolean; message?: string; error?: string }>, fallback: string) => {
+  const act = (fn: () => Promise<CrmResult | null>, fallback: string) => {
     start(async () => {
       const r = await fn();
+      if (!r) return;
       (r.ok ? toast.success : toast.error)(r.ok ? r.message ?? fallback : r.error ?? "Не получилось");
       router.refresh();
     });
   };
-  const move = (date: string | null, label: string) => { close(); act(async () => { const r = await moveTaskTo(t.id, date); return { ...r, message: `Перенесено: ${label}` }; }, `Перенесено: ${label}`); };
+  const move = (date: string | null, label: string) => {
+    close();
+    act(async () => {
+      const r = await withPostponeReason(t.title, (reason) => moveTaskTo(t.id, date, reason));
+      return r && { ...r, message: r.ok ? `Перенесено: ${label}` : r.message };
+    }, `Перенесено: ${label}`);
+  };
   const today = dayKey(new Date());
 
   return (
     <li className="dm-row" data-prio={t.priority} data-done={done ? "" : undefined} data-leaving={done ? "" : undefined} data-testid={`m-task-${t.title}`}>
       {canEdit ? (
-        <button type="button" className="dm-row-control" onClick={finish} disabled={done} aria-label={`Выполнить: ${t.title}`}>
-          <span className="dm-check" data-on={done ? "" : undefined}>{done ? <Check className="size-3.5" strokeWidth={3} /> : null}</span>
-        </button>
+        t.status === "review" ? (
+          // A result waiting for a check: the circle opens it (accept or return), it does not close it blindly.
+          <button type="button" className="dm-row-control" onClick={() => setOpen(true)} aria-label={`Проверить: ${t.title}`}>
+            <span className="dm-check" data-review=""><Hourglass className="size-3.5" /></span>
+          </button>
+        ) : (
+          <button type="button" className="dm-row-control" onClick={finish} disabled={done} aria-label={`Выполнить: ${t.title}`}>
+            <span className="dm-check" data-on={done ? "" : undefined}>{done ? <Check className="size-3.5" strokeWidth={3} /> : null}</span>
+          </button>
+        )
       ) : null}
       <span className="dm-row-text">
         <button type="button" className="dm-row-hit dm-row-title" onClick={() => setOpen(true)}>
@@ -81,7 +99,18 @@ export function TaskRow({ t, canEdit }: { t: MTask; canEdit: boolean }) {
         ) : (
           <>
             <p className="dm-hint" style={{ margin: 0 }}>{[t.personal ? "Личная — видите только вы" : null, t.sub, t.due.text].filter(Boolean).join(" · ")}</p>
-            {canEdit ? (
+            {t.flow.result && t.status !== "open" ? <p className="dm-note"><b>Итог:</b> {t.flow.result}</p> : null}
+            {t.flow.reviewNote && t.status === "open" ? <p className="dm-note" style={{ color: "var(--dm-danger)" }}>Возвращена: {t.flow.reviewNote}</p> : null}
+            {t.flow.lastReason ? <p className="dm-hint" style={{ margin: 0 }}>Последний перенос: {t.flow.lastReason}</p> : null}
+            {t.flow.canAck ? <button type="button" className="dm-button" onClick={() => { close(); act(() => acknowledgeTask(t.id), "Отмечено"); }}>Принял в работу</button> : null}
+            {t.status === "review" ? (
+              t.flow.canReview ? (
+                <div className="dm-sheet-row">
+                  <button type="button" className="dm-button" data-primary onClick={() => { close(); act(() => acceptTaskWork(t.id), "Принято"); }}>Принять</button>
+                  <button type="button" className="dm-button" onClick={() => { close(); act(() => sendBack(t.id, t.title), "Возвращено"); }}>Вернуть</button>
+                </div>
+              ) : <p className="dm-hint" style={{ margin: 0 }}>Ждёт проверки того, кто поручил.</p>
+            ) : canEdit ? (
               <>
                 <div className="dm-group-label">Важность</div>
                 <div className="dm-seg" role="group" aria-label="Важность" style={{ margin: 0 }}>
@@ -101,7 +130,7 @@ export function TaskRow({ t, canEdit }: { t: MTask; canEdit: boolean }) {
                   <button type="button" className="dm-chip" onClick={() => move(today, "сегодня")}>Сегодня</button>
                   <button type="button" className="dm-chip" onClick={() => move(addDays(today, 1), "завтра")}>Завтра</button>
                   <button type="button" className="dm-chip" onClick={() => move(addDays(today, 7), "через неделю")}>Через неделю</button>
-                  {t.recurring ? null : <button type="button" className="dm-chip" onClick={() => move(null, "без срока")}>Без срока</button>}
+                  {t.recurring || t.flow.delegated ? null : <button type="button" className="dm-chip" onClick={() => move(null, "без срока")}>Без срока</button>}
                 </div>
                 <button type="button" className="dm-button" data-primary onClick={() => { close(); finish(); }}>Выполнено</button>
                 {t.delegatedTo ? (
@@ -131,7 +160,8 @@ function EditTask({ t, onDone }: { t: MTask; onDone: (saved: boolean) => void })
     const date = String(f.get("date") ?? "") || null;
     const time = String(f.get("time") ?? "") || null;
     start(async () => {
-      const r = await editTaskBasics(t.id, { title: String(f.get("title") ?? ""), date, time: date ? time : null });
+      const r = await withPostponeReason(t.title, (reason) => editTaskBasics(t.id, { title: String(f.get("title") ?? ""), date, time: date ? time : null, reason }));
+      if (!r) return;
       if (!r.ok) return setError(r.error ?? "Не удалось сохранить");
       toast.success(r.message ?? "Задача сохранена");
       onDone(true);

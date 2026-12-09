@@ -1,5 +1,6 @@
 import "server-only";
 import { listTasks } from "@/server/crm";
+import { flowOf, timesRu } from "@/lib/task-flow";
 import { dayKey, dueBucket, dueLabel, hm } from "./dates";
 import { importanceRank, type Importance } from "./importance";
 import type { MTask } from "./task-row";
@@ -14,15 +15,26 @@ export type Seg = "mine" | "personal" | "delegated" | "team";
 export async function leaderTasks(meId: string, seg: Seg) {
   const rows = await listTasks("all", seg === "mine" || seg === "personal" ? "me" : "all", meId);
   if (seg === "personal") return rows.filter((r) => r.task.isPrivate);
-  if (seg === "delegated") return rows.filter((r) => r.task.createdBy === meId && r.task.assigneeId && r.task.assigneeId !== meId);
+  if (seg === "delegated") return rows.filter((r) => (r.task.createdBy === meId || r.task.reviewBy === meId) && r.task.assigneeId && r.task.assigneeId !== meId);
   return rows;
 }
 
-export function toMTask(r: Row, today: string, withAssignee: boolean, meId: string): MTask {
+/** Results of delegated tasks waiting for my check (accept or return). */
+export async function toReview(meId: string) {
+  return (await listTasks("review", "me", meId)).filter((r) => r.task.reviewBy === meId);
+}
+
+export function toMTask(r: Row, today: string, withAssignee: boolean, meId: string, isAdmin = true): MTask {
   const t = r.task;
+  const flow = flowOf(t, meId, isAdmin);
+  const marks = [
+    flow.needsAck ? "не принята" : null,
+    t.status === "open" && flow.reviewNote ? "возвращена" : null,
+    flow.postponed ? `перенесена ${timesRu(flow.postponed)}` : null,
+  ];
   return {
-    id: t.id, title: t.title, clientId: t.clientId, recurring: !!t.recurrence,
-    sub: [withAssignee && !t.isPrivate ? r.assigneeName : null, r.clientName].filter(Boolean).join(" · "),
+    id: t.id, title: t.title, clientId: t.clientId, recurring: !!t.recurrence, status: t.status, flow,
+    sub: [withAssignee && !t.isPrivate ? r.assigneeName : null, r.clientName, ...marks].filter(Boolean).join(" · "),
     due: dueLabel(t.dueAt, t.dueHasTime, today),
     priority: t.priority as Importance, personal: t.isPrivate,
     canPersonal: t.createdBy === meId && t.assigneeId === meId,

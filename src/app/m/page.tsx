@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AlarmClock, CalendarClock, Inbox, Wallet } from "lucide-react";
+import { AlarmClock, CalendarClock, CheckCheck, Inbox, Wallet } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { formatMoney, plural } from "@/lib/crm/constants";
 import { billingSummary } from "@/server/billing/queries";
@@ -11,7 +11,7 @@ import { dayEnd, dayKey, dayStart, dayTitle, dueBucket, hm } from "./dates";
 import { EventRow } from "./event-row";
 import { toMEvent } from "./events-data";
 import { TaskRow } from "./task-row";
-import { byImportance, leaderTasks, toMTask } from "./tasks-data";
+import { byImportance, leaderTasks, toMTask, toReview } from "./tasks-data";
 import { Card, Empty, Group, Row, Rows, Screen, type Tone } from "./ui";
 
 export const metadata: Metadata = { title: "Сегодня" };
@@ -27,8 +27,8 @@ export default async function TodayPage() {
   const scope = await ownerScope(me);
   const today = dayKey(new Date());
   const now = new Date();
-  const [mine, delegated, day, money, counts, d] = await Promise.all([
-    leaderTasks(me.id, "mine"), leaderTasks(me.id, "delegated"), listCalendar(dayStart(today), dayEnd(today), "me", me.id),
+  const [mine, delegated, review, day, money, counts, d] = await Promise.all([
+    leaderTasks(me.id, "mine"), leaderTasks(me.id, "delegated"), toReview(me.id), listCalendar(dayStart(today), dayEnd(today), "me", me.id),
     billingSummary(scope), navCounts(me.id, me.role), dashboardData(me.id, scope),
   ]);
   const myToday = mine.filter((r) => ["overdue", "today"].includes(dueBucket(r.task.dueAt, today))).sort(byImportance);
@@ -43,6 +43,7 @@ export default async function TodayPage() {
     const mins = Math.round((+next.e.startAt - +now) / 60_000);
     priorities.push({ title: next.e.title, reason: mins > 0 ? (mins < 90 ? `Встреча через ${mins} мин` : `Встреча в ${hm(next.e.startAt)}`) : "Встреча идёт сейчас", href: "/m/calendar", tone: "accent", icon: <CalendarClock /> });
   }
+  if (review.length) priorities.push({ title: `Проверить выполненные поручения: ${review.length}`, reason: review.slice(0, 2).map((r) => r.assigneeName).filter(Boolean).join(", "), href: "/m/tasks?seg=delegated", tone: "accent", icon: <CheckCheck /> });
   if (myOverdue.length) priorities.push({ title: myOverdue[0].task.title, reason: myOverdue.length > 1 ? `Просрочено, и ещё ${myOverdue.length - 1} ${plural(myOverdue.length - 1, "задача", "задачи", "задач")}` : "Просроченная задача", href: "/m/tasks", tone: "danger", icon: <AlarmClock /> });
   if (money.overdue > 0) priorities.push({ title: `Просрочена оплата: ${formatMoney(money.overdue)}`, reason: `${money.overdueCount} ${plural(money.overdueCount, "счёт", "счёта", "счетов")} — напомните клиентам`, href: "/billing?state=overdue&kind=invoice", tone: "warning", icon: <Wallet /> });
   if (delegatedOverdue.length) priorities.push({ title: `Поручения просрочены: ${delegatedOverdue.length}`, reason: delegatedOverdue.slice(0, 2).map((r) => r.assigneeName).filter(Boolean).join(", "), href: "/m/tasks?seg=delegated", tone: "danger", icon: <AlarmClock /> });

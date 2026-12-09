@@ -100,6 +100,9 @@ export const deal = pgTable(
   (t) => [index("deal_client_idx").on(t.clientId), index("deal_stage_idx").on(t.stageId, t.position)],
 );
 
+/** One move of a task's deadline to a later time (task.postponements). */
+export type Postponement = { at: string; from: string | null; to: string | null; by: string; reason: string | null };
+
 export const task = pgTable(
   "task",
   {
@@ -109,7 +112,8 @@ export const task = pgTable(
     dueAt: ts("due_at"),
     dueHasTime: boolean("due_has_time").notNull().default(false),
     priority: text("priority").$type<"low" | "normal" | "high">().notNull().default("normal"),
-    status: text("status").$type<"open" | "done">().notNull().default("open"),
+    /** «review»: a delegated task its assignee finished — waits for `reviewBy` to accept (done) or return it (open). */
+    status: text("status").$type<"open" | "review" | "done">().notNull().default("open"),
     recurrence: text("recurrence").$type<"daily" | "weekdays" | "weekly" | "monthly">(),
     /** «Личная»: seen only by its assignee, who is always its author (see taskVisible in server/scope.ts). */
     isPrivate: boolean("is_private").notNull().default(false),
@@ -118,10 +122,23 @@ export const task = pgTable(
     dealId: uuid("deal_id").references(() => deal.id, { onDelete: "set null" }),
     completedAt: ts("completed_at"),
     remindedAt: ts("reminded_at"),
+    /** Who delegated it and checks the result (null: one's own task). See src/server/task-flow.ts. */
+    reviewBy: text("review_by").references(() => user.id, { onDelete: "set null" }),
+    /** The assignee's «Принял в работу». */
+    ackAt: ts("ack_at"),
+    /** What was done — written by the assignee when finishing a delegated task. */
+    result: text("result"),
+    submittedAt: ts("submitted_at"),
+    /** Why it was last sent back, and how many times. */
+    reviewNote: text("review_note"),
+    returnedCount: integer("returned_count").notNull().default(0),
+    /** Each move of the deadline to a later time, with its reason. */
+    postponements: jsonb("postponements").$type<Postponement[]>().notNull().default([]),
     ...audit,
   },
   (t) => [
     index("task_assignee_idx").on(t.assigneeId, t.status, t.dueAt),
+    index("task_review_idx").on(t.reviewBy, t.status),
     index("task_client_idx").on(t.clientId),
   ],
 );

@@ -176,6 +176,13 @@
       "when": 1796804741708,
       "tag": "0024_task_private",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796816590330,
+      "tag": "0025_task_quality",
+      "breakpoints": true
     }
   ]
 }

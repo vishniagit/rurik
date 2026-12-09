@@ -3,7 +3,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth/session";
 import { dayKey } from "../dates";
 import { TaskRow } from "../task-row";
-import { BUCKETS, byBucket, byPerson, leaderTasks, toMTask, type Seg } from "../tasks-data";
+import { BUCKETS, byBucket, byPerson, leaderTasks, toMTask, toReview, type Seg } from "../tasks-data";
 import { Card, Group, Rows, Screen } from "../ui";
 
 export const metadata: Metadata = { title: "Задачи" };
@@ -16,14 +16,19 @@ export default async function TasksPage({ searchParams }: PageProps<"/m/tasks">)
   const sp = await searchParams;
   const seg = (SEGS.map((s) => s[0]) as string[]).includes(sp.seg as string) ? (sp.seg as Seg) : "mine";
   const today = dayKey(new Date());
-  const rows = await leaderTasks(me.id, seg);
+  const [rows, review] = await Promise.all([leaderTasks(me.id, seg), seg === "delegated" ? toReview(me.id) : Promise.resolve([])]);
   const groups = byBucket(rows, today);
   return (
     <Screen title="Задачи" sub={seg === "delegated" ? "Что вы поручили — по людям. «Напомнить» — в карточке задачи" : seg === "team" ? "Открытые задачи всей команды — у кого сколько и что просрочено" : seg === "personal" ? "Видите только вы — ни команда, ни другие администраторы" : undefined}>
       <nav className="dm-seg" aria-label="Чьи задачи">
         {SEGS.map(([k, l]) => <Link key={k} href={k === "mine" ? "/m/tasks" : `/m/tasks?seg=${k}`} aria-current={seg === k ? "page" : undefined}>{l}</Link>)}
       </nav>
-      {rows.length === 0 ? (
+      {review.length ? (
+        <Group label="На проверке" count={review.length}>
+          <Card><Rows>{review.map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, true, me.id)} canEdit />)}</Rows></Card>
+        </Group>
+      ) : null}
+      {rows.length === 0 && review.length ? null : rows.length === 0 ? (
         <Card pad><p className="dm-note" style={{ color: "var(--dm-muted)" }}>{seg === "delegated" ? "Открытых поручений нет. Поручить задачу — «+» и выберите, кому." : seg === "personal" ? "Личных задач нет. Добавить — «+», переключатель «Личная»." : "Открытых задач нет."}</p></Card>
       ) : seg === "delegated" || seg === "team" ? byPerson(rows, today).map((p) => (
         <Group key={p.id} label={`${p.name}${p.overdue ? ` · просрочено ${p.overdue}` : ""}`} count={p.rows.length}>

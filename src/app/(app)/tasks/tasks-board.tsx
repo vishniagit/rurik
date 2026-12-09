@@ -11,6 +11,7 @@ import { CalendarClock, Circle, CircleCheck, Flag, GripVertical, Lock, Repeat } 
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { moveTaskTo, toggleTask } from "@/server/crm-actions";
+import { finishTask, withPostponeReason } from "@/components/crm/task-actions";
 import type { TaskRow } from "@/components/crm/task-item";
 
 const TZ = "Europe/Moscow";
@@ -88,7 +89,7 @@ export function TasksBoard({ rows, canEdit, onEdit }: { rows: TaskRow[]; canEdit
     if (col.date === null && t.recurrence) return void toast.error("У повторяющейся задачи должен быть срок");
     setMoved((m) => ({ ...m, [id]: col.date ?? null }));
     start(async () => {
-      const r = await moveTaskTo(id, col.date ?? null);
+      const r = (await withPostponeReason(t.title, (reason) => moveTaskTo(id, col.date ?? null, reason))) ?? { ok: false, error: "Перенос отменён" };
       if (!r.ok) {
         setMoved((m) => { const n = { ...m }; delete n[id]; return n; });
         toast.error(r.error ?? "Не удалось перенести");
@@ -111,9 +112,9 @@ export function TasksBoard({ rows, canEdit, onEdit }: { rows: TaskRow[]; canEdit
   const complete = (t: TaskRow) => {
     setDoneIds((d) => [...d, t.id]);
     start(async () => {
-      const r = await toggleTask(t.id, true);
-      if (!r.ok) { setDoneIds((d) => d.filter((x) => x !== t.id)); toast.error(r.error ?? "Не удалось отметить"); return; }
-      toast.success("Задача выполнена", { action: { label: "Вернуть", onClick: () => void toggleTask(t.id, false).then(() => router.refresh()) } });
+      const r = await finishTask(t.id, t.title);
+      if (!r?.ok) { setDoneIds((d) => d.filter((x) => x !== t.id)); if (r) toast.error(r.error ?? "Не удалось отметить"); return; }
+      toast.success(r.message ?? "Задача выполнена", { action: { label: "Вернуть", onClick: () => void toggleTask(t.id, false).then(() => router.refresh()) } });
       setTimeout(() => router.refresh(), 800);
     });
   };

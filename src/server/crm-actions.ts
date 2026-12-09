@@ -14,7 +14,13 @@ import { escHtml } from "@/lib/html";
 import { clientInScope, dealInScope, taskInScope } from "@/server/scope";
 import { readCustom } from "@/server/custom-fields";
 
-export type CrmResult<T = undefined> = { ok: boolean; error?: string; fieldErrors?: FieldErrors; message?: string; data?: T };
+export type CrmResult<T = undefined> = {
+  ok: boolean; error?: string; fieldErrors?: FieldErrors; message?: string; data?: T;
+  /** A delegated task's assignee moved its deadline later: ask why and repeat with the reason. */
+  needReason?: boolean;
+  /** A delegated task's assignee finishes it: ask for the result (finishTaskWithResult). */
+  needResult?: boolean;
+};
 
 const fe = (e: import("zod").ZodError) => ({ ok: false, fieldErrors: toFieldErrors(e) }) as const;
 const revalidateCrm = (clientId?: string | null) => {
@@ -250,29 +256,43 @@ export async function saveTask(id: string | null, form: FormData): Promise<CrmRe
   if (!parsed.success) return fe(parsed.error);
   const d = parsed.data;
   if ((id && !(await taskInScope(me, id))) || !(await clientInScope(me, d.clientId)) || !(await dealInScope(me, d.dealId))) return { ok: false, error: "Нет доступа к этому клиенту" };
-  const [prev] = id ? await db.select({ isPrivate: task.isPrivate, createdBy: task.createdBy }).from(task).where(eq(task.id, id)) : [];
+  const [prev] = id ? await db.select().from(task).where(eq(task.id, id)) : [];
   // A personal task is always the author's own: it cannot be delegated, and only one's own task can become personal.
   const isPrivate = d.personal ?? prev?.isPrivate ?? false;
   if (d.personal && !prev?.isPrivate && me.role !== "admin") return { ok: false, error: "Личные задачи есть только у руководителя" };
   if (isPrivate && prev && !prev.isPrivate && prev.createdBy !== me.id) return { ok: false, error: "Личной можно сделать только задачу, которую вы поставили сами" };
+  const assigneeId = isPrivate ? me.id : d.assigneeId ?? me.id;
+  const { reviewerAfterSave, planDueChange, announcePostpone, delegationText, delegationButtons } = await import("@/server/task-flow");
+  const reviewBy = reviewerAfterSave(prev, assigneeId, isPrivate, me.id);
   const values = {
     title: d.title, description: d.description ?? null, priority: d.priority,
     dueAt: d.dueDate ? moscowToUtc(d.dueDate, d.dueTime ?? "23:59") : null, dueHasTime: !!(d.dueDate && d.dueTime),
-    assigneeId: isPrivate ? me.id : d.assigneeId ?? me.id, clientId: d.clientId ?? null, dealId: d.dealId ?? null, remindedAt: null,
-    recurrence: d.dueDate ? d.recurrence ?? null : null, isPrivate,
+    assigneeId, clientId: d.clientId ?? null, dealId: d.dealId ?? null, remindedAt: null,
+    recurrence: d.dueDate ? d.recurrence ?? null : null, isPrivate, reviewBy,
   };
-  if (id) {
-    await db.update(task).set(values).where(eq(task.id, id));
-    if (isPrivate && !prev?.isPrivate) await forgetTaskInFeed(id);
+  // A delegated task has a deadline — otherwise nobody can tell it is late.
+  if (reviewBy && !values.dueAt) return { ok: false, fieldErrors: { dueDate: "У поручения должен быть срок" }, error: "У поручения должен быть срок" };
+  if (id && prev) {
+    const plan = planDueChange({ ...prev, reviewBy, assigneeId }, values.dueAt, me, String(form.get("postponeReason") ?? ""));
+    if (!plan.ok) return { ok: false, error: plan.error, needReason: plan.needReason };
+    // Someone new got the task: their «Принял» is still to come.
+    const handover = prev.assigneeId !== assigneeId;
+    await db.update(task).set({ ...values, ...plan.patch, ...(handover ? { ackAt: null } : {}) }).where(eq(task.id, id));
+    if (isPrivate && !prev.isPrivate) await forgetTaskInFeed(id);
+    await announcePostpone({ ...prev, reviewBy, assigneeId }, plan.postponed, me, values.dueHasTime);
+    if (handover && assigneeId !== me.id && reviewBy) {
+      const { notifyUsers } = await import("@/server/notify");
+      await notifyUsers([assigneeId], "assigned", delegationText(me.name, d.title, values.dueAt, values.dueHasTime), "/tasks", delegationButtons(id)).catch(() => undefined);
+    }
   } else {
-    const [t] = await db.insert(task).values({ ...values, createdBy: me.id }).returning({ id: task.id });
+    const [t] = await db.insert(task).values({ ...values, createdBy: me.id, ackAt: reviewBy ? null : new Date() }).returning({ id: task.id });
     if (isPrivate) {
       revalidateCrm(values.clientId);
       return { ok: true, message: "Личная задача создана" };
     }
     if (values.assigneeId && values.assigneeId !== me.id) {
       const { notifyUsers } = await import("@/server/notify");
-      await notifyUsers([values.assigneeId], "assigned", `📝 ${escHtml(me.name)} поручил(а) вам задачу: <b>${escHtml(d.title)}</b>`, "/tasks").catch(() => undefined);
+      await notifyUsers([values.assigneeId], "assigned", delegationText(me.name, d.title, values.dueAt, values.dueHasTime), "/tasks", delegationButtons(t.id)).catch(() => undefined);
     }
     if (values.clientId) await logActivity({ clientId: values.clientId, dealId: values.dealId, type: "task_created", summary: d.title, refType: "task", refId: t.id, actorId: me.id });
   }
@@ -312,6 +332,14 @@ export async function setTaskMeta(id: string, patch: { priority?: "low" | "norma
 export async function toggleTask(id: string, done: boolean): Promise<CrmResult> {
   const me = await requireWriter();
   if (!(await taskInScope(me, id))) return { ok: false, error: "Нет доступа к этому клиенту" };
+  const [cur] = await db.select().from(task).where(eq(task.id, id));
+  const { needsResult } = await import("@/server/task-flow");
+  // A delegated task is finished with a result, which goes to whoever set it (see finishTaskWithResult).
+  if (done && cur && needsResult(cur, me.id)) return { ok: false, needResult: true, error: "Напишите, что сделано" };
+  // A task on review is closed by accepting it.
+  if (done && cur?.status === "review") return acceptTaskWork(id);
+  // Taking it back from review is the assignee's; whoever checks it returns it with a comment.
+  if (!done && cur?.status === "review" && cur.assigneeId !== me.id) return { ok: false, error: "Чтобы вернуть на доработку, нажмите «Вернуть» и напишите, что доделать" };
   const { setTaskDone } = await import("@/server/tasks");
   const t = await setTaskDone(id, done, me.id);
   revalidateCrm(t?.clientId);
@@ -322,24 +350,30 @@ export async function toggleTask(id: string, done: boolean): Promise<CrmResult> 
  * Drag on the task board: a new day (the time of day stays if the task had one) or no date. A recurring task is moved
  * through postponeTask, which keeps the series on schedule.
  */
-export async function moveTaskTo(id: string, date: string | null): Promise<CrmResult> {
+export async function moveTaskTo(id: string, date: string | null, reason?: string): Promise<CrmResult> {
   const me = await requireWriter();
   if (!/^[0-9a-f-]{36}$/.test(id) || (date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(date))) return { ok: false, error: "Неверные данные" };
   if (!(await taskInScope(me, id))) return { ok: false, error: "Нет доступа к этой задаче" };
   const [t] = await db.select().from(task).where(eq(task.id, id));
   if (!t || t.status !== "open") return { ok: false, error: "Задача уже закрыта" };
+  const { planDueChange, announcePostpone } = await import("@/server/task-flow");
   if (date === null) {
     if (t.recurrence) return { ok: false, error: "У повторяющейся задачи должен быть срок" };
+    const plan = planDueChange(t, null, me);
+    if (!plan.ok) return { ok: false, error: plan.error };
     await db.update(task).set({ dueAt: null, dueHasTime: false, remindedAt: null }).where(eq(task.id, id));
   } else {
     const time = t.dueHasTime && t.dueAt ? new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", hour: "2-digit", minute: "2-digit", hour12: false }).format(t.dueAt) : "23:59";
     const dueAt = moscowToUtc(date, time);
+    const plan = planDueChange(t, dueAt, me, reason);
+    if (!plan.ok) return { ok: false, error: plan.error, needReason: plan.needReason };
     if (t.recurrence) {
       const { postponeTask } = await import("@/server/tasks");
-      await postponeTask(id, dueAt, t.dueHasTime);
+      await postponeTask(id, dueAt, t.dueHasTime, plan.patch);
     } else {
-      await db.update(task).set({ dueAt, remindedAt: null }).where(eq(task.id, id));
+      await db.update(task).set({ ...plan.patch, dueAt, remindedAt: null }).where(eq(task.id, id));
     }
+    await announcePostpone(t, plan.postponed, me, t.dueHasTime);
   }
   revalidateCrm(t.clientId);
   revalidatePath("/calendar");
@@ -361,7 +395,7 @@ export async function quickTask(text: string): Promise<CrmResult> {
 }
 
 /** Title and due day/time from the leader app's task sheet (a recurring task keeps its series on schedule). */
-export async function editTaskBasics(id: string, d: { title: string; date: string | null; time: string | null }): Promise<CrmResult> {
+export async function editTaskBasics(id: string, d: { title: string; date: string | null; time: string | null; reason?: string }): Promise<CrmResult> {
   const me = await requireWriter();
   const title = (d.title ?? "").trim();
   if (!/^[0-9a-f-]{36}$/.test(id)) return { ok: false, error: "Неверные данные" };
@@ -374,13 +408,17 @@ export async function editTaskBasics(id: string, d: { title: string; date: strin
   const dueAt = d.date ? moscowToUtc(d.date, d.time ?? "23:59") : null;
   const dueHasTime = !!(d.date && d.time);
   const moved = +(dueAt ?? 0) !== +(t.dueAt ?? 0) || dueHasTime !== t.dueHasTime;
+  const { planDueChange, announcePostpone } = await import("@/server/task-flow");
+  const plan = moved ? planDueChange(t, dueAt, me, d.reason) : null;
+  if (plan && !plan.ok) return { ok: false, error: plan.error, needReason: plan.needReason };
   if (title !== t.title) await db.update(task).set({ title }).where(eq(task.id, id));
-  if (moved && t.recurrence && dueAt) {
+  if (plan?.ok && t.recurrence && dueAt) {
     const { postponeTask } = await import("@/server/tasks");
-    await postponeTask(id, dueAt, dueHasTime);
-  } else if (moved) {
-    await db.update(task).set({ dueAt, dueHasTime, remindedAt: null }).where(eq(task.id, id));
+    await postponeTask(id, dueAt, dueHasTime, plan.patch);
+  } else if (plan?.ok) {
+    await db.update(task).set({ ...plan.patch, dueAt, dueHasTime, remindedAt: null }).where(eq(task.id, id));
   }
+  if (plan?.ok) await announcePostpone(t, plan.postponed, me, dueHasTime);
   revalidateCrm(t.clientId);
   revalidatePath("/calendar");
   revalidatePath("/dashboard");
@@ -402,6 +440,56 @@ export async function nudgeTask(id: string): Promise<CrmResult> {
   const n = await notifyUsers([t.assigneeId], "assigned", `🔔 ${escHtml(me.name)} напоминает о задаче: <b>${escHtml(t.title)}</b>${when}`, "/tasks");
   await audit(me.id, "task.nudge", "task", id, {});
   return { ok: true, message: n ? "Напомнили — в Рюрике и в Telegram" : "Напомнили в Рюрике" };
+}
+
+/** The assignee of a delegated task finishes it: the result goes for review. */
+export async function finishTaskWithResult(id: string, result: string): Promise<CrmResult> {
+  const me = await requireWriter();
+  if (!/^[0-9a-f-]{36}$/.test(id)) return { ok: false, error: "Неверные данные" };
+  if (!(await taskInScope(me, id))) return { ok: false, error: "Нет доступа к этой задаче" };
+  const { submitTask } = await import("@/server/task-flow");
+  const r = await submitTask(id, me, result);
+  revalidateTasks();
+  return r;
+}
+
+/** Whoever set the task accepts the result: done. */
+export async function acceptTaskWork(id: string): Promise<CrmResult> {
+  const me = await requireWriter();
+  if (!/^[0-9a-f-]{36}$/.test(id)) return { ok: false, error: "Неверные данные" };
+  if (!(await taskInScope(me, id))) return { ok: false, error: "Нет доступа к этой задаче" };
+  const { acceptTask } = await import("@/server/task-flow");
+  const r = await acceptTask(id, me);
+  revalidateTasks();
+  return r;
+}
+
+/** …or returns it with what to fix. */
+export async function returnTaskWork(id: string, note: string): Promise<CrmResult> {
+  const me = await requireWriter();
+  if (!/^[0-9a-f-]{36}$/.test(id)) return { ok: false, error: "Неверные данные" };
+  if (!(await taskInScope(me, id))) return { ok: false, error: "Нет доступа к этой задаче" };
+  const { returnTask } = await import("@/server/task-flow");
+  const r = await returnTask(id, me, note);
+  revalidateTasks();
+  return r;
+}
+
+/** «Принял в работу». */
+export async function acknowledgeTask(id: string): Promise<CrmResult> {
+  const me = await requireWriter();
+  if (!/^[0-9a-f-]{36}$/.test(id)) return { ok: false, error: "Неверные данные" };
+  if (!(await taskInScope(me, id))) return { ok: false, error: "Нет доступа к этой задаче" };
+  const { ackTask } = await import("@/server/task-flow");
+  const r = await ackTask(id, me);
+  revalidateTasks();
+  return r;
+}
+
+function revalidateTasks() {
+  revalidatePath("/tasks");
+  revalidatePath("/dashboard");
+  revalidatePath("/m", "layout");
 }
 
 export async function deleteTask(id: string): Promise<CrmResult> {

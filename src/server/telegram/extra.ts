@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gte, ilike, isNull, lt, or, sql } from "drizzle-orm";
 import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { db } from "@/db";
-import { activity, billingDoc, calendarEvent, client, contact, deal, note, pipelineStage, task } from "@/db/schema";
+import { activity, billingDoc, calendarEvent, client, contact, deal, note, pipelineStage, task, user } from "@/db/schema";
 import { taskVisible } from "@/server/task-visible";
 import { escHtml as esc } from "@/lib/html";
 import { redis } from "@/lib/redis";
@@ -183,16 +183,39 @@ export function registerExtra(b: Bot, me: Me) {
     await redis().set(pendingKey(ctx.chat!.id), JSON.stringify({ kind: cmd === "ct" ? "task" : "note", clientId: c.id, promptId: prompt.message_id }), "EX", 600);
   });
 
-  b.callbackQuery(/^t[dhtx]:/, async (ctx) => {
+  b.callbackQuery(/^t[dhtxak]:/, async (ctx) => {
     const u = me(ctx);
     if (u.role === "observer") return void ctx.answerCallbackQuery({ text: READ_ONLY });
     const [cmd, id] = ctx.callbackQuery.data.split(":");
     const [t] = UUID.test(id) ? await db.select().from(task).where(eq(task.id, id)) : [];
     // Only the person responsible (or who set it, or an admin) may change a task from Telegram.
-    if (!t || (t.isPrivate && t.assigneeId !== u.userId) || (t.assigneeId !== u.userId && t.createdBy !== u.userId && u.role !== "admin")) return void ctx.answerCallbackQuery({ text: "Задача недоступна" });
+    if (!t || (t.isPrivate && t.assigneeId !== u.userId) || (t.assigneeId !== u.userId && t.createdBy !== u.userId && t.reviewBy !== u.userId && u.role !== "admin")) return void ctx.answerCallbackQuery({ text: "Задача недоступна" });
+    const actor = { id: u.userId, name: u.name, role: u.role };
+    const flow = await import("@/server/task-flow");
     let result: string;
+    if (cmd === "ta") {
+      const r = await flow.ackTask(t.id, actor);
+      await ctx.answerCallbackQuery({ text: r.ok ? "👍 Принято в работу" : r.error ?? "Не получилось" });
+      if (r.ok) await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [[{ text: "✅ Выполнено", callback_data: `td:${t.id}` }]] } }).catch(() => undefined);
+      return;
+    }
+    if (cmd === "tk") {
+      const r = await flow.acceptTask(t.id, actor);
+      await ctx.answerCallbackQuery({ text: r.ok ? "👍 Принято" : r.error ?? "Не получилось" });
+      if (r.ok) await ctx.editMessageText(`👍 Принято: ${esc(t.title)}`, html).catch(() => undefined);
+      return;
+    }
+    if (cmd === "td" && flow.needsResult(t, u.userId)) {
+      // A delegated task is finished with a result: asked here, answered as a reply.
+      await ctx.answerCallbackQuery();
+      const reviewer = t.reviewBy ? (await db.select({ name: user.name }).from(user).where(eq(user.id, t.reviewBy)))[0]?.name : null;
+      const prompt = await ctx.reply(`Что сделано по задаче «${t.title}»? Ответьте на это сообщение — итог уйдёт на проверку${reviewer ? `: ${reviewer}` : ""}.`, { reply_markup: { force_reply: true, input_field_placeholder: "Итог" } });
+      await redis().set(pendingKey(ctx.chat!.id), JSON.stringify({ kind: "result", taskId: t.id, promptId: prompt.message_id }), "EX", 1800);
+      return;
+    }
     if (cmd === "td") {
-      result = (await setTaskDone(t.id, true, u.userId)) ? "✅ Выполнено" : "Уже выполнена";
+      if (t.status === "review" && flow.canReviewTask(t, actor)) result = (await flow.acceptTask(t.id, actor)).ok ? "👍 Принято" : "Уже принято";
+      else result = t.status === "review" ? "Уже на проверке" : (await setTaskDone(t.id, true, u.userId)) ? "✅ Выполнено" : "Уже выполнена";
     } else if (cmd === "tx") {
       if (t.createdBy !== u.userId && u.role !== "admin") return void ctx.answerCallbackQuery({ text: "Удалить может только автор" });
       await db.delete(task).where(eq(task.id, t.id));
@@ -200,8 +223,19 @@ export function registerExtra(b: Bot, me: Me) {
     } else {
       const base = t.dueAt && t.dueAt.getTime() > Date.now() ? t.dueAt : new Date();
       const next = cmd === "th" ? new Date(base.getTime() + 3_600_000) : moscowToUtc(mskDate(new Date(Date.now() + 86_400_000)), t.dueHasTime && t.dueAt ? hm(t.dueAt) : "23:59");
-      const moved = await postponeTask(t.id, next, cmd === "th" ? true : t.dueHasTime);
+      const withTime = cmd === "th" ? true : t.dueHasTime;
+      const plan = flow.planDueChange(t, next, actor);
+      if (!plan.ok && plan.needReason) {
+        // The assignee of a delegated task says why — as a reply.
+        await ctx.answerCallbackQuery();
+        const prompt = await ctx.reply(`Почему переносите «${t.title}»? Ответьте на это сообщение — причина уйдёт тому, кто поручил.`, { reply_markup: { force_reply: true, input_field_placeholder: "Причина переноса" } });
+        await redis().set(pendingKey(ctx.chat!.id), JSON.stringify({ kind: "reason", taskId: t.id, to: next.toISOString(), withTime, label: cmd === "th" ? `на ${hm(next)}` : "на завтра", promptId: prompt.message_id }), "EX", 1800);
+        return;
+      }
+      if (!plan.ok) return void ctx.answerCallbackQuery({ text: plan.error });
+      const moved = await postponeTask(t.id, next, withTime, plan.patch);
       if (!moved) return void ctx.answerCallbackQuery({ text: "Задача уже выполнена" });
+      await flow.announcePostpone(t, plan.postponed, actor, withTime);
       result = cmd === "th" ? `⏰ Перенесено на ${hm(next)}` : `📅 Перенесено на завтра`;
     }
     await ctx.answerCallbackQuery({ text: result });
@@ -213,11 +247,29 @@ export function registerExtra(b: Bot, me: Me) {
     if (ctx.message.text.startsWith("/")) return next();
     const raw = await redis().get(pendingKey(ctx.chat.id)).catch(() => null);
     if (!raw) return next();
-    const p = JSON.parse(raw) as { kind: "task" | "note"; clientId: string; promptId: number };
+    const p = JSON.parse(raw) as
+      | { kind: "task" | "note"; clientId: string; promptId: number }
+      | { kind: "result"; taskId: string; promptId: number }
+      | { kind: "reason"; taskId: string; to: string; withTime: boolean; label: string; promptId: number };
     // Only a reply to that very question counts — anything else (a forward, «? вопрос») goes its usual way.
     if (ctx.message.reply_to_message?.message_id !== p.promptId) return next();
     await redis().del(pendingKey(ctx.chat.id)).catch(() => undefined);
     const u = me(ctx);
+    if (p.kind === "result" || p.kind === "reason") {
+      const actor = { id: u.userId, name: u.name, role: u.role };
+      const flow = await import("@/server/task-flow");
+      if (p.kind === "result") {
+        const r = await flow.submitTask(p.taskId, actor, ctx.message.text);
+        return void ctx.reply(r.ok ? `✅ ${r.message}` : `${r.error}. Нажмите «Выполнено» ещё раз.`);
+      }
+      const [t] = await db.select().from(task).where(eq(task.id, p.taskId));
+      if (!t || t.status !== "open" || t.assigneeId !== u.userId) return void ctx.reply("Задача уже закрыта или не ваша.");
+      const plan = flow.planDueChange(t, new Date(p.to), actor, ctx.message.text);
+      if (!plan.ok) return void ctx.reply(`${plan.error}. Нажмите кнопку переноса ещё раз.`);
+      await postponeTask(t.id, new Date(p.to), p.withTime, plan.patch);
+      await flow.announcePostpone(t, plan.postponed, actor, p.withTime);
+      return void ctx.reply(`📅 Перенесено ${p.label}: ${t.title}`);
+    }
     const c = await clientInBotScope(u, p.clientId);
     if (!c || u.role === "observer") return void ctx.reply("Клиент недоступен.");
     if (p.kind === "task") {
