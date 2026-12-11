@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { client, inboxItem, mailAccount, mailMessage } from "@/db/schema";
 import type { AiSuggestion } from "@/lib/ai/schema";
 import { enqueue } from "@/lib/queue";
+import { isTelegramGroupItem } from "@/lib/telegram/group-intake";
 import { adminIds, notifyUsers } from "@/server/notify";
 
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
@@ -11,7 +12,7 @@ const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt
 export async function afterAnalysis(itemId: string) {
   const [item] = await db.select().from(inboxItem).where(eq(inboxItem.id, itemId));
   if (!item) return;
-  if (item.source === "telegram") {
+  if (item.source === "telegram" && !isTelegramGroupItem(item)) {
     await enqueue("telegram.inboxResult", { itemId }).catch(() => undefined);
     return;
   }

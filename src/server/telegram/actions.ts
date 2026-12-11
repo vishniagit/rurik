@@ -70,12 +70,17 @@ export async function sendTestTelegram(): Promise<R> {
 
 const tgSettingsSchema = z.object({
   intakeEnabled: z.boolean(), transcribeVoice: z.boolean(), voiceCommands: z.boolean(), webLogin: z.boolean(), whisperModel: z.enum(["base", "small", "medium"]), whisperDevice: z.enum(["cpu", "gpu"]),
+  intakeGroupIds: z.array(z.string().regex(/^-[1-9]\d{0,15}$/, "Вставьте числовой ID группы со знаком минус"))
+    .max(50, "Можно указать до 50 групп").transform((ids) => [...new Set(ids)]).optional(),
 });
 
 export async function saveTelegramSettings(v: unknown): Promise<R> {
   const me = await requireRole("admin");
   const parsed = tgSettingsSchema.safeParse(v);
-  if (!parsed.success) return { ok: false, error: "Неверные настройки" };
+  if (!parsed.success) {
+    const issue = parsed.error.issues.find((issue) => issue.path[0] === "intakeGroupIds");
+    return { ok: false, error: issue?.message ?? "Неверные настройки" };
+  }
   await setSetting("telegram", parsed.data, {}, me.id);
   await audit(me.id, "settings.telegram", "app_setting", "telegram", parsed.data);
   revalidatePath("/settings/telegram");

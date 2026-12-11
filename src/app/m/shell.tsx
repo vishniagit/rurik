@@ -12,7 +12,7 @@ import { addNote, quickTask, saveClient, saveTask } from "@/server/crm-actions";
 import { addDays, dayKey } from "./dates";
 import { IMPORTANCE, type Importance } from "./importance";
 import { Sheet } from "./sheet";
-import { appendTo, VoiceButton } from "./voice";
+import { appendTo, VoiceButton } from "@/components/voice-input";
 
 type Opt = { id: string; name: string };
 
@@ -118,7 +118,7 @@ function SpokenField({ label, children, onText }: { label: string; children: (id
   const id = useId();
   return (
     <div className="dm-field">
-      <div className="dm-field-head"><label htmlFor={id}>{label}</label><VoiceButton onText={onText} /></div>
+      <div className="dm-field-head"><label htmlFor={id}>{label}</label><VoiceButton onText={onText} endpoint="/api/m/voice" className="dm-voice" fileTestId="m-voice-file" /></div>
       {children(id)}
     </div>
   );

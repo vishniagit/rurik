@@ -8,6 +8,7 @@ import { aiSuggestionSchema, type AiSuggestion } from "@/lib/ai/schema";
 import { getSetting } from "@/lib/settings/store";
 import { anthropicClient } from "@/lib/integrations/anthropic";
 import { createMasker, passthrough, unmaskDeep, type Masker } from "@/lib/ai/mask";
+import { isTelegramGroupItem } from "@/lib/telegram/group-intake";
 import { storagePath } from "@/server/documents/storage";
 import { applySuggestion } from "@/server/inbox/apply";
 import { afterAnalysis } from "@/server/inbox/notify";
@@ -93,7 +94,11 @@ export async function analyzeInboxItem(itemId: string) {
     db.select({ s: aiFeedback.summary }).from(aiFeedback).orderBy(desc(aiFeedback.createdAt)).limit(8),
     attachmentBlocks(item.documentIds, masker, ai.value.maskPii),
   ]);
-  const sourceLabel = { email: "Письмо", telegram: "Сообщение сотрудника в Telegram-бот", manual: "Заметка, добавленная вручную", document: "Загруженный документ" }[item.source];
+  const fromGroup = isTelegramGroupItem(item);
+  const sourceLabel = {
+    email: "Письмо", telegram: fromGroup ? "Сообщение из группы Telegram" : "Сообщение сотрудника в Telegram-бот",
+    manual: "Заметка, добавленная вручную", document: "Загруженный документ",
+  }[item.source];
   const content: BetaContentBlockParam[] = [
     { type: "text", text: `Сейчас: ${today()} (Москва).\n\nСписок клиентов (JSON):\n${masker.mask(JSON.stringify(directory))}` },
     ...(feedback.length ? [{ type: "text" as const, text: `Как пользователи исправляли прошлые разборы (учитывай):\n${feedback.map((f) => `- ${f.s}`).join("\n")}` }] : []),
@@ -124,7 +129,7 @@ export async function analyzeInboxItem(itemId: string) {
     }).where(eq(inboxItem.id, itemId));
 
     const confident = suggestion.client.match === "existing" && suggestion.client.confidence >= ai.value.autoApplyConfidence;
-    if (ai.value.autoApply && confident && suggestion.category !== "spam") {
+    if (!fromGroup && ai.value.autoApply && confident && suggestion.category !== "spam") {
       await applySuggestion(itemId, suggestion, { userId: item.userId, actionIndexes: suggestion.actions.map((_, i) => i), auto: true }).catch(() => undefined);
     }
     await afterAnalysis(itemId).catch((e) => console.error("afterAnalysis failed", e));

@@ -13,6 +13,7 @@ import { calendarEvent, client, inboxItem, task, telegramAccount, telegramItemMe
 import { ACTION_LABELS, CATEGORY_LABELS, type AiSuggestion } from "@/lib/ai/schema";
 import { getSetting } from "@/lib/settings/store";
 import { httpFetch } from "@/lib/integrations/http";
+import { telegramGroupInput } from "@/lib/telegram/group-intake";
 import { storeDocument } from "@/server/documents/service";
 import { applySuggestion } from "@/server/inbox/apply";
 import { createInboxItem } from "@/server/inbox/create";
@@ -199,6 +200,18 @@ export async function answerAssistant(d: { userId: string; chatId: number; text:
 function buildBot(token: string, proxy: string | null) {
   const b = new Bot(token, {
     client: { apiRoot: API_ROOT, ...(proxy ? { baseFetchConfig: { agent: new HttpsProxyAgent(proxy), compress: true } } : {}) },
+  });
+
+  const groups = b.chatType(["group", "supergroup"]);
+  groups.command("chatid", async (ctx) => {
+    if (ctx.senderChat || !ctx.from || (await linkedUser(ctx.from.id))?.role !== "admin") return;
+    await ctx.reply(String(ctx.chat.id));
+  });
+  groups.on("message", async (ctx) => {
+    const settings = (await getSetting("telegram")).value;
+    if (!settings.intakeEnabled) return;
+    const input = telegramGroupInput(ctx.message, settings.intakeGroupIds);
+    if (input) await createInboxItem(input);
   });
 
   b.command("start", async (ctx) => {

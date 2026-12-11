@@ -9,17 +9,20 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/format";
 import { saveTelegramSettings } from "@/server/telegram/actions";
 
-type S = { intakeEnabled: boolean; transcribeVoice: boolean; voiceCommands: boolean; webLogin: boolean; whisperModel: "base" | "small" | "medium"; whisperDevice: "cpu" | "gpu" };
+type S = { intakeEnabled: boolean; intakeGroupIds: string[]; transcribeVoice: boolean; voiceCommands: boolean; webLogin: boolean; whisperModel: "base" | "small" | "medium"; whisperDevice: "cpu" | "gpu" };
 const MODEL_LABEL = { base: "Быстрая (base) — качество ниже", small: "Сбалансированная (small) — рекомендуется", medium: "Точная (medium) — медленнее" };
 
 export function TelegramSettingsForm({ settings, bot, whisperBinary, models, linked, gpuAvailable }: {
   settings: S; gpuAvailable: boolean; bot: string | null; whisperBinary: boolean; models: { id: S["whisperModel"]; installed: boolean }[];
   linked: { name: string; username: string | null; linkedAt: string }[];
 }) {
-  const [v, setV] = useState(settings);
+  const { intakeGroupIds, ...behaviour } = settings;
+  const [v, setV] = useState(behaviour);
+  const [groupIds, setGroupIds] = useState(intakeGroupIds.join("\n"));
   const [pending, start] = useTransition();
   return (
     <div className="grid gap-4">
@@ -29,7 +32,7 @@ export function TelegramSettingsForm({ settings, bot, whisperBinary, models, lin
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Bot className="size-5" />Бот {bot ? `@${bot}` : ""}</CardTitle>
-          <CardDescription>Что бот принимает от сотрудников</CardDescription>
+          <CardDescription>Какие сообщения бот добавляет во «Входящие»</CardDescription>
         </CardHeader>
         <CardContent>
           <FieldGroup>
@@ -39,6 +42,19 @@ export function TelegramSettingsForm({ settings, bot, whisperBinary, models, lin
                 <FieldLabel htmlFor="tg-intake">Принимать сообщения, фото и файлы во «Входящие»</FieldLabel>
                 <FieldDescription>Сотрудник пишет боту о клиенте — Рюрик разбирает и раскладывает по карточкам.</FieldDescription>
               </div>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="tg-group-ids">Группы для сбора сообщений</FieldLabel>
+              <Textarea id="tg-group-ids" className="max-w-sm" rows={3} value={groupIds} maxLength={1000}
+                aria-describedby="tg-group-help" onChange={(e) => setGroupIds(e.target.value)} />
+              <FieldDescription id="tg-group-help">
+                Добавьте бота в группу. С привязанного аккаунта администратора отправьте в группе
+                {" "}<code>{bot ? `/chatid@${bot}` : "/chatid"}</code>{" "}
+                и вставьте полученный ID со знаком минус, по одному на строку. В BotFather отключите Privacy Mode
+                и заново добавьте бота либо назначьте его администратором группы.
+                Новые тексты и подписи появятся в общих «Входящих». При включённом AI их текст передаётся на разбор,
+                а предложения ждут подтверждения. Пустой список отключает сбор.
+              </FieldDescription>
             </Field>
             <Field orientation="horizontal">
               <Switch id="tg-voice" checked={v.transcribeVoice} onCheckedChange={(x) => setV({ ...v, transcribeVoice: x })} />
@@ -87,7 +103,10 @@ export function TelegramSettingsForm({ settings, bot, whisperBinary, models, lin
           </FieldGroup>
         </CardContent>
         <CardFooter className="mt-5 border-t pt-5">
-          <Button disabled={pending} onClick={() => start(async () => { const r = await saveTelegramSettings(v); (r.ok ? toast.success : toast.error)(r.message ?? r.error ?? ""); })}>
+          <Button disabled={pending} onClick={() => start(async () => {
+            const r = await saveTelegramSettings({ ...v, intakeGroupIds: groupIds.split(/[\s,]+/).filter(Boolean) });
+            (r.ok ? toast.success : toast.error)(r.message ?? r.error ?? "");
+          })}>
             {pending ? <Loader2 className="animate-spin" /> : null}Сохранить
           </Button>
         </CardFooter>

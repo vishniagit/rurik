@@ -12,6 +12,7 @@ export async function inboxListData(sp: Record<string, string | string[] | undef
   return {
     accountIds,
     view,
+    canWrite: me.role !== "observer",
     aiReady: !!ai.secret.apiKey && ai.value.enabled,
     items: items.map((i) => ({ ...i, createdAt: i.createdAt.toISOString(), ai: i.ai as { summary?: string; category?: string; urgency?: string; client?: { match: string; confidence: number } } | null })),
   };

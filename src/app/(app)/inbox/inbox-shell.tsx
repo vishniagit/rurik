@@ -7,6 +7,7 @@ import { Bot, CheckCheck, FileText, Loader2, Mail, Paperclip, PenLine, Sparkles,
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { appendTo, VoiceButton } from "@/components/voice-input";
 import { CATEGORY_LABELS } from "@/lib/ai/schema";
 import { formatDue } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -39,8 +40,8 @@ export function StatusChip({ status, autoApplied }: { status: string; autoApplie
   );
 }
 
-export function InboxShell({ items, view, aiReady, selectedId, children }: {
-  items: Item[]; view: string; aiReady: boolean; selectedId: string | null; children: React.ReactNode;
+export function InboxShell({ items, view, aiReady, canWrite, selectedId, children }: {
+  items: Item[]; view: string; aiReady: boolean; canWrite: boolean; selectedId: string | null; children: React.ReactNode;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -49,19 +50,24 @@ export function InboxShell({ items, view, aiReady, selectedId, children }: {
   const [pending, start] = useTransition();
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [dictating, setDictating] = useState(false);
   const text = useRef<HTMLTextAreaElement>(null);
   const compose = params.get("compose") === "1";
   useEffect(() => { if (compose) text.current?.focus(); }, [compose]);
   const confident = items.filter((i) => i.status === "suggested" && i.ai?.client?.match === "existing" && (i.ai.client.confidence ?? 0) >= 0.8);
 
-  const submit = () => start(async () => {
-    const r = await addManualItem(text.current?.value ?? "", files.map((f) => f.id));
-    if (!r.ok) return void toast.error(r.error);
-    if (text.current) text.current.value = "";
-    setFiles([]);
-    toast.success(r.message ?? "");
-    router.push(`/inbox/${r.id}`);
-  });
+  const cannotSubmit = pending || uploading || dictating;
+  const submit = () => {
+    if (cannotSubmit) return;
+    start(async () => {
+      const r = await addManualItem(text.current?.value ?? "", files.map((f) => f.id));
+      if (!r.ok) return void toast.error(r.error);
+      if (text.current) text.current.value = "";
+      setFiles([]);
+      toast.success(r.message ?? "");
+      router.push(`/inbox/${r.id}`);
+    });
+  };
 
   return (
     <div className="-mx-4 -mt-5 flex flex-1 sm:-mx-6 lg:-mx-8 lg:-mb-10 lg:h-[calc(100dvh-3.5rem)]">
@@ -69,15 +75,15 @@ export function InboxShell({ items, view, aiReady, selectedId, children }: {
         <div className="grid gap-3 border-b p-3">
           <div className="flex items-center gap-2">
             <h1 className="text-lg font-semibold tracking-tight">Входящие</h1>
-            {view === "new" && confident.length > 1 ? (
-              <Button size="sm" variant="outline" className="ml-auto" disabled={pending}
+            {canWrite && view === "new" && confident.length > 1 ? (
+              <Button size="sm" variant="outline" className="ml-auto" disabled={pending || dictating}
                 onClick={() => start(async () => { const r = await acceptConfident(confident.map((i) => i.id)); toast.success(r.message ?? ""); router.refresh(); })}>
                 <CheckCheck />Принять уверенные ({confident.length})
               </Button>
             ) : null}
           </div>
 
-          <div className="rounded-xl border bg-card p-2 focus-within:ring-2 focus-within:ring-ring/40">
+          {canWrite ? <div className="rounded-xl border bg-card p-2 focus-within:ring-2 focus-within:ring-ring/40">
             <Textarea ref={text} rows={2} placeholder={aiReady ? "Вставьте текст, заметку о звонке или перешлите сюда что угодно — AI разберёт" : "Текст, заметка о звонке, файл — разберёте потом: клиент, задача, событие"} aria-label="Добавить во входящие"
               className="min-h-12 resize-none border-0 bg-transparent p-1 shadow-none focus-visible:ring-0 dark:bg-transparent"
               onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); } }} />
@@ -90,7 +96,7 @@ export function InboxShell({ items, view, aiReady, selectedId, children }: {
                 ))}
               </div>
             ) : null}
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               <label className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-muted">
                 {uploading ? <Loader2 className="size-3.5 animate-spin" /> : <Paperclip className="size-3.5" />}Файлы
                 <input type="file" multiple hidden data-testid="inbox-files" onChange={async (e) => {
@@ -105,9 +111,11 @@ export function InboxShell({ items, view, aiReady, selectedId, children }: {
                   setUploading(false);
                 }} />
               </label>
-              <Button size="sm" className="ml-auto h-7" onClick={submit} disabled={pending || uploading}>Разобрать</Button>
+              <VoiceButton label="Голосом" endpoint="/api/inbox/voice" disabled={pending} fileTestId="inbox-voice-file"
+                onBusyChange={setDictating} onText={(value) => appendTo(text.current, value)} />
+              <Button size="lg" className="ml-auto" onClick={submit} disabled={cannotSubmit}>Разобрать</Button>
             </div>
-          </div>
+          </div> : null}
           <nav aria-label="Фильтр" className="flex gap-1">
             {VIEWS.map(([v, l]) => (
               <button key={v} type="button" aria-current={view === v ? "page" : undefined}
