@@ -30,14 +30,6 @@
 
 После установки проверьте `/m?add=magic`, права на группы и голос с целевого телефона. Для прямой записи из браузера используйте настроенный HTTPS, по HTTP доступна загрузка файла.
 
-Необязательный таймер устанавливает новые версии main автоматически. Он выключен до отдельной установки. Перед включением проверьте доступность pnpm, Docker, резервного каталога и пользовательских служб в среде systemd.
-
-```bash
-cd ~/ryurik &&
-mkdir -p ~/.config/systemd/user &&
-install -m 0644 deploy/systemd/ryurik-update.{service,timer} ~/.config/systemd/user/ &&
-systemctl --user daemon-reload &&
-systemctl --user enable --now ryurik-update.timer
-```
+Таймер устанавливает новые версии main автоматически. Для его включения используйте [установщик CompDeb](compdeb-update.md), который проверит первый выпуск до включения таймера.
 
 Журнал доступен через `journalctl --user -u ryurik-update.service -n 80`. Отключение выполняется командой `systemctl --user disable --now ryurik-update.timer`.

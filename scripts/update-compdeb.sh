@@ -18,12 +18,17 @@ target=$(git rev-parse FETCH_HEAD)
 if [[ -n ${1:-} ]]; then
   [[ $1 =~ ^[a-f0-9]{7,40}$ && $target == "$1"* ]] || { echo "В main уже другая версия" >&2; exit 1; }
 fi
+if [[ -f .data/initial-update-sha && $(cat .data/initial-update-sha) != "$target" ]]; then
+  echo "main изменилась во время установки. Проверьте версию перед включением таймера." >&2
+  exit 1
+fi
 git merge-base --is-ancestor HEAD "$target" || { echo "Ветки разошлись, требуется проверка" >&2; exit 1; }
 healthy() {
   systemctl --user is-active --quiet ryurik-app && systemctl --user is-active --quiet ryurik-worker &&
     [[ $(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/login) == 200 ]]
 }
-if [[ $(cat .data/released-sha 2>/dev/null || true) == "$target" && $(git rev-parse HEAD) == "$target" ]] && healthy; then
+if [[ $(cat .data/released-sha 2>/dev/null || true) == "$target" && $(git rev-parse HEAD) == "$target" ]]; then
+  healthy || { echo "Текущая версия не отвечает. Проверьте службы и журнал, повторная установка не запущена." >&2; exit 1; }
   echo "Уже установлено $target"
   exit 0
 fi
