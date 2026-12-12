@@ -35,6 +35,7 @@ test.describe("leader app, part 2", () => {
     // A task, then «Изменить»: new title, tomorrow at 10:30.
     await page.goto("/m/tasks");
     await fab.click();
+    await addSheet.getByRole("button", { name: "Задача", exact: true }).click();
     await addSheet.getByLabel("Что сделать").fill("Проверить отчёт сегодня");
     await addSheet.getByRole("button", { name: "Создать задачу" }).click();
     await expect(addSheet).toBeHidden();
@@ -61,6 +62,7 @@ test.describe("leader app, part 2", () => {
 
     // Delegated → «Я поручил», by person → «Напомнить» once an hour.
     await fab.click();
+    await addSheet.getByRole("button", { name: "Задача", exact: true }).click();
     await addSheet.getByLabel("Что сделать").fill("Собрать акты сверки");
     await addSheet.getByLabel("Кому").selectOption({ label: "Вера Напоминаева" });
     // A delegated task needs a deadline.

@@ -1,0 +1,11 @@
+[Unit]
+Description=Рюрик — проверка обновлений каждые 15 минут
+
+[Timer]
+OnStartupSec=3min
+OnUnitInactiveSec=15min
+RandomizedDelaySec=45s
+Unit=ryurik-update.service
+
+[Install]
+WantedBy=timers.target

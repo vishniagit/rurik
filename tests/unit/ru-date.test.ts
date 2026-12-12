@@ -12,7 +12,7 @@ describe("Russian task phrases", () => {
   });
   it("understands weekdays and calendar dates", () => {
     expect(parseTaskText("встреча в пятницу в 11 часов", now)).toEqual({ title: "Встреча", date: "2026-12-04", time: "11:00" });
-    expect(parseTaskText("подписать акт до понедельника", now).date).toBeNull();
+    expect(parseTaskText("подписать акт до понедельника", now).date).toBe("2026-12-07");
     expect(parseTaskText("подписать акт во вторник", now).date).toBe("2026-12-01");
     expect(parseTaskText("отгрузка 05.12", now)).toMatchObject({ date: "2026-12-05", title: "Отгрузка" });
     expect(parseTaskText("продлить договор 15 января", now)).toMatchObject({ date: "2027-01-15", title: "Продлить договор" });

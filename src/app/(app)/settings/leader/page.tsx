@@ -75,6 +75,7 @@ export default async function LeaderAppPage() {
         </CardHeader>
         <CardContent>
           <ul className="grid gap-4 sm:grid-cols-2" data-testid="leader-addresses">
+            {!addresses.length ? <li className="text-sm text-muted-foreground">Не удалось определить адрес для телефона. Откройте <Link href="/m" className="underline">/m</Link> на вашем сервере в VPN.</li> : null}
             {addresses.map((a, i) => (
               <li key={a.url} className="flex items-center gap-3">
                 {/* eslint-disable-next-line @next/next/no-img-element */}

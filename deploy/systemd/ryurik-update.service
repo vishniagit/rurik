@@ -1,0 +1,11 @@
+[Unit]
+Description=Рюрик — проверка и установка обновления main
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/ryurik
+Environment=PATH=%h/.local/share/pnpm:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/bin/bash %h/ryurik/scripts/update-compdeb.sh
+TimeoutStartSec=30min
+UMask=0077

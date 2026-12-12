@@ -25,10 +25,10 @@ export const dayTitle = (key: string, opts: Intl.DateTimeFormatOptions = { weekd
   new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, ...opts }).format(new Date(`${key}T12:00:00+03:00`));
 
 /** Which bucket a due date falls in, for task lists. */
-export function dueBucket(dueAt: string | Date | null, today: string): "overdue" | "today" | "tomorrow" | "later" | "none" {
+export function dueBucket(dueAt: string | Date | null, today: string, hasTime = false, now = new Date()): "overdue" | "today" | "tomorrow" | "later" | "none" {
   if (!dueAt) return "none";
   const k = dayKey(dueAt);
-  if (k < today) return "overdue";
+  if (k < today || (k === today && hasTime && new Date(dueAt) < now)) return "overdue";
   if (k === today) return "today";
   if (k === addDays(today, 1)) return "tomorrow";
   return "later";

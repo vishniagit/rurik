@@ -19,7 +19,7 @@ export type SettingsMap = {
   telegram: {
     value: {
       botUsername?: string; botName?: string; proxyUrl?: string; lastCheck?: CheckStatus;
-      intakeEnabled: boolean; intakeGroupIds: string[]; transcribeVoice: boolean; voiceCommands: boolean; webLogin: boolean; whisperModel: "base" | "small" | "medium"; whisperDevice: "cpu" | "gpu";
+      intakeEnabled: boolean; intakeGroupIds: string[]; groupReaders: Record<string,string[]>; groupVoice: boolean; transcribeVoice: boolean; voiceCommands: boolean; webLogin: boolean; whisperModel: "base" | "small" | "medium"; whisperDevice: "cpu" | "gpu";
     };
     secret: { token?: string };
   };
@@ -129,7 +129,7 @@ export type SettingKey = keyof SettingsMap;
 
 const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
   ai: { model: "claude-opus-5-5", enabled: true, autoApply: false, autoApplyConfidence: 0.9, instructions: "", analyzeEmails: true, monthlyBudgetUsd: 0, maskPii: false, assistantEnabled: true },
-  telegram: { intakeEnabled: true, intakeGroupIds: [], transcribeVoice: true, voiceCommands: true, webLogin: true, whisperModel: "small", whisperDevice: "cpu" },
+  telegram: { intakeEnabled: true, intakeGroupIds: [], groupReaders: {}, groupVoice: false, transcribeVoice: true, voiceCommands: true, webLogin: true, whisperModel: "small", whisperDevice: "cpu" },
   domain: { targetIp: "10.77.0.14" },
   network: { mode: "any", allow: [] },
   netstate: { addresses: [] },

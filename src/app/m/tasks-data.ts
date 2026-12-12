@@ -13,15 +13,12 @@ export type Seg = "mine" | "personal" | "delegated" | "team";
  * «Я поручил»: made by me, assigned to someone else. «Личные»: my personal ones.
  */
 export async function leaderTasks(meId: string, seg: Seg) {
-  const rows = await listTasks("all", seg === "mine" || seg === "personal" ? "me" : "all", meId);
-  if (seg === "personal") return rows.filter((r) => r.task.isPrivate);
-  if (seg === "delegated") return rows.filter((r) => (r.task.createdBy === meId || r.task.reviewBy === meId) && r.task.assigneeId && r.task.assigneeId !== meId);
-  return rows;
+  return listTasks("all", seg === "mine" || seg === "personal" ? "me" : "all", meId, seg);
 }
 
 /** Results of delegated tasks waiting for my check (accept or return). */
 export async function toReview(meId: string) {
-  return (await listTasks("review", "me", meId)).filter((r) => r.task.reviewBy === meId);
+  return listTasks("review", "me", meId, "check");
 }
 
 export function toMTask(r: Row, today: string, withAssignee: boolean, meId: string, isAdmin = true): MTask {
@@ -54,7 +51,7 @@ export const byImportance = (a: Row, b: Row) =>
 
 export function byBucket(rows: Row[], today: string) {
   const m = new Map<string, Row[]>(BUCKETS.map((b) => [b.id, []]));
-  for (const r of rows) m.get(dueBucket(r.task.dueAt, today))!.push(r);
+  for (const r of rows) m.get(dueBucket(r.task.dueAt, today, r.task.dueHasTime))!.push(r);
   for (const list of m.values()) list.sort(byImportance);
   return m;
 }
@@ -66,7 +63,7 @@ export function byPerson(rows: Row[], today: string) {
     const key = r.task.assigneeId ?? "";
     const g = m.get(key) ?? { name: r.assigneeName ?? "Без исполнителя", rows: [], overdue: 0 };
     g.rows.push(r);
-    if (dueBucket(r.task.dueAt, today) === "overdue") g.overdue++;
+    if (dueBucket(r.task.dueAt, today, r.task.dueHasTime) === "overdue") g.overdue++;
     m.set(key, g);
   }
   const due = (r: Row) => (r.task.dueAt ? +r.task.dueAt : Number.MAX_SAFE_INTEGER);

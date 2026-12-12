@@ -1,6 +1,13 @@
+import { redirect } from "next/navigation";
+import { sql, and, eq, desc, inArray } from "drizzle-orm";
+import { db } from "@/db";
+import { inboxItem } from "@/db/schema";
+import { visibleAccountIds } from "@/server/mail/access";
+import { visibleInboxWhere } from "@/server/inbox/queries";
+import { Brief } from "./tools";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AlarmClock, CalendarClock, CheckCheck, Inbox, Wallet } from "lucide-react";
+import { Sparkles, AlarmClock, CalendarClock, CheckCheck, Inbox, Wallet } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { formatMoney, plural } from "@/lib/crm/constants";
 import { billingSummary } from "@/server/billing/queries";
@@ -24,16 +31,22 @@ function greeting() {
 /** «Сегодня»: at most three things that need the leader now (each with its reason), then the day. */
 export default async function TodayPage() {
   const me = await requireUser();
+  if (me.role !== "admin") redirect("/dashboard");
   const scope = await ownerScope(me);
   const today = dayKey(new Date());
   const now = new Date();
-  const [mine, delegated, review, day, money, counts, d] = await Promise.all([
+  const promises = async () => db.select({id:inboxItem.id,title:inboxItem.title,from:inboxItem.fromLabel})
+    .from(inboxItem).where(and(visibleInboxWhere(await visibleAccountIds(me)), eq(inboxItem.status,"suggested"),
+      inArray(inboxItem.source,["email","telegram","manual"]),
+      sql`jsonb_path_exists(${inboxItem.ai}, '$.actions[*] ? (@.type == "task" || @.type == "event")')`))
+    .orderBy(desc(inboxItem.createdAt)).limit(4);
+  const [mine, delegated, review, day, money, counts, d, suggested] = await Promise.all([
     leaderTasks(me.id, "mine"), leaderTasks(me.id, "delegated"), toReview(me.id), listCalendar(dayStart(today), dayEnd(today), "me", me.id),
-    billingSummary(scope), navCounts(me.id, me.role), dashboardData(me.id, scope),
+    billingSummary(scope), navCounts(me.id, me.role), dashboardData(me.id, scope),promises(),
   ]);
-  const myToday = mine.filter((r) => ["overdue", "today"].includes(dueBucket(r.task.dueAt, today))).sort(byImportance);
-  const myOverdue = myToday.filter((r) => dueBucket(r.task.dueAt, today) === "overdue");
-  const delegatedOverdue = delegated.filter((r) => dueBucket(r.task.dueAt, today) === "overdue");
+  const myToday = mine.filter((r) => ["overdue", "today"].includes(dueBucket(r.task.dueAt, today, r.task.dueHasTime, now))).sort(byImportance);
+  const myOverdue = myToday.filter((r) => dueBucket(r.task.dueAt, today, r.task.dueHasTime, now) === "overdue");
+  const delegatedOverdue = delegated.filter((r) => dueBucket(r.task.dueAt, today, r.task.dueHasTime, now) === "overdue");
   const meetings = day.events.filter(({ e }) => !e.allDay || dayKey(e.startAt) <= today);
   const next = meetings.find(({ e }) => !e.allDay && e.endAt > now);
 
@@ -49,15 +62,29 @@ export default async function TodayPage() {
   if (delegatedOverdue.length) priorities.push({ title: `Поручения просрочены: ${delegatedOverdue.length}`, reason: delegatedOverdue.slice(0, 2).map((r) => r.assigneeName).filter(Boolean).join(", "), href: "/m/tasks?seg=delegated", tone: "danger", icon: <AlarmClock /> });
   if ((counts["/inbox"] ?? 0) > 0) priorities.push({ title: `Разобрать входящие: ${counts["/inbox"]}`, reason: "Новые письма и сообщения", href: "/inbox", tone: "accent", icon: <Inbox /> });
 
+  const overdueIds=new Set(delegatedOverdue.map(r=>r.task.id));
+  const late=myOverdue.length+delegatedOverdue.length;
+  const waiting=delegated.filter(r=>!r.task.ackAt && r.task.reviewBy===me.id).length;
+  const moved=delegated.filter(r=>r.task.postponements.length>0).length;
   return (
-    <Screen eyebrow={dayTitle(today)} title={`${greeting()}, ${me.name.split(" ")[0]}`} top={<><span /><Link href="/dashboard">Полная версия</Link></>}>
+    <Screen eyebrow={dayTitle(today)} title={`${greeting()}, ${me.name.split(" ")[0]}`} top={<><Link aria-label="Полная версия" className="dm-brand" href="/dashboard">Рюрик <span>Полная версия</span></Link><Link href="/inbox" className="dm-inbox" aria-label={`Входящие: ${counts["/inbox"]}`}><Inbox size={18}/>{counts["/inbox"]}</Link></>}>
+      <div className="dm-horizon">
+        <div className="dm-stats">
+          <Link href="/m/tasks"><b>{myToday.length}</b>Мои дела</Link>
+          <Link href="/m/tasks?seg=delegated"><b>{delegated.length}</b>Поручения</Link>
+          <Link href={myOverdue.length?"/m/tasks":"/m/tasks?seg=delegated"} data-alert={late>0}><b>{late}</b>Просрочено</Link>
+        </div>
+        <Link className="dm-create" href="/m?add=magic"><Sparkles size={18}/> Записать мысль или поручение</Link>
+      </div>
+      <div className="dm-board">
       <Group label="Главное">
         <Card>
           {priorities.length ? (
             <Rows inset>
-              {priorities.slice(0, 3).map((p) => <Row key={p.title} title={p.title} sub={p.reason} href={p.href} lead={p.icon} leadTone={p.tone} chevron wrap />)}
+              {priorities.sort((a,b)=>Number(b.tone==="danger")-Number(a.tone==="danger")).slice(0, 3).map((p) => <Row key={p.href+p.title} title={p.title} sub={p.reason} href={p.href} lead={p.icon} leadTone={p.tone} chevron wrap />)}
             </Rows>
-          ) : <Empty>Всё спокойно: просрочек нет, встреч на сегодня больше нет.</Empty>}
+          ) : <Empty>Срочных дел нет.</Empty>}
+          <Brief />
         </Card>
       </Group>
 
@@ -80,11 +107,21 @@ export default async function TodayPage() {
       <Group label="Я поручил" count={delegated.length} action={{ href: "/m/tasks?seg=delegated", label: "Все" }}>
         <Card>
           {delegated.length ? (
-            <Rows>{[...delegatedOverdue, ...delegated.filter((r) => !delegatedOverdue.includes(r))].slice(0, 5).map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, true, me.id)} canEdit />)}</Rows>
-          ) : <Empty>Открытых поручений нет. Поручить — кнопка «+» → «Кому».</Empty>}
+            <Rows>{[...delegatedOverdue, ...delegated.filter((r) => !overdueIds.has(r.task.id))].slice(0, 5).map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, true, me.id)} canEdit />)}</Rows>
+          ) : <Empty>Открытых поручений нет. Добавьте поручение через «+».</Empty>}
         </Card>
       </Group>
 
+      {suggested.length?<Group label="Договорённости на проверку" action={{href:"/inbox",label:"Входящие"}}>
+        <Card><Rows>{suggested.map(item=><Row key={item.id} title={item.title} sub={item.from} href={`/inbox/${item.id}`} chevron/>)}</Rows></Card>
+      </Group>:null}
+      <Group label="Контроль исполнения" action={{href:"/reports",label:"Отчёты"}}>
+        <Card><div className="dm-stats">
+          <Link href="/m/tasks?seg=delegated"><b>{waiting}</b>Не приняли</Link>
+          <Link href="/m/tasks?seg=delegated"><b>{moved}</b>Перенесли</Link>
+          <Link href="/m/tasks?seg=delegated"><b>{review.length}</b>Проверить</Link>
+        </div></Card>
+      </Group>
       <Group label="Деньги и клиенты">
         <Card>
           <div className="dm-figures">
@@ -95,6 +132,7 @@ export default async function TodayPage() {
           </div>
         </Card>
       </Group>
+      </div>
     </Screen>
   );
 }

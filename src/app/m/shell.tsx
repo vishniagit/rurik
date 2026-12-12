@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useId, useRef, useState, useTransition } from "react";
-import { Plus } from "lucide-react";
+import { Magic } from "./magic";
+import { Plus, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { IconCalendar, IconClients, IconDashboard, IconTasks } from "@/components/icons/ryurik-icons";
 import { parseTaskText } from "@/lib/ru-date";
@@ -42,7 +43,7 @@ export function Shell({ meId, users, clients, canEdit }: { meId: string; users: 
   return (
     <>
       {canEdit ? (
-        <button type="button" className="dm-fab" aria-label="Добавить: задачу, встречу, заметку или клиента" onClick={() => setOpened(true)}><Plus /></button>
+        <button type="button" className="dm-fab" title="Magic Plus" aria-label="Добавить: задачу, встречу, заметку или клиента" onClick={() => setOpened(true)}><Plus /><Sparkles className="dm-spark" /></button>
       ) : null}
       <nav className="dm-nav" aria-label="Разделы">
         <p className="dm-nav-brand">Рюрик<small>Руководитель</small></p>
@@ -56,25 +57,27 @@ export function Shell({ meId, users, clients, canEdit }: { meId: string; users: 
         <div className="dm-nav-foot"><Link href="/dashboard">Полная версия Рюрика</Link></div>
       </nav>
       <Sheet open={open} title="Добавить" onClose={close}>
-        {open ? <AddForms first={askedKind ?? "task"} meId={meId} users={users} clients={clients} clientHere={clientHere} onDone={close} /> : null}
+        {open ? <AddForms first={askedKind ?? "magic"} meId={meId} users={users} clients={clients} clientHere={clientHere} onDone={close} /> : null}
       </Sheet>
     </>
   );
 }
 
-const KINDS = ["task", "event", "note", "client"] as const;
+const KINDS = ["magic", "task", "event", "note", "client"] as const;
 type Kind = (typeof KINDS)[number];
 
 function AddForms({ first, meId, users, clients, clientHere, onDone }: { first: Kind; meId: string; users: Opt[]; clients: Opt[]; clientHere: string; onDone: () => void }) {
   const [kind, setKind] = useState<Kind>(first);
   return (
     <>
+      <button type="button" className="dm-magic-tab" aria-pressed={kind==="magic"} onClick={()=>setKind("magic")}><Sparkles size={16}/> Умный разбор</button>
       <div className="dm-seg" role="group" aria-label="Что добавить">
         {([["task", "Задача"], ["event", "Встреча"], ["note", "Заметка"], ["client", "Клиент"]] as const).map(([k, l]) => (
           <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>
         ))}
       </div>
-      {kind === "task" ? <TaskForm meId={meId} users={users} clients={clients} clientHere={clientHere} onDone={onDone} />
+      {kind === "magic" ? <Magic meId={meId} users={users} clients={clients} context={clientHere} onDone={onDone} />
+        : kind === "task" ? <TaskForm meId={meId} users={users} clients={clients} clientHere={clientHere} onDone={onDone} />
         : kind === "event" ? <EventForm clients={clients} clientHere={clientHere} onDone={onDone} />
           : kind === "note" ? <NoteForm clients={clients} clientHere={clientHere} onDone={onDone} />
             : <ClientForm onDone={onDone} />}

@@ -1,3 +1,4 @@
+import { groupPermalink } from "@/lib/telegram/group-intake";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
@@ -32,7 +33,7 @@ export default async function InboxItemPage({ params, searchParams }: PageProps<
       <InboxDetail
         key={`${item.id}-${item.status}`}
         item={{
-          id: item.id, source: item.source, title: item.title, body: item.body, fromLabel: item.fromLabel, status: item.status, aiError: item.aiError,
+          id: item.id, source: item.source, groupUrl:item.source==="telegram"?groupPermalink(item.sourceRef):null, title: item.title, body: item.body, fromLabel: item.fromLabel, status: item.status, aiError: item.aiError,
           clientId: item.clientId, clientName: item.clientName, userName: item.userName, createdAt: item.createdAt.toISOString(), aiModel: item.aiModel,
           ai: item.ai as AiSuggestion | null, docs: item.docs, autoApplied: item.autoApplied,
         }}

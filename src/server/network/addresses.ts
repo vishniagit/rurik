@@ -8,7 +8,14 @@ const VPN = /^(wg|tun|tap|tailscale|ppp)/;
 
 /** Addresses at which other computers reach this one right now. */
 export function siteAddresses(): Address[] {
-  return Object.entries(networkInterfaces()).flatMap(([device, list]) =>
+  let interfaces: ReturnType<typeof networkInterfaces>;
+  try {
+    interfaces = networkInterfaces();
+  } catch {
+    // Some restricted services can listen for HTTP but cannot enumerate network adapters.
+    return [];
+  }
+  return Object.entries(interfaces).flatMap(([device, list]) =>
     VIRTUAL.test(device) ? [] : (list ?? [])
       .filter((a) => a.family === "IPv4" && !a.internal && !a.address.startsWith("169.254."))
       .map((a) => ({ ip: a.address, url: `http://${a.address}:${port()}`, kind: VPN.test(device) ? ("vpn" as const) : ("lan" as const), device })),

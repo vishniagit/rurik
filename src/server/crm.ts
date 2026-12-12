@@ -1,5 +1,6 @@
 import "server-only";
-import { and, asc, desc, eq, ilike, inArray, isNull, lt, gte, or, sql, type SQL } from "drizzle-orm";
+import { overdueTask } from "./task-deadline";
+import { and, asc, desc, eq, ilike, inArray, isNull, gte, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 
 /** Lists show at most this many rows; the query takes one more to know that more exist. */
@@ -107,9 +108,11 @@ const PRIORITY_ORDER = sql`case ${task.priority} when 'high' then 0 when 'normal
 
 export type TaskView = "today" | "overdue" | "upcoming" | "nodate" | "done" | "all" | "review";
 
-export async function listTasks(view: TaskView, who: "me" | "all" | string, meId: string) {
+export async function listTasks(view: TaskView, who: "me" | "all" | string, meId: string, segment?: "personal" | "delegated" | "check" | "team" | "mine") {
   const where: SQL[] = [];
-  const startOfToday = sql`date_trunc('day', now() at time zone 'Europe/Moscow') at time zone 'Europe/Moscow'`;
+  if (segment === "personal") where.push(eq(task.isPrivate, true));
+  if (segment === "delegated") where.push(or(eq(task.createdBy, meId), eq(task.reviewBy, meId))!, sql`${task.assigneeId} <> ${meId}`);
+  if (segment === "check") where.push(eq(task.reviewBy, meId));
   const startOfTomorrow = sql`(date_trunc('day', now() at time zone 'Europe/Moscow') + interval '1 day') at time zone 'Europe/Moscow'`;
   // «На проверке» for me: results I have to check, and my own results waiting for a check.
   if (view === "review" && who === "me") where.push(or(eq(task.reviewBy, meId), eq(task.assigneeId, meId))!);
@@ -124,19 +127,19 @@ export async function listTasks(view: TaskView, who: "me" | "all" | string, meId
   else {
     where.push(eq(task.status, "open"));
     if (view === "today") where.push(sql`${task.dueAt} < ${startOfTomorrow}`);
-    if (view === "overdue") where.push(lt(task.dueAt, startOfToday as unknown as Date));
+    if (view === "overdue") where.push(overdueTask);
     if (view === "upcoming") where.push(gte(task.dueAt, startOfTomorrow as unknown as Date));
     if (view === "nodate") where.push(isNull(task.dueAt));
   }
-  return db
+  const query = db
     .select({ task, assigneeName: user.name, clientName: client.name, dealTitle: deal.title })
     .from(task)
     .leftJoin(user, eq(user.id, task.assigneeId))
     .leftJoin(client, eq(client.id, task.clientId))
     .leftJoin(deal, eq(deal.id, task.dealId))
     .where(where.length ? and(...where) : undefined)
-    .orderBy(view === "done" ? desc(task.completedAt) : view === "review" ? asc(task.submittedAt) : sql`${task.dueAt} asc nulls last`, PRIORITY_ORDER, desc(task.createdAt))
-    .limit(500);
+    .orderBy(view === "done" ? desc(task.completedAt) : view === "review" ? asc(task.submittedAt) : sql`${task.dueAt} asc nulls last`, PRIORITY_ORDER, desc(task.createdAt));
+  return segment ? query : query.limit(LIST_LIMIT);
 }
 
 export async function taskCounts(meId: string) {
@@ -144,7 +147,7 @@ export async function taskCounts(meId: string) {
   const [r] = await db
     .select({
       today: sql<number>`count(*) filter (where ${task.dueAt} < (date_trunc('day', now() at time zone 'Europe/Moscow') + interval '1 day') at time zone 'Europe/Moscow')::int`,
-      overdue: sql<number>`count(*) filter (where ${task.dueAt} < date_trunc('day', now() at time zone 'Europe/Moscow') at time zone 'Europe/Moscow')::int`,
+      overdue: sql<number>`count(*) filter (where ${overdueTask})::int`,
     })
     .from(task)
     .where(and(eq(task.status, "open"), eq(task.assigneeId, meId)));

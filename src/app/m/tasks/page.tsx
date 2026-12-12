@@ -18,6 +18,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/m/tasks">)
   const today = dayKey(new Date());
   const [rows, review] = await Promise.all([leaderTasks(me.id, seg), seg === "delegated" ? toReview(me.id) : Promise.resolve([])]);
   const groups = byBucket(rows, today);
+  const people=seg==="delegated" || seg==="team" ? byPerson(rows,today):[];
   return (
     <Screen title="Задачи" sub={seg === "delegated" ? "Что вы поручили — по людям. «Напомнить» — в карточке задачи" : seg === "team" ? "Открытые задачи всей команды — у кого сколько и что просрочено" : seg === "personal" ? "Видите только вы — ни команда, ни другие администраторы" : undefined}>
       <nav className="dm-seg" aria-label="Чьи задачи">
@@ -30,9 +31,14 @@ export default async function TasksPage({ searchParams }: PageProps<"/m/tasks">)
       ) : null}
       {rows.length === 0 && review.length ? null : rows.length === 0 ? (
         <Card pad><p className="dm-note" style={{ color: "var(--dm-muted)" }}>{seg === "delegated" ? "Открытых поручений нет. Поручить задачу — «+» и выберите, кому." : seg === "personal" ? "Личных задач нет. Добавить — «+», переключатель «Личная»." : "Открытых задач нет."}</p></Card>
-      ) : seg === "delegated" || seg === "team" ? byPerson(rows, today).map((p) => (
+      ) : seg === "delegated" || seg === "team" ? people.map((p) => (
         <Group key={p.id} label={`${p.name}${p.overdue ? ` · просрочено ${p.overdue}` : ""}`} count={p.rows.length}>
-          <Card><Rows>{p.rows.map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, false, me.id)} canEdit />)}</Rows></Card>
+          <Card>
+            <div className="dm-person-summary">
+              <span>Не приняли · {p.rows.filter(r=>r.task.reviewBy && !r.task.ackAt).length}</span>
+              <span>С переносом · {p.rows.filter(r=>r.task.postponements.length).length}</span>
+            </div>
+            <Rows>{p.rows.map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, false, me.id)} canEdit />)}</Rows></Card>
         </Group>
       )) : BUCKETS.map((b) => {
         const list = groups.get(b.id) ?? [];

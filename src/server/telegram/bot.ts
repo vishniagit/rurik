@@ -1,3 +1,5 @@
+import { cleanHeard } from "@/lib/voice/clean";
+import { MAX_VOICE_BYTES, MAX_VOICE_SECONDS } from "@/lib/voice/limits";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -210,7 +212,20 @@ function buildBot(token: string, proxy: string | null) {
   groups.on("message", async (ctx) => {
     const settings = (await getSetting("telegram")).value;
     if (!settings.intakeEnabled) return;
-    const input = telegramGroupInput(ctx.message, settings.intakeGroupIds);
+    const msg=ctx.message;
+    let input=telegramGroupInput(msg, settings.intakeGroupIds);
+    const audio=msg.voice??msg.audio;
+    if(audio && settings.transcribeVoice && settings.groupVoice && audio.duration<=MAX_VOICE_SECONDS &&
+        (audio.file_size??0)<=MAX_VOICE_BYTES && !msg.caption_entities?.some(e=>e.type==="bot_command"&&e.offset===0) &&
+        telegramGroupInput({...msg,text:"Голосовое сообщение"},settings.intakeGroupIds)){
+      try {
+        const tmp=await downloadToTemp(token,audio.file_id,proxy,"group-audio.ogg");
+        try{
+          const text=cleanHeard(await transcribe(tmp.path,settings.whisperModel,settings.whisperDevice,{uploadedRecording:true}));
+          if(text) input=telegramGroupInput({...msg,text:[msg.caption,text].filter(Boolean).join("\n")},settings.intakeGroupIds);
+        }finally{await rm(tmp.dir,{recursive:true,force:true});}
+      }catch{console.warn("Telegram: group voice transcription unavailable");}
+    }
     if (input) await createInboxItem(input);
   });
 

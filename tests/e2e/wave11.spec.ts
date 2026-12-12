@@ -50,7 +50,10 @@ test("leader app: tasks from a phrase, delegation, done and moved; meetings; not
   await tomorrow.getByRole("button", { name: "Позвонить в налоговую", exact: true }).click();
   await page.getByRole("dialog", { name: "Позвонить в налоговую" }).getByRole("button", { name: "Сегодня", exact: true }).click();
   await expect(page.getByText("Перенесено: сегодня")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Сегодня" }).getByTestId("m-task-Позвонить в налоговую")).toBeVisible();
+  // Moving preserves the time. After 15:00 Moscow this task belongs under overdue.
+  const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(new Date());
+  const bucket = Date.now() > Date.parse(day + "T15:00:00+03:00") ? "Просрочено" : "Сегодня";
+  await expect(page.getByRole("region", { name: bucket }).getByTestId("m-task-Позвонить в налоговую")).toContainText("сегодня 15:00");
 
   // Done with the circle; «Вернуть» brings it back.
   await page.getByRole("button", { name: "Выполнить: Позвонить в налоговую" }).click();

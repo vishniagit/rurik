@@ -1,4 +1,6 @@
 import "server-only";
+import { requireUser } from "@/lib/auth/session";
+import { getSetting } from "@/lib/settings/store";
 import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { client, document, inboxItem, user } from "@/db/schema";
@@ -12,11 +14,20 @@ export function visibleInboxWhere(accountIds: string[]): SQL {
   return sql`(${inboxItem.source} <> 'email' or exists (select 1 from mail_message m where m.id::text = ${inboxItem.sourceRef} and m.account_id in (${ids})))`;
 }
 
+/** An absent grant, including a removed group, is visible only to administrators. */
+export async function groupAccess(me:{id:string;role:string}){
+  if(me.role==="admin") return undefined;
+  const {value}=await getSetting("telegram");
+  const groups=value.intakeGroupIds.filter(id=>value.groupReaders[id]?.includes(me.id));
+  const others=sql`(${inboxItem.source} <> 'telegram' or coalesce(${inboxItem.sourceRef},'') not like 'group:%')`;
+  return groups.length ? sql`(${others} or split_part(${inboxItem.sourceRef},':',2) in (${sql.join(groups.map(g=>sql`${g}`),sql`, `)}))` : others;
+}
+
 /** «Только свои клиенты»: items already linked to another manager's client are not shown. */
 async function inboxScope(): Promise<SQL | undefined> {
   const { currentScope, clientIdVisible } = await import("@/server/scope");
   const scope = await currentScope();
-  return scope ? clientIdVisible(inboxItem.clientId, scope.owner) : undefined;
+  return and(await groupAccess(await requireUser()),scope ? clientIdVisible(inboxItem.clientId, scope.owner) : undefined);
 }
 
 /** May this person see (and so act on) the item: its mailbox and its client. For actions, outside the page queries. */
@@ -24,7 +35,7 @@ export async function canSeeInboxItem(me: { id: string; role: string }, id: stri
   const { visibleAccountIds } = await import("@/server/mail/access");
   const { ownerScope, clientIdVisible } = await import("@/server/scope");
   const [row] = await db.select({ id: inboxItem.id }).from(inboxItem)
-    .where(and(eq(inboxItem.id, id), visibleInboxWhere(await visibleAccountIds(me)), clientIdVisible(inboxItem.clientId, await ownerScope(me))));
+    .where(and(eq(inboxItem.id, id), visibleInboxWhere(await visibleAccountIds(me)), await groupAccess(me), clientIdVisible(inboxItem.clientId, await ownerScope(me))));
   return !!row;
 }
 

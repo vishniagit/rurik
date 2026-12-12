@@ -2,7 +2,7 @@
 export type ParsedTask = { title: string; date: string | null; time: string | null };
 
 const WEEKDAYS: [RegExp, number][] = [
-  [/понедельник/, 1], [/вторник/, 2], [/сред[уа]/, 3], [/четверг/, 4], [/пятниц[уа]/, 5], [/суббот[уа]/, 6], [/воскресенье/, 0],
+  [/понедельник(?:а|у)?/, 1], [/вторник(?:а|у)?/, 2], [/сред[уаые]/, 3], [/четверг(?:а|у)?/, 4], [/пятниц[уаые]/, 5], [/суббот[уаые]/, 6], [/воскресень[еяю]/, 0],
 ];
 const MONTHS = ["январ", "феврал", "март", "апрел", "ма[йя]", "июн", "июл", "август", "сентябр", "октябр", "ноябр", "декабр"];
 const B = "(?<![а-яёa-z0-9])";
@@ -28,16 +28,25 @@ export function parseTaskText(input: string, now = new Date()): ParsedTask {
   };
   const re = (s: string) => new RegExp(s, "i");
 
-  take(re(`${B}(?:в\\s+)?([01]?\\d|2[0-3])[:.]([0-5]\\d)${E}(?!\\.\\d)`), (m) => {
+  const nums: Record<string, number> = { один: 1, два: 2, три: 3, четыре: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9, десять: 10, одиннадцать: 11, двенадцать: 12 };
+  const names = Object.keys(nums).join("|");
+  take(re(`${B}через\\s+(?:(\\d{1,3}|${names})\\s+)?(час(?:а|ов)?|минут[уы]?)${E}`), (m) => {
+    const n = m[1] ? nums[m[1].toLowerCase()] ?? Number(m[1]) : 1;
+    const at = new Date(+now + n * (/час/i.test(m[2]) ? 60 : 1) * 60000);
+    date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(at);
+    time = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", hour: "2-digit", minute: "2-digit" }).format(at);
+    return true;
+  });
+  if (!time) take(re(`${B}(?:(?:в|до|к)\\s+)?([01]?\\d|2[0-3])[:.]([0-5]\\d)${E}(?!\\.\\d)`), (m) => {
     // «12.05» is a date, «в 12.30» a time: dots count as time only after «в».
     if (m[0].includes(".") && !/^\s*в\s/i.test(m[0])) return false;
     time = `${m[1].padStart(2, "0")}:${m[2]}`;
     return true;
   });
   // «в 11 часов», «в 3 часа дня», «в 7 вечера»
-  if (!time) take(re(`${B}в\\s+([01]?\\d|2[0-3])(?:\\s*(час(?:а|ов)?|ч)${E})?(?:\\s*(утра|дня|вечера|ночи)${E})?`), (m) => {
-    if (!m[2] && !m[3]) return false;
-    let h = Number(m[1]);
+  if (!time) take(re(`${B}(?:в|к|до)\\s+([01]?\\d|2[0-3]|${names})${E}(?![.:]\\d)(?:\\s*(час(?:а|ов)?|ч)${E})?(?:\\s*(утра|дня|вечера|ночи)${E})?`), (m) => {
+    if (!m[2] && !m[3] && (!/^\d+$/.test(m[1]) || !/(сегодня|завтра|понедельник|вторник|сред[уы]|четверг|пятниц|суббот|воскресень)/i.test(text))) return false;
+    let h = nums[m[1].toLowerCase()] ?? Number(m[1]);
     const part = m[3]?.toLowerCase();
     if ((part === "дня" || part === "вечера") && h < 12) h += 12;
     if (part === "ночи" && h === 12) h = 0;
@@ -45,7 +54,7 @@ export function parseTaskText(input: string, now = new Date()): ParsedTask {
     return true;
   });
 
-  take(re(`${B}(сегодня|завтра|послезавтра)${E}`), (m) => {
+  if (!date) take(re(`${B}(сегодня|завтра|послезавтра)${E}`), (m) => {
     date = iso(addDays(base, { сегодня: 0, завтра: 1, послезавтра: 2 }[m[1].toLowerCase() as "сегодня"]));
     return true;
   });
@@ -56,7 +65,7 @@ export function parseTaskText(input: string, now = new Date()): ParsedTask {
   });
   if (!date) {
     for (const [wd, day] of WEEKDAYS) {
-      take(re(`${B}(?:в|во|до)\\s+(?:следующ(?:ий|ую|ее)\\s+)?${wd.source}${E}`), () => {
+      take(re(`${B}(?:в|во|до|к|на)\\s+(?:следующ(?:ий|ую|ее|его|ей)\\s+)?${wd.source}${E}`), () => {
         const diff = (day - base.getUTCDay() + 7) % 7 || 7;
         date = iso(addDays(base, diff));
         return true;

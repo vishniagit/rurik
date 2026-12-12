@@ -25,7 +25,7 @@ import type { ClientContext } from "@/server/mail/context";
 import { formatMoney } from "@/lib/crm/constants";
 
 type Item = {
-  id: string; source: "email" | "telegram" | "manual" | "document"; title: string; body: string; fromLabel: string | null; status: string; aiError: string | null;
+  id: string; groupUrl?: string|null; source: "email" | "telegram" | "manual" | "document"; title: string; body: string; fromLabel: string | null; status: string; aiError: string | null;
   clientId: string | null; clientName: string | null; userName: string | null; createdAt: string; aiModel: string | null; ai: AiSuggestion | null;
   docs: { id: string; title: string; mime: string; hasThumb: number; size: number }[]; autoApplied: boolean;
 };
@@ -96,6 +96,7 @@ export function InboxDetail({ item, mail, clients, accounts, aiReady, context }:
           <span className="ml-auto"><StatusChip status={item.status} autoApplied={item.autoApplied} /></span>
         </div>
         <h2 className="text-xl font-semibold tracking-tight">{item.title}</h2>
+        {item.groupUrl?<a className="text-sm text-primary underline" href={item.groupUrl} target="_blank" rel="noopener noreferrer">Открыть сообщение в Telegram</a>:null}
         {item.fromLabel ? <p className="text-sm text-muted-foreground">От: {item.fromLabel}</p> : null}
       </header>
 

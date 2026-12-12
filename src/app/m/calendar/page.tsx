@@ -1,3 +1,8 @@
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { calendarSync } from "@/db/schema";
+import { SyncStatus } from "../tools";
+import { z } from "zod";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -13,9 +18,11 @@ export const metadata: Metadata = { title: "Календарь" };
 /** A week strip and the chosen day: meetings and consultations (mine or the team's) and tasks due that day. */
 export default async function CalendarPage({ searchParams }: PageProps<"/m/calendar">) {
   const me = await requireUser();
+  const [sync]=await db.select({last:calendarSync.lastSyncAt,error:calendarSync.lastError,enabled:calendarSync.enabled,url:calendarSync.calendarUrl})
+    .from(calendarSync).where(eq(calendarSync.userId,me.id));
   const sp = await searchParams;
   const today = dayKey(new Date());
-  const d = typeof sp.d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.d) ? sp.d : today;
+  const d = typeof sp.d === "string" && z.iso.date().safeParse(sp.d).success ? sp.d : today;
   const who = sp.who === "all" ? "all" : "me";
   const ws = weekStart(d);
   const days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
@@ -51,6 +58,8 @@ export default async function CalendarPage({ searchParams }: PageProps<"/m/calen
           </Link>
         ))}
       </nav>
+      {sync?.enabled && sync.url ? <SyncStatus last={sync.last?.toLocaleString("ru-RU",{timeZone:"Europe/Moscow",dateStyle:"short",timeStyle:"short"})??""} error={sync.error}/> :
+        <div className="dm-inlinebar dm-sync"><span>Внешний календарь</span><Link href="/settings">Подключить CalDAV</Link></div>}
       <Group label={dayTitle(d)}>
         <Card>
           {events.length ? (

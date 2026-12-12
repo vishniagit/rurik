@@ -13,11 +13,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/format";
 import { saveTelegramSettings } from "@/server/telegram/actions";
 
-type S = { intakeEnabled: boolean; intakeGroupIds: string[]; transcribeVoice: boolean; voiceCommands: boolean; webLogin: boolean; whisperModel: "base" | "small" | "medium"; whisperDevice: "cpu" | "gpu" };
+type S = { groupReaders: Record<string,string[]>; groupVoice:boolean; intakeEnabled: boolean; intakeGroupIds: string[]; transcribeVoice: boolean; voiceCommands: boolean; webLogin: boolean; whisperModel: "base" | "small" | "medium"; whisperDevice: "cpu" | "gpu" };
 const MODEL_LABEL = { base: "Быстрая (base) — качество ниже", small: "Сбалансированная (small) — рекомендуется", medium: "Точная (medium) — медленнее" };
 
-export function TelegramSettingsForm({ settings, bot, whisperBinary, models, linked, gpuAvailable }: {
-  settings: S; gpuAvailable: boolean; bot: string | null; whisperBinary: boolean; models: { id: S["whisperModel"]; installed: boolean }[];
+export function TelegramSettingsForm({ people, settings, bot, whisperBinary, models, linked, gpuAvailable }: {
+  people: {id:string;name:string}[]; settings: S; gpuAvailable: boolean; bot: string | null; whisperBinary: boolean; models: { id: S["whisperModel"]; installed: boolean }[];
   linked: { name: string; username: string | null; linkedAt: string }[];
 }) {
   const { intakeGroupIds, ...behaviour } = settings;
@@ -52,9 +52,21 @@ export function TelegramSettingsForm({ settings, bot, whisperBinary, models, lin
                 {" "}<code>{bot ? `/chatid@${bot}` : "/chatid"}</code>{" "}
                 и вставьте полученный ID со знаком минус, по одному на строку. В BotFather отключите Privacy Mode
                 и заново добавьте бота либо назначьте его администратором группы.
-                Новые тексты и подписи появятся в общих «Входящих». При включённом AI их текст передаётся на разбор,
+                Сообщения доступны администраторам и выбранным ниже сотрудникам. При включённом AI их текст передаётся на разбор,
                 а предложения ждут подтверждения. Пустой список отключает сбор.
               </FieldDescription>
+            </Field>
+            {[...new Set(groupIds.split(/[\s,]+/).filter(id=>/^-[1-9]\d{0,15}$/.test(id)))].map(id=>{
+              const selected=v.groupReaders[id]??[];
+              return <details key={id}><summary className="cursor-pointer">Доступ к группе {id} · выбрано {selected.length}</summary>
+                <div className="grid gap-2 py-2">{people.map(u=><label key={u.id} className="flex items-center gap-2">
+                  <input type="checkbox" checked={selected.includes(u.id)} onChange={e=>setV({...v,groupReaders:{...v.groupReaders,[id]:e.target.checked?[...selected,u.id]:selected.filter(x=>x!==u.id)}})}/>{u.name}
+                </label>)}</div></details>;
+            })}
+            <Field orientation="horizontal">
+              <Switch id="tg-group-voice" checked={v.groupVoice} onCheckedChange={x=>setV({...v,groupVoice:x})}/>
+              <div><FieldLabel htmlFor="tg-group-voice">Разбирать голосовые из разрешённых групп</FieldLabel>
+              <FieldDescription>До 3 минут и 9 МБ. Нужна расшифровка речи. В ИИ передаётся только текст, если включён разбор.</FieldDescription></div>
             </Field>
             <Field orientation="horizontal">
               <Switch id="tg-voice" checked={v.transcribeVoice} onCheckedChange={(x) => setV({ ...v, transcribeVoice: x })} />
@@ -104,7 +116,8 @@ export function TelegramSettingsForm({ settings, bot, whisperBinary, models, lin
         </CardContent>
         <CardFooter className="mt-5 border-t pt-5">
           <Button disabled={pending} onClick={() => start(async () => {
-            const r = await saveTelegramSettings({ ...v, intakeGroupIds: groupIds.split(/[\s,]+/).filter(Boolean) });
+            const ids=groupIds.split(/[\s,]+/).filter(Boolean);
+            const r = await saveTelegramSettings({ ...v, intakeGroupIds:ids, groupReaders:Object.fromEntries(ids.map(id=>[id,v.groupReaders[id]??[]])) });
             (r.ok ? toast.success : toast.error)(r.message ?? r.error ?? "");
           })}>
             {pending ? <Loader2 className="animate-spin" /> : null}Сохранить

@@ -43,7 +43,7 @@ export function EventRow({ e, canEdit, accent }: { e: MEvent; canEdit: boolean; 
   };
 
   return (
-    <li className="dm-row" data-testid={`m-event-${e.title}`}>
+    <li className="dm-row dm-agenda" data-testid={`m-event-${e.title}`}>
       <span className="dm-row-lead" data-tone={accent || consultation ? "accent" : undefined} aria-hidden>{e.allDay ? "день" : hm(e.startAt)}</span>
       <span className="dm-row-text">
         <button type="button" className="dm-row-hit dm-row-title" onClick={() => setOpen(true)}>{e.title}</button>

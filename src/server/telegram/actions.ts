@@ -70,6 +70,8 @@ export async function sendTestTelegram(): Promise<R> {
 
 const tgSettingsSchema = z.object({
   intakeEnabled: z.boolean(), transcribeVoice: z.boolean(), voiceCommands: z.boolean(), webLogin: z.boolean(), whisperModel: z.enum(["base", "small", "medium"]), whisperDevice: z.enum(["cpu", "gpu"]),
+  groupReaders: z.record(z.string().regex(/^-[1-9]\d{0,15}$/),z.array(z.string().min(1).max(128)).max(500)).optional(),
+  groupVoice: z.boolean().optional(),
   intakeGroupIds: z.array(z.string().regex(/^-[1-9]\d{0,15}$/, "Вставьте числовой ID группы со знаком минус"))
     .max(50, "Можно указать до 50 групп").transform((ids) => [...new Set(ids)]).optional(),
 });

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useState, useTransition } from "react";
+import { useCallback, useRef, useState, useTransition } from "react";
 import { Bell, Check, Flag, Hourglass, Lock, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { acceptTaskWork, acknowledgeTask, deleteTask, editTaskBasics, moveTaskTo, nudgeTask, setTaskMeta, toggleTask, type CrmResult } from "@/server/crm-actions";
@@ -30,6 +30,7 @@ export type MTask = {
 export function TaskRow({ t, canEdit }: { t: MTask; canEdit: boolean }) {
   const router = useRouter();
   const [, start] = useTransition();
+  const touch = useRef<{x:number;y:number}|null>(null);
   const [done, setDone] = useState(false);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
@@ -63,7 +64,14 @@ export function TaskRow({ t, canEdit }: { t: MTask; canEdit: boolean }) {
   const today = dayKey(new Date());
 
   return (
-    <li className="dm-row" data-prio={t.priority} data-done={done ? "" : undefined} data-leaving={done ? "" : undefined} data-testid={`m-task-${t.title}`}>
+    <li className="dm-row" onTouchStart={e=>{
+      const p=e.touches[0];
+      touch.current=!open && e.touches.length===1 ? {x:p.clientX,y:p.clientY}:null;
+    }} onTouchEnd={e=>{
+      const p=e.changedTouches[0], from=touch.current;
+      touch.current=null;
+      if(from && p && from.x-p.clientX>65 && Math.abs(from.y-p.clientY)<32){tgHaptic("success");setOpen(true);}
+    }} data-prio={t.priority} data-done={done ? "" : undefined} data-leaving={done ? "" : undefined} data-testid={`m-task-${t.title}`}>
       {canEdit ? (
         t.status === "review" ? (
           // A result waiting for a check: the circle opens it (accept or return), it does not close it blindly.
