@@ -54,7 +54,8 @@ const aiSchema = z.object({
 export async function interpretVoice(u: BotUser, heard: string): Promise<Command> {
   const clients = await clientsFor(u);
   const ai = await getSetting("ai");
-  if (ai.value.enabled && ai.secret.apiKey) {
+  const p = parseVoice(heard);
+  if (p.intent !== "note" && ai.value.enabled && ai.secret.apiKey) {
     try {
       const masker = ai.value.maskPii ? createMasker() : passthrough;
       const now = new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date());
@@ -66,7 +67,8 @@ export async function interpretVoice(u: BotUser, heard: string): Promise<Command
       });
       if (res.stop_reason !== "refusal" && res.parsed_output) {
         const r = unmaskDeep(res.parsed_output, masker);
-        const found = r.client ? clients.find((c) => c.name === r.client) ?? bestMention(r.client, clients) : null;
+        const exact = clients.filter((c) => c.name === r.client);
+        const found = exact.length === 1 ? exact[0] : r.client && !exact.length ? bestMention(r.client, clients) : null;
         return {
           intent: r.intent, clientId: found?.id ?? null, clientName: found?.name ?? null, title: r.title,
           date: r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : null, time: r.time && /^\d{2}:\d{2}$/.test(r.time) ? r.time : null,
@@ -77,7 +79,6 @@ export async function interpretVoice(u: BotUser, heard: string): Promise<Command
       console.error("voice interpret: falling back to rules", (e as Error).message);
     }
   }
-  const p = parseVoice(heard);
   const found = bestMention(p.rest, clients);
   const when = parseTaskText(p.rest);
   let title = p.rest;
@@ -85,7 +86,7 @@ export async function interpretVoice(u: BotUser, heard: string): Promise<Command
   if (found && (p.intent === "consultation" || p.intent === "consultation_done" || p.intent === "note")) title = stripMention(title, found.name);
   return {
     intent: p.intent, clientId: found?.id ?? null, clientName: found?.name ?? null, title,
-    date: when.date, time: when.time, durationMin: p.durationMin ?? (p.intent === "consultation_done" ? parseDuration(heard).minutes : null),
+    date: p.intent === "note" ? null : when.date, time: p.intent === "note" ? null : when.time, durationMin: p.durationMin ?? (p.intent === "consultation_done" ? parseDuration(heard).minutes : null),
   };
 }
 

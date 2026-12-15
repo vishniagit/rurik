@@ -1,3 +1,4 @@
+import { ClientMemory } from "../../client-memory";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -38,6 +39,9 @@ export default async function ClientPage({ params }: PageProps<"/m/clients/[id]"
         <Link className="dm-button" href={`/clients/${c.id}`}><Monitor />В Рюрике</Link>
       </div>
 
+      <ClientMemory clientId={c.id} entries={c.notes.map(({note:n,authorName})=>({
+        id:n.id, text:n.body, author:authorName??"Система", at:n.createdAt.toISOString(), pinned:n.pinned, source:n.source,
+      }))}/>
       <Group label="Сейчас">
         <Card>
           <Rows>
@@ -65,14 +69,6 @@ export default async function ClientPage({ params }: PageProps<"/m/clients/[id]"
                   href={x.phone ? `tel:${x.phone.replace(/[^\d+]/g, "")}` : x.email ? `mailto:${x.email}` : undefined} meta={x.isPrimary ? "основной" : undefined} />
               ))}
             </Rows>
-          </Card>
-        </Group>
-      ) : null}
-
-      {c.notes.length ? (
-        <Group label="Заметки" count={c.notes.length}>
-          <Card>
-            <Rows>{c.notes.slice(0, 5).map(({ note: n, authorName }) => <Row key={n.id} wrap title={n.body} sub={`${authorName ?? "—"} · ${formatAgo(n.createdAt)}`} meta={n.pinned ? "закреплена" : undefined} />)}</Rows>
           </Card>
         </Group>
       ) : null}

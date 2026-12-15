@@ -36,9 +36,10 @@ async function linkTelegram(page: Page, request: APIRequestContext) {
   await expect(page.getByText("Бот @ryurik_test_bot на связи.")).toBeVisible({ timeout: 15_000 });
   await page.goto("/settings");
   // Another spec may have linked the admin already: unlink from the Telegram card first.
-  if (await page.getByText(/Подключён как/).isVisible()) {
+  const disconnect = page.locator('[data-slot="card"]').filter({ hasText: "Уведомления и приём информации о клиентах через бота" }).getByRole("button", { name: "Отключить", exact: true });
+  if (await disconnect.isVisible()) {
     page.once("dialog", (d) => void d.accept());
-    await page.locator('[data-slot="card"]').filter({ hasText: "Подключён как" }).getByRole("button", { name: "Отключить" }).click();
+    await disconnect.click();
   }
   await page.getByLabel("Ваш пароль для подключения").fill(ADMIN.password);
   await page.getByRole("button", { name: "Подключить Telegram" }).click();
@@ -78,6 +79,20 @@ test("telegram: task from a phrase, buttons, client card with note, debts and we
   await expect.poll(async () => !!(await lastMatching(request, /Заметка добавлена/)), { timeout: 20_000 }).toBe(true);
   await page.goto(clientUrl);
   await expect(page.getByText("Просят перенести доставку на среду").first()).toBeVisible();
+
+  // Private memory writes require one confirmation, even when Telegram retries the button.
+  const fact = "Документы согласует Анна по вторникам в 11:00";
+  await push(request, message(`/remember Василёк | ${fact}`));
+  await expect.poll(async () => !!(await lastMatching(request, /Подтвердите в течение/)), { timeout: 20_000 }).toBe(true);
+  const draft = (await lastMatching(request, /Подтвердите в течение/))!;
+  const yes = button(draft, /Сохранить в память/);
+  await push(request, callback(yes, draft.message_id!));
+  await push(request, callback(yes, draft.message_id!));
+  await expect.poll(async () => !!(await lastMatching(request, /Запись сохранена/)), { timeout: 20_000 }).toBe(true);
+  await push(request, message("/memory Василёк"));
+  await expect.poll(async () => (await lastMatching(request, /^Память ·/))?.text, { timeout: 20_000 }).toContain(fact);
+  await page.goto(clientUrl.replace("/clients/", "/m/clients/"));
+  await expect(page.getByRole("region", { name: "Заметки" }).getByText(fact, { exact: true })).toHaveCount(1);
 
   await push(request, message("/debts"));
   await expect.poll(async () => !!(await lastMatching(request, /Неоплаченных выставленных счетов нет|Нам должны/)), { timeout: 20_000 }).toBe(true);

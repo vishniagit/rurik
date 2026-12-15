@@ -9,10 +9,10 @@ import type { Draft, Option } from "@/lib/magic";
 import { confirmMagic, planMagic } from "@/server/magic";
 import { tgHaptic } from "@/lib/telegram/webapp";
 
-type Props = { meId: string; users: Option[]; clients: Option[]; context: string; onDone: () => void };
-export function Magic({ meId, users, clients, context, onDone }: Props) {
+type Props = { initialText?: string; meId: string; users: Option[]; clients: Option[]; context: string; onDone: () => void };
+export function Magic({ initialText = "", meId, users, clients, context, onDone }: Props) {
   const router = useRouter();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [voice, setVoice] = useState(false);
   const [busy, start] = useTransition();
   const [ai, setAI] = useState(false);

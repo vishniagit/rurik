@@ -75,7 +75,8 @@ export function parseMagic(
         }
       }
       const client = bestMention(phrase, clients);
-      if (kind === "note") title = title.replace(/^(?:заметка|заметку|запомни)[ :]+/i, "");
+      // Dates and times in memories are facts. Only tasks and events consume them as deadlines.
+      if (kind === "note") title = phrase.replace(/^(?:(?:запиши|создай|добавь)\s+)?(?:заметка|заметку|запомни)[ :]+/i, "");
       if (client && kind === "note") title = stripMention(title, client.name) || title;
       return {
         kind,

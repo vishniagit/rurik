@@ -26,6 +26,14 @@ const html = { parse_mode: "HTML" as const, link_preview_options: { is_disabled:
 const UUID = /^[0-9a-f-]{36}$/;
 const pendingKey = (chatId: number) => `ryurik:tg:pending:${chatId}`;
 
+export async function voiceCaptureTarget(chatId: number, promptId: number, userId: string) {
+  const raw = await redis().get(pendingKey(chatId));
+  if (!raw) return null;
+  const p = JSON.parse(raw) as { userId: string; kind: string; clientId: string; promptId: number };
+  if (p.promptId !== promptId || p.userId !== userId || (p.kind !== "task" && p.kind !== "note")) return null;
+  return { kind: p.kind as "task" | "note", clientId: p.clientId };
+}
+
 async function scopeOf(u: BotUser) {
   return ownerScope({ id: u.userId, role: u.role ?? "manager" });
 }
@@ -58,7 +66,7 @@ export async function clientSummary(u: BotUser, clientId: string) {
   const sum = Number(debt[0]?.sum ?? 0), overdue = Number(debt[0]?.overdue ?? 0);
   if (sum > 0) lines.push(`\n💰 Долг: <b>${money(sum)}</b>${overdue > 0 ? `, просрочено ${money(overdue)}` : ""}`);
   if (events.length) lines.push("\n<b>Последнее</b>", ...events.map((e) => `• ${day(e.at)}: ${esc(e.summary.slice(0, 80))}`));
-  return { text: lines.join("\n") + open(`/clients/${c.id}`, "Открыть карточку"), keyboard: new InlineKeyboard().text("➕ Задача", `ct:${c.id}`).text("📝 Заметка", `cn:${c.id}`) };
+  return { text: lines.join("\n") + open(`/clients/${c.id}`, "Открыть карточку"), keyboard: new InlineKeyboard().text("➕ Задача", `ct:${c.id}`).text("📝 Заметка", `cn:${c.id}`).row().text("📖 Память", `cm:${c.id}`) };
 }
 
 export async function debtsText(u: BotUser) {
@@ -179,8 +187,8 @@ export function registerExtra(b: Bot, me: Me) {
     const c = UUID.test(id) ? await clientInBotScope(u, id) : null;
     if (!c) return void ctx.answerCallbackQuery({ text: "Клиент недоступен" });
     await ctx.answerCallbackQuery();
-    const prompt = await ctx.reply(cmd === "ct" ? `Какую задачу поставить по «${c.name}»? Можно со сроком: «отправить КП в пятницу».` : `Напишите заметку для «${c.name}».`, { reply_markup: { force_reply: true, input_field_placeholder: cmd === "ct" ? "Задача" : "Заметка" } });
-    await redis().set(pendingKey(ctx.chat!.id), JSON.stringify({ kind: cmd === "ct" ? "task" : "note", clientId: c.id, promptId: prompt.message_id }), "EX", 600);
+    const prompt = await ctx.reply(cmd === "ct" ? `Какую задачу поставить по «${c.name}»? Можно со сроком: «отправить КП в пятницу».` : `Напишите заметку для «${c.name}» или ответьте голосом.`, { reply_markup: { force_reply: true, input_field_placeholder: cmd === "ct" ? "Задача" : "Заметка" } });
+    await redis().set(pendingKey(ctx.chat!.id), JSON.stringify({ userId: u.userId, kind: cmd === "ct" ? "task" : "note", clientId: c.id, promptId: prompt.message_id }), "EX", 600);
   });
 
   b.callbackQuery(/^t[dhtxak]:/, async (ctx) => {
@@ -248,11 +256,12 @@ export function registerExtra(b: Bot, me: Me) {
     const raw = await redis().get(pendingKey(ctx.chat.id)).catch(() => null);
     if (!raw) return next();
     const p = JSON.parse(raw) as
-      | { kind: "task" | "note"; clientId: string; promptId: number }
+      | { kind: "task" | "note"; userId: string; clientId: string; promptId: number }
       | { kind: "result"; taskId: string; promptId: number }
       | { kind: "reason"; taskId: string; to: string; withTime: boolean; label: string; promptId: number };
     // Only a reply to that very question counts — anything else (a forward, «? вопрос») goes its usual way.
     if (ctx.message.reply_to_message?.message_id !== p.promptId) return next();
+    if ("clientId" in p && p.userId !== me(ctx).userId) return next();
     await redis().del(pendingKey(ctx.chat.id)).catch(() => undefined);
     const u = me(ctx);
     if (p.kind === "result" || p.kind === "reason") {
@@ -284,6 +293,8 @@ export function registerExtra(b: Bot, me: Me) {
 
 export const EXTRA_COMMANDS = [
   { command: "task", description: "Поставить задачу: /task позвонить завтра в 15:00" },
+  { command: "remember", description: "Запомнить: /remember Ромашка | Условия оплаты" },
+  { command: "memory", description: "Память клиента: /memory Ромашка" },
   { command: "client", description: "Карточка клиента: /client Ромашка" },
   { command: "week", description: "План на 7 дней" },
   { command: "debts", description: "Кто сколько должен" },

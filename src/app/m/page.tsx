@@ -1,13 +1,14 @@
 import { redirect } from "next/navigation";
-import { sql, and, eq, desc, inArray } from "drizzle-orm";
+import { sql, and, eq, desc, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { inboxItem } from "@/db/schema";
+import { inboxItem, note, client } from "@/db/schema";
 import { visibleAccountIds } from "@/server/mail/access";
 import { visibleInboxWhere } from "@/server/inbox/queries";
 import { Brief } from "./tools";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Sparkles, AlarmClock, CalendarClock, CheckCheck, Inbox, Wallet } from "lucide-react";
+import { Capture } from "./capture";
+import { AlarmClock, CalendarClock, CheckCheck, Inbox, Wallet } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { formatMoney, plural } from "@/lib/crm/constants";
 import { billingSummary } from "@/server/billing/queries";
@@ -40,9 +41,12 @@ export default async function TodayPage() {
       inArray(inboxItem.source,["email","telegram","manual"]),
       sql`jsonb_path_exists(${inboxItem.ai}, '$.actions[*] ? (@.type == "task" || @.type == "event")')`))
     .orderBy(desc(inboxItem.createdAt)).limit(4);
-  const [mine, delegated, review, day, money, counts, d, suggested] = await Promise.all([
+  const [mine, delegated, review, day, money, counts, d, suggested, recent] = await Promise.all([
     leaderTasks(me.id, "mine"), leaderTasks(me.id, "delegated"), toReview(me.id), listCalendar(dayStart(today), dayEnd(today), "me", me.id),
     billingSummary(scope), navCounts(me.id, me.role), dashboardData(me.id, scope),promises(),
+    db.select({id: note.id, clientId:client.id, name:client.name, text:sql<string>`left(${note.body},160)`, at:note.createdAt})
+      .from(note).innerJoin(client,eq(note.clientId,client.id)).where(isNull(client.deletedAt))
+      .orderBy(desc(note.createdAt)).limit(3),
   ]);
   const myToday = mine.filter((r) => ["overdue", "today"].includes(dueBucket(r.task.dueAt, today, r.task.dueHasTime, now))).sort(byImportance);
   const myOverdue = myToday.filter((r) => dueBucket(r.task.dueAt, today, r.task.dueHasTime, now) === "overdue");
@@ -68,15 +72,21 @@ export default async function TodayPage() {
   const moved=delegated.filter(r=>r.task.postponements.length>0).length;
   return (
     <Screen eyebrow={dayTitle(today)} title={`${greeting()}, ${me.name.split(" ")[0]}`} top={<><Link aria-label="Полная версия" className="dm-brand" href="/dashboard">Рюрик <span>Полная версия</span></Link><Link href="/inbox" className="dm-inbox" aria-label={`Входящие: ${counts["/inbox"]}`}><Inbox size={18}/>{counts["/inbox"]}</Link></>}>
-      <div className="dm-horizon">
+      <Capture recent={recent.map(r=>({...r,at:r.at.toISOString()}))}/>
+      <div className="dm-dashboard-counts">
         <div className="dm-stats">
           <Link href="/m/tasks"><b>{myToday.length}</b>Мои дела</Link>
           <Link href="/m/tasks?seg=delegated"><b>{delegated.length}</b>Поручения</Link>
           <Link href={myOverdue.length?"/m/tasks":"/m/tasks?seg=delegated"} data-alert={late>0}><b>{late}</b>Просрочено</Link>
         </div>
-        <Link className="dm-create" href="/m?add=magic"><Sparkles size={18}/> Записать мысль или поручение</Link>
       </div>
       <div className="dm-board">
+      <Group label="Мои дела" count={myToday.length} action={{ href: "/m/tasks", label: "Все" }}>
+        <Card>
+          {myToday.length ? <Rows>{myToday.slice(0, 8).map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, false, me.id)} canEdit />)}</Rows> : <Empty>На сегодня дел нет.</Empty>}
+        </Card>
+      </Group>
+
       <Group label="Главное">
         <Card>
           {priorities.length ? (
@@ -95,12 +105,6 @@ export default async function TodayPage() {
               {meetings.map(({ e, clientName }) => <EventRow key={e.id} e={toMEvent(e, clientName)} canEdit accent={next?.e.id === e.id} />)}
             </Rows>
           ) : <Empty>Встреч сегодня нет.</Empty>}
-        </Card>
-      </Group>
-
-      <Group label="Мои дела" count={myToday.length} action={{ href: "/m/tasks", label: "Все" }}>
-        <Card>
-          {myToday.length ? <Rows>{myToday.slice(0, 8).map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, false, me.id)} canEdit />)}</Rows> : <Empty>На сегодня дел нет.</Empty>}
         </Card>
       </Group>
 

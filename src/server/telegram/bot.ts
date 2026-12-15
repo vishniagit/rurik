@@ -21,7 +21,8 @@ import { applySuggestion } from "@/server/inbox/apply";
 import { createInboxItem } from "@/server/inbox/create";
 import { appLink } from "@/server/notify";
 import { transcribe } from "./transcribe";
-import { EXTRA_COMMANDS, registerExtra } from "./extra";
+import { offerCapture, registerMemory } from "./memory";
+import { EXTRA_COMMANDS, registerExtra, voiceCaptureTarget } from "./extra";
 import { handleVoice, voiceButton } from "./voice";
 import { answerLogin, offerLogin } from "./login";
 import { registerMiniApp, syncMenuButtons } from "./miniapp";
@@ -209,6 +210,24 @@ function buildBot(token: string, proxy: string | null) {
     if (ctx.senderChat || !ctx.from || (await linkedUser(ctx.from.id))?.role !== "admin") return;
     await ctx.reply(String(ctx.chat.id));
   });
+  groups.command(["remember", "task"], async (ctx) => {
+    if (ctx.senderChat || !ctx.from) return;
+    const u = await linkedUser(ctx.from.id);
+    if (u?.role !== "admin") return;
+    const settings = (await getSetting("telegram")).value;
+    if (!settings.intakeEnabled || !settings.intakeGroupIds.includes(String(ctx.chat.id))) return;
+    const [tf] = await db.select({ twoFactorEnabled: user.twoFactorEnabled }).from(user).where(eq(user.id, u.userId));
+    const { mustEnroll2fa } = await import("@/lib/auth/policy");
+    if (!tf || await mustEnroll2fa(tf)) return;
+    const reply = ctx.message?.reply_to_message;
+    const body = reply?.chat.id === ctx.chat.id ? reply.text ?? reply.caption : undefined;
+    const kind = /^\/task(?:@|\s|$)/i.test(ctx.message?.text ?? "") ? "task" : "note";
+    const name = ctx.match.trim();
+    if (!body?.trim()) {
+      return void await ctx.api.sendMessage(ctx.from.id, `Ответьте на текст или подпись в группе командой /remember@${ctx.me.username} или /task@${ctx.me.username} [клиент].`);
+    }
+    await offerCapture(ctx, u, kind, name, body, String(ctx.chat.id));
+  });
   groups.on(["message", "edited_message"], async (ctx) => {
     const settings = (await getSetting("telegram")).value;
     if (!settings.intakeEnabled) return;
@@ -284,6 +303,9 @@ function buildBot(token: string, proxy: string | null) {
     "• Пришлите текст, голосовое, фото, документ или перешлите сообщение — я создам запись во «Входящих» и предложу клиента и действия.",
     "• /task позвонить Ромашке завтра в 15:00 — поставить задачу (дата и клиент берутся из текста)",
     "• /today — дела на сегодня, /week — на неделю",
+    "• /remember Ромашка | Счета отправлять Анне — сохранить факт после подтверждения",
+    "• /memory Ромашка — память клиента, новые задачи и заметки",
+    ...(admin ? [`• В подключённой группе ответьте на сообщение: /remember@${ctx.me.username} или /task@${ctx.me.username}. Клиента для записи можно выбрать здесь.`] : []),
     "• /client название — карточка клиента с кнопками «Задача» и «Заметка»",
     "• /debts — кто сколько должен, /chats — сообщения клиентов без ответа",
     ...(admin ? ["• /app — приложение руководителя: сегодня, задачи, календарь, клиенты"] : []),
@@ -315,6 +337,7 @@ function buildBot(token: string, proxy: string | null) {
   const me = (ctx: Context) => (ctx as Context & { ryurik: { userId: string; name: string; role: string | null } }).ryurik;
 
   b.command("today", async (ctx) => ctx.reply(await todayText(me(ctx).userId), { parse_mode: "HTML" }));
+  registerMemory(b, me);
   registerExtra(b, me);
   registerMiniApp(b, me);
 
@@ -382,6 +405,10 @@ function buildBot(token: string, proxy: string | null) {
           }
           // Your own voice message can be a command; a forwarded one is information about a client.
           if (heard && tg.voiceCommands && msg.voice && !msg.forward_origin && !caption) {
+            if (msg.reply_to_message) {
+              const target = await voiceCaptureTarget(ctx.chat.id, msg.reply_to_message.message_id, u.userId);
+              if (target) return void await offerCapture(ctx, u, target.kind, "", heard, undefined, target.clientId);
+            }
             if (await handleVoice(ctx, u, heard, todayText)) return;
           }
           if (u.role === "observer") return void ctx.reply("Не понял команду. Наблюдателю доступны вопросы: «что на сегодня», «покажи клиента …».");
