@@ -183,6 +183,13 @@
       "when": 1796816590330,
       "tag": "0025_task_quality",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797366344539,
+      "tag": "0026_telegram_group_text",
+      "breakpoints": true
     }
   ]
 }

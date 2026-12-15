@@ -209,11 +209,11 @@ function buildBot(token: string, proxy: string | null) {
     if (ctx.senderChat || !ctx.from || (await linkedUser(ctx.from.id))?.role !== "admin") return;
     await ctx.reply(String(ctx.chat.id));
   });
-  groups.on("message", async (ctx) => {
+  groups.on(["message", "edited_message"], async (ctx) => {
     const settings = (await getSetting("telegram")).value;
     if (!settings.intakeEnabled) return;
-    const msg=ctx.message;
-    let input=telegramGroupInput(msg, settings.intakeGroupIds);
+    const msg=ctx.msg;
+    let input=telegramGroupInput(msg, settings.intakeGroupIds, ctx.update.update_id);
     const audio=msg.voice??msg.audio;
     if(audio && settings.transcribeVoice && settings.groupVoice && audio.duration<=MAX_VOICE_SECONDS &&
         (audio.file_size??0)<=MAX_VOICE_BYTES && !msg.caption_entities?.some(e=>e.type==="bot_command"&&e.offset===0) &&
@@ -222,11 +222,13 @@ function buildBot(token: string, proxy: string | null) {
         const tmp=await downloadToTemp(token,audio.file_id,proxy,"group-audio.ogg");
         try{
           const text=cleanHeard(await transcribe(tmp.path,settings.whisperModel,settings.whisperDevice,{uploadedRecording:true}));
-          if(text) input=telegramGroupInput({...msg,text:[msg.caption,text].filter(Boolean).join("\n")},settings.intakeGroupIds);
+          if(text) input=telegramGroupInput({...msg,text:[msg.caption,text].filter(Boolean).join("\n")},settings.intakeGroupIds, ctx.update.update_id);
         }finally{await rm(tmp.dir,{recursive:true,force:true});}
       }catch{console.warn("Telegram: group voice transcription unavailable");}
     }
-    if (input) await createInboxItem(input);
+    if (input) await createInboxItem({
+      ...input, analyze: !settings.manualGroupIds.includes(String(msg.chat.id)),
+    });
   });
 
   b.command("start", async (ctx) => {
@@ -448,6 +450,6 @@ export async function syncTelegramBot() {
     { command: "help", description: "Что умеет бот" },
   ]).catch((e) => console.error("setMyCommands failed", e.message));
   await syncMenuButtons(bot.api).catch((e) => console.error("menu buttons failed", (e as Error).message));
-  void bot.start({ drop_pending_updates: false, allowed_updates: ["message", "callback_query"], onStart: (i) => console.log(`telegram: @${i.username} polling`) })
+  void bot.start({ drop_pending_updates: false, allowed_updates: ["message", "edited_message", "callback_query"], onStart: (i) => console.log(`telegram: @${i.username} polling`) })
     .catch((e) => console.error("telegram polling stopped", e.message));
 }

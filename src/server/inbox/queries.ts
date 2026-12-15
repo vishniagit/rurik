@@ -86,3 +86,33 @@ export async function aiUsageThisMonth() {
     .where(and(sql`${inboxItem.aiTokens} is not null`, sql`${inboxItem.createdAt} >= date_trunc('month', now())`));
   return { items: r?.items ?? 0, tokens: Number(r?.tokens ?? 0) };
 }
+
+/** One row per Telegram message, including processed items, under the same ACL as its inbox card. */
+export async function groupFeed(group: string, search: string, before: string) {
+  const id = sql<string>`split_part(${inboxItem.sourceRef}, ':', 2)`;
+  const visible = and(eq(inboxItem.source, "telegram"),
+    sql`${inboxItem.sourceRef} like 'group:%'`, await inboxScope());
+  const message = sql<string>`coalesce(${inboxItem.groupMessage}->>'text', ${inboxItem.body})`;
+  const groups = await db.selectDistinctOn([id], {
+    id, name: sql<string>`coalesce(${inboxItem.groupMessage}->>'group',split_part(${inboxItem.fromLabel},' · ',1),${id})`,
+  }).from(inboxItem).where(visible).orderBy(id, desc(inboxItem.createdAt), desc(inboxItem.id));
+  const terms = [visible];
+  if (group) terms.push(sql`${id} = ${group}`);
+  if (search) {
+    // Literal substring, including %, _ and Cyrillic even on a C-locale PostgreSQL installation.
+    const normalize = (field: SQL) => sql`translate(lower(${field}), 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ', 'абвгдеёжзийклмнопрстуфхцчшщъыьэюя')`;
+    terms.push(sql`strpos(${normalize(sql`concat_ws(' ', ${inboxItem.fromLabel}, ${message})`)}, ${search.toLowerCase()}) > 0`);
+  }
+  if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(before)) {
+    const anchor = db.select({ date: inboxItem.createdAt, id: inboxItem.id }).from(inboxItem)
+      .where(and(visible, eq(inboxItem.id, before)));
+    terms.push(sql`(${inboxItem.createdAt}, ${inboxItem.id}) < ${anchor}`);
+  }
+  const rows = await db.select({
+    id: inboxItem.id, author: inboxItem.fromLabel, ref: inboxItem.sourceRef, text: message,
+    status: inboxItem.status, received: inboxItem.createdAt,
+    sent: sql<string | null>`${inboxItem.groupMessage}->>'sent'`,
+    edited: sql<string | null>`${inboxItem.groupMessage}->>'edited'`,
+  }).from(inboxItem).where(and(...terms)).orderBy(desc(inboxItem.createdAt), desc(inboxItem.id)).limit(51);
+  return { groups, rows: rows.slice(0, 50), next: rows.length > 50 ? rows[49].id : null };
+}

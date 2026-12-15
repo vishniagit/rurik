@@ -20,7 +20,7 @@ export default async function TelegramSettingsPage() {
   return (
     <TelegramSettingsForm
       people={await activeUsers()}
-      settings={{ groupReaders:tg.value.groupReaders, groupVoice:tg.value.groupVoice, intakeEnabled: tg.value.intakeEnabled, intakeGroupIds: tg.value.intakeGroupIds, transcribeVoice: tg.value.transcribeVoice, voiceCommands: tg.value.voiceCommands, webLogin: tg.value.webLogin, whisperModel: tg.value.whisperModel, whisperDevice: tg.value.whisperDevice }}
+      settings={{ manualGroupIds: tg.value.manualGroupIds, groupReaders:tg.value.groupReaders, groupVoice:tg.value.groupVoice, intakeEnabled: tg.value.intakeEnabled, intakeGroupIds: tg.value.intakeGroupIds, transcribeVoice: tg.value.transcribeVoice, voiceCommands: tg.value.voiceCommands, webLogin: tg.value.webLogin, whisperModel: tg.value.whisperModel, whisperDevice: tg.value.whisperDevice }}
       gpuAvailable={whisperStatus("small").gpuBinary}
       bot={tg.secret.token ? tg.value.botUsername ?? null : null}
       whisperBinary={whisperStatus("small").binary}

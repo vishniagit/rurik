@@ -83,6 +83,7 @@ export function InboxShell({ items, view, aiReady, canWrite, selectedId, childre
             ) : null}
           </div>
 
+          <Link className="flex min-h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium text-primary hover:bg-muted" href="/inbox/groups"><Bot size={16}/>Группы Telegram</Link>
           {canWrite ? <div className="rounded-xl border bg-card p-2 focus-within:ring-2 focus-within:ring-ring/40">
             <Textarea ref={text} rows={2} placeholder={aiReady ? "Вставьте текст, заметку о звонке или перешлите сюда что угодно — AI разберёт" : "Текст, заметка о звонке, файл — разберёте потом: клиент, задача, событие"} aria-label="Добавить во входящие"
               className="min-h-12 resize-none border-0 bg-transparent p-1 shadow-none focus-visible:ring-0 dark:bg-transparent"

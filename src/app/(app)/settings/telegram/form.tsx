@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/format";
 import { saveTelegramSettings } from "@/server/telegram/actions";
 
-type S = { groupReaders: Record<string,string[]>; groupVoice:boolean; intakeEnabled: boolean; intakeGroupIds: string[]; transcribeVoice: boolean; voiceCommands: boolean; webLogin: boolean; whisperModel: "base" | "small" | "medium"; whisperDevice: "cpu" | "gpu" };
+type S = { manualGroupIds: string[]; groupReaders: Record<string,string[]>; groupVoice:boolean; intakeEnabled: boolean; intakeGroupIds: string[]; transcribeVoice: boolean; voiceCommands: boolean; webLogin: boolean; whisperModel: "base" | "small" | "medium"; whisperDevice: "cpu" | "gpu" };
 const MODEL_LABEL = { base: "Быстрая (base) — качество ниже", small: "Сбалансированная (small) — рекомендуется", medium: "Точная (medium) — медленнее" };
 
 export function TelegramSettingsForm({ people, settings, bot, whisperBinary, models, linked, gpuAvailable }: {
@@ -45,6 +45,10 @@ export function TelegramSettingsForm({ people, settings, bot, whisperBinary, mod
             </Field>
             <Field>
               <FieldLabel htmlFor="tg-group-ids">Группы для сбора сообщений</FieldLabel>
+              <div className="flex flex-wrap gap-3 text-sm font-medium text-primary">
+                {bot && <a href={`https://t.me/${bot}?startgroup=ryurik`} target="_blank" rel="noopener noreferrer">Добавить бота в группу</a>}
+                <Link href="/inbox/groups">Открыть переписку</Link>
+              </div>
               <Textarea id="tg-group-ids" className="max-w-sm" rows={3} value={groupIds} maxLength={1000}
                 aria-describedby="tg-group-help" onChange={(e) => setGroupIds(e.target.value)} />
               <FieldDescription id="tg-group-help">
@@ -52,16 +56,24 @@ export function TelegramSettingsForm({ people, settings, bot, whisperBinary, mod
                 {" "}<code>{bot ? `/chatid@${bot}` : "/chatid"}</code>{" "}
                 и вставьте полученный ID со знаком минус, по одному на строку. В BotFather отключите Privacy Mode
                 и заново добавьте бота либо назначьте его администратором группы.
-                Сообщения доступны администраторам и выбранным ниже сотрудникам. При включённом AI их текст передаётся на разбор,
-                а предложения ждут подтверждения. Пустой список отключает сбор.
+                После сохранения Рюрик собирает новые сообщения и подписи к файлам целиком, даже без упоминания бота.
+                Команды пропускаются. Предупредите участников о сборе. Старую историю Telegram не передаёт.
+                Переписка видна администраторам и выбранным сотрудникам. Пустой список отключает сбор.
               </FieldDescription>
             </Field>
             {[...new Set(groupIds.split(/[\s,]+/).filter(id=>/^-[1-9]\d{0,15}$/.test(id)))].map(id=>{
               const selected=v.groupReaders[id]??[];
-              return <details key={id}><summary className="cursor-pointer">Доступ к группе {id} · выбрано {selected.length}</summary>
+              const manual=v.manualGroupIds.includes(id);
+              return <div key={id} className="grid gap-3 rounded-xl border p-3">
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={manual} onChange={e=>setV({...v,manualGroupIds:e.target.checked?[...v.manualGroupIds,id]:v.manualGroupIds.filter(x=>x!==id)})}/>
+                  Сохранять без автоматического ИИ-разбора · {id}
+                </label>
+                <p className="text-xs text-muted-foreground">{manual ? "Текст останется во входящих. ИИ-разбор можно запустить вручную." : "При включённом ИИ новые сообщения будут передаваться Claude. Предложения требуют подтверждения."}</p>
+                <details><summary className="cursor-pointer">Доступ к группе {id} · выбрано {selected.length}</summary>
                 <div className="grid gap-2 py-2">{people.map(u=><label key={u.id} className="flex items-center gap-2">
                   <input type="checkbox" checked={selected.includes(u.id)} onChange={e=>setV({...v,groupReaders:{...v.groupReaders,[id]:e.target.checked?[...selected,u.id]:selected.filter(x=>x!==u.id)}})}/>{u.name}
-                </label>)}</div></details>;
+                </label>)}</div></details></div>;
             })}
             <Field orientation="horizontal">
               <Switch id="tg-group-voice" checked={v.groupVoice} onCheckedChange={x=>setV({...v,groupVoice:x})}/>
@@ -117,7 +129,7 @@ export function TelegramSettingsForm({ people, settings, bot, whisperBinary, mod
         <CardFooter className="mt-5 border-t pt-5">
           <Button disabled={pending} onClick={() => start(async () => {
             const ids=groupIds.split(/[\s,]+/).filter(Boolean);
-            const r = await saveTelegramSettings({ ...v, intakeGroupIds:ids, groupReaders:Object.fromEntries(ids.map(id=>[id,v.groupReaders[id]??[]])) });
+            const r = await saveTelegramSettings({ ...v, intakeGroupIds:ids, manualGroupIds:v.manualGroupIds.filter(id=>ids.includes(id)), groupReaders:Object.fromEntries(ids.map(id=>[id,v.groupReaders[id]??[]])) });
             (r.ok ? toast.success : toast.error)(r.message ?? r.error ?? "");
           })}>
             {pending ? <Loader2 className="animate-spin" /> : null}Сохранить

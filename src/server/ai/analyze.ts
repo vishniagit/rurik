@@ -81,12 +81,16 @@ export async function analyzeInboxItem(itemId: string) {
   const [item] = await db.select().from(inboxItem).where(eq(inboxItem.id, itemId));
   if (!item) return { skipped: "missing" };
   if (item.status === "done" || item.status === "dismissed") return { skipped: "already processed" };
+  // An older request may finish after a Telegram edit or a manual decision.
+  const current = and(eq(inboxItem.id, itemId), eq(inboxItem.body, item.body),
+    inArray(inboxItem.status, ["new", "analyzing", "suggested", "error"]));
   const ai = await getSetting("ai");
   if (!ai.value.enabled || !ai.secret.apiKey) {
-    await db.update(inboxItem).set({ status: "new", aiError: ai.value.enabled && !ai.secret.apiKey ? "AI включён, но нет ключа: Настройки → Ключи и домен" : null }).where(eq(inboxItem.id, itemId));
+    await db.update(inboxItem).set({ status: "new", aiError: ai.value.enabled && !ai.secret.apiKey ? "AI включён, но нет ключа: Настройки → Ключи и домен" : null }).where(current);
     return { skipped: "ai disabled" };
   }
-  await db.update(inboxItem).set({ status: "analyzing", aiError: null }).where(eq(inboxItem.id, itemId));
+  const [started] = await db.update(inboxItem).set({ status: "analyzing", aiError: null }).where(current).returning({ id: inboxItem.id });
+  if (!started) return { skipped: "processed or edited before analysis" };
 
   const masker = ai.value.maskPii ? createMasker() : passthrough;
   const [directory, feedback, attachments] = await Promise.all([
@@ -121,12 +125,11 @@ export async function analyzeInboxItem(itemId: string) {
     }
     const suggestion = sanitize(unmaskDeep(res.parsed_output, masker), directory.map((d) => d.id));
     const tokens = (res.usage.input_tokens ?? 0) + (res.usage.output_tokens ?? 0);
-    const stillOpen = await db.select({ s: inboxItem.status }).from(inboxItem).where(eq(inboxItem.id, itemId));
-    if (stillOpen[0]?.s === "done" || stillOpen[0]?.s === "dismissed") return { skipped: "processed while analyzing" };
-    await db.update(inboxItem).set({
+    const [saved] = await db.update(inboxItem).set({
       status: "suggested", ai: suggestion as unknown as Record<string, unknown>, aiModel: res.model, aiTokens: tokens,
       clientId: suggestion.client.match === "existing" ? suggestion.client.clientId : item.clientId,
-    }).where(eq(inboxItem.id, itemId));
+    }).where(current).returning({ id: inboxItem.id });
+    if (!saved) return { skipped: "processed or edited while analyzing" };
 
     const confident = suggestion.client.match === "existing" && suggestion.client.confidence >= ai.value.autoApplyConfidence;
     if (!fromGroup && ai.value.autoApply && confident && suggestion.category !== "spam") {
@@ -136,7 +139,7 @@ export async function analyzeInboxItem(itemId: string) {
     return { status: "suggested", tokens, category: suggestion.category };
   } catch (e) {
     const message = (e as Error).message.slice(0, 500);
-    await db.update(inboxItem).set({ status: "error", aiError: message }).where(eq(inboxItem.id, itemId));
+    await db.update(inboxItem).set({ status: "error", aiError: message }).where(current);
     await afterAnalysis(itemId).catch(() => undefined);
     throw e;
   }

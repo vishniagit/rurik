@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, index, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import type { GroupMessageInfo } from "@/lib/telegram/group-intake";
 import { user } from "./auth";
 import { client, deal } from "./crm";
 
@@ -11,6 +12,7 @@ export const inboxItem = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     source: text("source").$type<"email" | "telegram" | "manual" | "document">().notNull(),
     sourceRef: text("source_ref"),
+    groupMessage: jsonb("group_message").$type<GroupMessageInfo>(),
     title: text("title").notNull(),
     body: text("body").notNull().default(""),
     fromLabel: text("from_label"),
