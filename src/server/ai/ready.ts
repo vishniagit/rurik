@@ -6,5 +6,5 @@ import { getSetting } from "@/lib/settings/store";
 export const aiReady = cache(async () => {
   const ai = await getSetting("ai");
   const on = ai.value.enabled && !!ai.secret.apiKey;
-  return { on, assistant: on && ai.value.assistantEnabled };
+  return { on, assistant: process.env.RURIK_LOCAL_LLM==="1" || (on && ai.value.assistantEnabled) };
 });

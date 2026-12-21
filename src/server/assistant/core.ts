@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { localEnabled, LocalError } from "./local-model";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
@@ -250,6 +251,29 @@ function systemPrompt(me: Me, instructions: string, masked: boolean) {
 
 /** One question to the assistant; returns the answer and proposals, and stores the turn in the chat. */
 export async function askAssistant(input: { me: Me; chatId?: string | null; message: string; onStatus?: AssistantStatus }) {
+  if (localEnabled()) {
+    const text=input.message.trim().slice(0,4000);
+    if(!text) throw new AssistantError("Пустой вопрос");
+    const chat=input.chatId ? await getChat(input.me.id,input.chatId) : null;
+    if(input.chatId && !chat) throw new AssistantError("Диалог недоступен");
+    const recent=chat?.messages.slice(-12) ?? [];
+    const turns=recent.flatMap((m,i)=>m.role==="user" && recent[i+1]?.role==="assistant" ? [{q:m.text,a:recent[i+1].text}]:[]);
+    input.onStatus?.("Уточняю план у локальной модели");
+    const {discuss}=await import("./day-llm");
+    const result=await discuss(input.me,text,undefined,undefined,turns).catch(e=>{
+      throw new AssistantError(e instanceof LocalError?e.message:"Не удалось загрузить локальную сводку.");
+    });
+    const at=new Date().toISOString();
+    const messages:AssistantMessage[]=[{role:"user",text,at},{role:"assistant",text:result.text,at}];
+    let chatId=chat?.id;
+    if(chatId) await db.update(assistantChat).set({messages:sql`${assistantChat.messages} || ${JSON.stringify(messages)}::jsonb`})
+      .where(and(eq(assistantChat.id,chatId),eq(assistantChat.userId,input.me.id)));
+    else {
+      const [created]=await db.insert(assistantChat).values({userId:input.me.id,title:text.slice(0,80),messages}).returning({id:assistantChat.id});
+      chatId=created.id;
+    }
+    return {chatId,answer:result.text,proposals:[] as AssistantProposal[],tools:[result.model]};
+  }
   const ai = await getSetting("ai");
   if (!ai.secret.apiKey || !ai.value.enabled) throw new AssistantError("AI не подключён: добавьте ключ Claude в Настройки → Ключи и домен");
   if (!ai.value.assistantEnabled) throw new AssistantError("Помощник выключен администратором (Настройки → AI)");

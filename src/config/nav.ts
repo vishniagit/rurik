@@ -23,6 +23,7 @@ export type NavItem = {
 
 export const NAV_MAIN: NavItem[] = [
   { title: "Сводка", href: "/dashboard", icon: IconDashboard, group: "work", description: "Главное на сегодня", keywords: ["главная", "дашборд", "обзор"] },
+  { title: "Мой день", href: "/day", icon: IconAssistant, group: "work", description: "Обсудить план, создать и завершить задачи голосом или в чате", keywords: ["голос", "план", "чат", "итоги"] },
   { title: "Входящие", href: "/inbox", icon: IconInbox, group: "work", mobile: true, description: "Новые письма, сообщения из Telegram и файлы, которые нужно разобрать", keywords: ["разбор", "новое"] },
   { title: "Клиенты", href: "/clients", icon: IconClients, group: "clients", mobile: true, description: "Компании и люди, с которыми работает команда", keywords: ["crm", "контакты", "карточка"] },
   { title: "Консультации", href: "/consultations", icon: IconConsultations, group: "clients", description: "Запись клиентов, итоги встреч, абонементы", keywords: ["приём", "встреча", "абонемент", "часы", "запись"] },

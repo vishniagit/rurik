@@ -29,6 +29,6 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!api/auth|api/calendar/feed|_next/static|_next/image|favicon.ico|sw.js|manifest.webmanifest|leader.webmanifest|icons/|robots.txt).*)",
+    "/((?!api/auth|api/calendar/feed|_next/static|_next/image|favicon.ico|rurik-legal\\.webp$|rurik-voice\\.js$|sw.js|manifest.webmanifest|leader.webmanifest|icons/|robots.txt).*)",
   ],
 };

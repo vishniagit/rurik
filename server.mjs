@@ -13,6 +13,12 @@ const app = next({ dev: false, port });
 const handle = app.getRequestHandler();
 await app.prepare(); // also loads .env
 
+// CompDeb runs this server directly, without the Windows Compose defaults.
+// Keep explicit server settings and the isolated Playwright provider intact.
+if (process.env.RYURIK_E2E !== "1") {
+  process.env.RURIK_LOCAL_LLM ??= "1";
+}
+
 const sql = postgres(process.env.DATABASE_URL, { max: 1, idle_timeout: 30, connect_timeout: 5 });
 /** Until the database has answered once, only local networks get in. */
 let policy = { mode: "local", allow: [] };

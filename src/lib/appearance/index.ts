@@ -1,5 +1,5 @@
 export const ACCENTS = [
-  { id: "indigo", label: "Деловой синий", swatch: "oklch(0.42 0.13 262)" },
+  { id: "indigo", label: "Деловой синий", swatch: "oklch(0.49 0.18 270)" },
   { id: "ocean", label: "Океан", swatch: "oklch(0.5 0.15 235)" },
   { id: "emerald", label: "Изумруд", swatch: "oklch(0.5 0.12 160)" },
   { id: "amber", label: "Янтарь", swatch: "oklch(0.62 0.15 65)" },

@@ -23,7 +23,7 @@ export function MobileNav({ counts, hidden = [] }: { counts: Record<string, numb
     <>
       <nav
         aria-label="Основные разделы"
-        className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/85 pb-safe backdrop-blur-xl supports-[backdrop-filter]:bg-background/70 lg:hidden"
+        className="ry-workspace-tabs fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 pb-safe backdrop-blur-xl lg:hidden"
       >
         <div className="mx-auto flex h-16 max-w-lg items-stretch gap-1 px-2">
           {PRIMARY.map((item) => (
@@ -44,6 +44,8 @@ export function MobileNav({ counts, hidden = [] }: { counts: Record<string, numb
             type="button"
             onClick={() => setOpen(true)}
             aria-haspopup="dialog"
+            aria-expanded={open}
+            data-current={moreActive}
             className={cn(tab, moreActive ? "text-primary" : "text-muted-foreground hover:text-foreground")}
           >
             <IconMore className="size-5" />
@@ -52,7 +54,7 @@ export function MobileNav({ counts, hidden = [] }: { counts: Record<string, numb
         </div>
       </nav>
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="bottom" className="rounded-t-2xl pb-safe">
+        <SheetContent side="bottom" className="max-h-[90dvh] overflow-y-auto rounded-t-2xl pb-safe">
           <SheetHeader>
             <SheetTitle>Ещё разделы</SheetTitle>
             <SheetDescription className="sr-only">Остальные разделы приложения</SheetDescription>
@@ -65,12 +67,12 @@ export function MobileNav({ counts, hidden = [] }: { counts: Record<string, numb
                 onClick={() => setOpen(false)}
                 aria-current={active(item.href) ? "page" : undefined}
                 className={cn(
-                  "flex items-center gap-3 rounded-xl border p-3 text-sm font-medium transition-colors hover:bg-muted",
+                  "flex min-w-0 items-center gap-2 rounded-xl border px-2 py-3 text-[0.8125rem] font-medium transition-colors hover:bg-muted sm:gap-3 sm:px-3 sm:text-sm",
                   active(item.href) && "border-primary/40 bg-accent text-accent-foreground",
                 )}
               >
-                <item.icon className="size-5" />
-                {item.title}
+                <item.icon className="size-5 shrink-0" />
+                <span className="[overflow-wrap:anywhere]">{item.title}</span>
               </Link>
             ))}
           </div>

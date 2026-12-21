@@ -1,0 +1,147 @@
+/* Keep the scales, the shield and the document clear of the sign-in form. */
+.ry-login {
+  --edge: clamp(32px, 4.5vw, 88px);
+  --night: #0c1926;
+  --primary: #163855;
+  --primary-foreground: #fff;
+  --foreground: #13293a;
+  --ring: #906a36;
+  --input: #c6cfd5;
+  --muted-foreground: #526170;
+  --card: #fffefa;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: center;
+  justify-items: end;
+  min-height: 100svh;
+  padding: 108px clamp(56px, 9.5vw, 224px) 90px var(--edge);
+  background: var(--night);
+}
+.ry-login::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(180deg, rgb(4 14 25 / .82), transparent 24%, transparent 76%, rgb(6 17 26 / .42)),
+    url(/rurik-legal.webp) 36% 50% / cover no-repeat;
+  transition: filter .18s;
+}
+.dark .ry-login {
+  --primary: #e7c592;
+  --primary-foreground: #101f2d;
+  --foreground: #faf8f3;
+  --muted-foreground: #bdc9d5;
+  --card: #102030;
+  --input: #46596c;
+  --ring: #e7c592;
+}
+.dark .ry-login::before { filter: brightness(.78) saturate(.85); }
+.ry-login-top, .ry-login-wordmark, .ry-login-options, .ry-login-options label {
+  display: flex;
+  align-items: center;
+}
+.ry-login-top {
+  position: absolute;
+  inset: max(34px, env(safe-area-inset-top)) var(--edge) auto;
+  justify-content: space-between;
+  color: white;
+}
+.ry-login-wordmark { gap: 12px; font-size: 26px; font-weight: 650; letter-spacing: -.045em; }
+.ry-login-wordmark svg { display: block; width: 42px; height: 42px; }
+.ry-login-wordmark rect { fill: white; }
+.ry-login-wordmark path { stroke: var(--night); }
+.ry-login-wordmark circle { fill: #bb8b46; }
+.ry-login-theme {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgb(255 255 255 / .12);
+  border: 1px solid rgb(255 255 255 / .32);
+  transition: background .16s;
+}
+.ry-login-theme:hover { background: rgb(255 255 255 / .24); }
+.ry-login-theme svg { width: 20px; height: 20px; }
+.ry-login-theme svg:last-child, .dark .ry-login-theme svg:first-child { display: none; }
+.dark .ry-login-theme svg:last-child { display: block; }
+.ry-login-panel {
+  width: min(100%, 444px);
+  min-width: 0;
+  padding: 44px 40px 40px;
+  background: color-mix(in srgb, var(--card) 97%, transparent);
+  color: var(--foreground);
+  backdrop-filter: blur(26px);
+  border: 1px solid color-mix(in oklch, white 50%, transparent);
+  border-radius: 20px;
+  box-shadow: 0 28px 80px -16px rgb(6 17 49 / .32), 0 4px 16px rgb(6 17 49 / .07);
+  animation: ry-rise .24s ease-out backwards;
+}
+.dark .ry-login-panel { border-color: rgb(255 255 255 / .16); }
+.ry-login-panel h1 { margin: 0; font-size: 32px; font-weight: 660; line-height: 1.16; letter-spacing: -.045em; }
+.ry-login-subtitle { margin: 9px 0 30px; color: var(--muted-foreground); font-size: 14px; text-wrap: balance; }
+.ry-login-panel [data-slot="field-group"] { display: flex; flex-direction: column; gap: 20px; }
+.ry-login-panel [data-slot="field"][data-orientation="vertical"] { gap: 8px; }
+.ry-login-panel [data-slot="field-label"] { font-size: 14px; font-weight: 550; }
+.ry-login-control { position: relative; }
+.ry-login-control > svg, .ry-login-reveal { position: absolute; inset-block: 0; margin-block: auto; color: var(--muted-foreground); }
+.ry-login-control > svg, .ry-login-reveal svg { width: 18px; height: 18px; stroke-width: 1.8; }
+.ry-login-control > svg { left: 16px; pointer-events: none; }
+.ry-login-control:focus-within > svg { color: var(--primary); }
+.ry-login-panel input[data-slot="input"] {
+  width: 100%; height: 50px; border: 1px solid var(--input); border-radius: 12px;
+  font-size: 15px; background: var(--card); transition: box-shadow .16s, border-color .16s;
+}
+.ry-login-control input[data-slot="input"] { padding-inline: 46px 14px; }
+.ry-login-panel input#password { padding-right: 48px; }
+.ry-login-panel input[data-slot="input"]:focus { border-color: var(--ring); outline: none; box-shadow: 0 0 0 4px color-mix(in oklch, var(--ring) 15%, transparent); }
+.ry-login-reveal { display: grid; place-items: center; right: 3px; width: 44px; height: 44px; border-radius: 10px; }
+.ry-login-reveal:hover { color: var(--primary); }
+.ry-login-options { flex-wrap: wrap; gap: 6px 10px; justify-content: space-between; font-size: 13px; }
+.ry-login-options label { gap: 8px; min-height: 28px; cursor: pointer; }
+.ry-login-options input { width: 16px; height: 16px; accent-color: var(--primary); }
+.ry-login-options button { color: var(--primary); min-height: 28px; font-weight: 550; }
+.ry-login-options button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ry-login-help { font-size: 13px; color: var(--muted-foreground); line-height: 1.55; }
+.ry-login-panel [data-slot="button"][data-size="lg"] { min-height: 50px; border-radius: 12px; font-size: 15px; font-weight: 600; }
+.ry-login-panel .ry-login-submit { gap: 10px; box-shadow: 0 5px 15px -5px color-mix(in oklch, var(--primary) 52%, transparent); }
+.ry-login-submit svg { transition: transform .18s; }
+.ry-login-submit:hover svg:not(.animate-spin) { transform: translateX(3px); }
+.ry-login button:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.ry-login .ry-login-theme:focus-visible { outline-color: white; }
+.ry-login-panel .ry-login-submit { background-color: var(--primary); color: var(--primary-foreground); }
+.ry-login-panel .ry-login-submit:hover { background-color: color-mix(in srgb, var(--primary) 88%, var(--foreground)); }
+@media (min-width: 821px) and (max-width: 1279px) {
+  .ry-login { padding-right: 4vw; }
+  .ry-login-panel { width: min(42vw, 424px); padding: 36px 28px; }
+  .ry-login::before { background-position: center, 50% center; }
+}
+@media (max-width: 820px), (max-aspect-ratio: 6/5) {
+  .ry-login {
+    --edge: clamp(18px, 5vw, 40px);
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    align-items: end;
+    padding: clamp(196px, 34svh, 390px) 12px max(16px, env(safe-area-inset-bottom));
+  }
+  .ry-login::before {
+    height: clamp(280px, 100svh - 408px, 120vw);
+    background-position: center, min(0px, 31.5% + 18.5vw) 50%;
+    background-size: 100% 100%, cover;
+    mask-image: linear-gradient(black 80%, transparent);
+  }
+  .ry-login-top { top: max(18px, env(safe-area-inset-top)); }
+  .ry-login-wordmark { font-size: 22px; gap: 9px; }
+  .ry-login-wordmark svg { width: 36px; height: 36px; }
+  .ry-login-panel { width: min(100%, 444px); padding: 30px clamp(20px, 6vw, 36px); border-radius: 18px; }
+  .ry-login-panel h1 { font-size: 28px; }
+  .ry-login-subtitle { margin: 6px 0 24px; }
+  .ry-login-panel input[data-slot="input"] { font-size: 16px; }
+  .ry-login-panel [data-slot="field-group"] { gap: 16px; }
+}
+@media (max-height: 600px) {
+  .ry-login { padding-block: 78px 16px; }
+  .ry-login-top { top: 16px; }
+  .ry-login::before { height: 100%; background-position: center, 50% 50%; }
+}

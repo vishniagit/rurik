@@ -23,7 +23,8 @@ const EXAMPLES = [
   "Найди договор аренды и скажи, когда он заканчивается",
 ];
 
-export function AssistantView({ ready, isAdmin, chats, chat, accounts }: {
+export function AssistantView({ ready, local, isAdmin, chats, chat, accounts }: {
+  local?: boolean;
   ready: boolean; isAdmin: boolean; chats: { id: string; title: string; updatedAt: string }[];
   chat: { id: string; messages: AssistantMessage[] } | null; accounts: { id: string; email: string }[];
 }) {
@@ -111,7 +112,8 @@ export function AssistantView({ ready, isAdmin, chats, chat, accounts }: {
         <div className="flex items-center gap-2">
           <MessageCircleQuestion className="size-6 text-primary" />
           <h1 className="text-xl font-semibold tracking-tight">Помощник</h1>
-          <span className="text-sm text-muted-foreground">спросите о клиентах, сделках, счетах и документах</span>
+          <Button variant="outline" size="sm" asChild><Link href="/day">Мой день</Link></Button>
+          <span className="text-sm text-muted-foreground">{local?"Локальная модель · Для диктовки и действий откройте «Мой день»":"спросите о клиентах, сделках, счетах и документах"}</span>
           {chatId ? <Button variant="ghost" size="sm" className="ml-auto lg:hidden" asChild><Link href="/assistant"><Plus />Новый</Link></Button> : null}
         </div>
         {!ready ? (
@@ -122,7 +124,7 @@ export function AssistantView({ ready, isAdmin, chats, chat, accounts }: {
         <div className="flex flex-1 flex-col gap-4" aria-live="polite">
           {messages.length === 0 ? (
             <div className="grid gap-2 py-6 sm:grid-cols-2">
-              {EXAMPLES.map((e) => (
+              {(local ? ["Что у меня на сегодня?", "Предложи порядок выполнения задач", "Какие встречи запланированы?", "Подведи итоги дня"] : EXAMPLES).map((e) => (
                 <button key={e} type="button" disabled={!ready || busy} onClick={() => void ask(e)} className="rounded-xl border bg-card p-3 text-left text-sm hover:bg-muted disabled:opacity-60">
                   <Sparkles className="mb-1 size-4 text-primary" aria-hidden />{e}
                 </button>

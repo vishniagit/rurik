@@ -1,0 +1,62 @@
+.ry-dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.ry-dashboard [data-slot="card"] { min-width: 0; }
+.ry-dashboard [data-slot="card-title"] {
+  letter-spacing: -.025em;
+  font-weight: 600;
+}
+.ry-dashboard [data-slot="card-header"] { gap: .5rem; }
+.ry-dashboard-metrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .625rem;
+  overflow: visible;
+  box-shadow: none;
+  background: transparent;
+}
+.ry-dashboard-metrics > a {
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+  padding: .875rem;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-hairline);
+  transition: transform 160ms ease;
+}
+.ry-dashboard-metrics > a:first-child {
+  background: linear-gradient(115deg, var(--accent), var(--card) 125%);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 12%, transparent), var(--shadow-hairline);
+}
+.ry-dashboard-metrics > a:first-child > :nth-child(-n+2) { color: var(--accent-foreground); }
+.ry-dashboard-metrics > a > :first-child { font-weight: 500; }
+.ry-dashboard-metrics > a > :first-child > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ry-dashboard-metrics > a > :nth-child(2) {
+  padding-top: .1875rem;
+  margin-top: auto;
+  font-size: clamp(1.25rem, 1.8vw, 1.625rem);
+  letter-spacing: -.035em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ry-dashboard-metrics > a:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.ry-dashboard-metrics > a:hover { background-color: var(--card); }
+.ry-dashboard-metrics > a:hover > :first-child { color: var(--accent-foreground); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .ry-dashboard-metrics > a:hover { transform: translateY(-2px); }
+}
+@media (min-width: 48rem) {
+  .ry-dashboard-grid { grid-template-columns: minmax(0, 1.55fr) minmax(19rem, 1fr); }
+  .ry-dashboard-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .ry-dashboard-metrics > a:last-child { grid-column: auto; }
+}
+@media (min-width: 80rem) {
+  .ry-dashboard-grid { gap: 1.25rem; }
+  .ry-dashboard [data-slot="card"] { --card-spacing: 1.25rem; }
+  .ry-dashboard-metrics { gap: .875rem; }
+  .ry-dashboard-metrics > a { padding: 1rem 1.125rem; }
+}

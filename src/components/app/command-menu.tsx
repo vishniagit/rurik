@@ -55,7 +55,7 @@ export function CommandMenu({ hidden = [] }: { hidden?: string[] }) {
       <Button
         variant="outline"
         onClick={() => setOpen(true)}
-        className="h-9 w-full min-w-0 max-w-sm shrink justify-start gap-2 rounded-lg bg-muted/40 px-2.5 font-normal text-muted-foreground shadow-none sm:h-8 sm:w-64"
+        className="h-9 w-full min-w-0 max-w-sm shrink justify-start gap-2 rounded-xl bg-muted/55 px-3 font-normal text-muted-foreground shadow-none sm:w-72"
         title="Поиск и команды"
       >
         <IconSearch className="size-4" />

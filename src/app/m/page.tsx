@@ -8,7 +8,8 @@ import { Brief } from "./tools";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Capture } from "./capture";
-import { AlarmClock, CalendarClock, CheckCheck, Inbox, Wallet } from "lucide-react";
+import { AlarmClock, CalendarClock, CheckCheck, CircleCheckBig, Inbox, Plus, Users, Wallet } from "lucide-react";
+import { LogoMark } from "@/components/brand/logo";
 import { requireUser } from "@/lib/auth/session";
 import { formatMoney, plural } from "@/lib/crm/constants";
 import { billingSummary } from "@/server/billing/queries";
@@ -71,19 +72,29 @@ export default async function TodayPage() {
   const waiting=delegated.filter(r=>!r.task.ackAt && r.task.reviewBy===me.id).length;
   const moved=delegated.filter(r=>r.task.postponements.length>0).length;
   return (
-    <Screen eyebrow={dayTitle(today)} title={`${greeting()}, ${me.name.split(" ")[0]}`} top={<><Link aria-label="Полная версия" className="dm-brand" href="/dashboard">Рюрик <span>Полная версия</span></Link><Link href="/inbox" className="dm-inbox" aria-label={`Входящие: ${counts["/inbox"]}`}><Inbox size={18}/>{counts["/inbox"]}</Link></>}>
+    <Screen eyebrow={dayTitle(today)} title={`${greeting()}, ${me.name.split(" ")[0]}`} top={<>
+      <Link aria-label="Полная версия" className="dm-brand" href="/dashboard">
+        <LogoMark className="size-7" /> <span>Полная версия</span>
+      </Link>
+      <Link href="/inbox" className="dm-inbox">
+        <Inbox size={17} aria-hidden /> Входящие <span className="dm-count">{counts["/inbox"] ?? 0}</span>
+      </Link>
+    </>}>
+      <nav className="dm-dashboard-counts" aria-label="Задачи и сроки">
+        <Link href="/m/tasks"><CircleCheckBig aria-hidden /><span>Мои дела</span><b>{myToday.length}</b></Link>
+        <Link href="/m/tasks?seg=delegated"><Users aria-hidden /><span>Поручения</span><b>{delegated.length}</b></Link>
+        <Link href={myOverdue.length || !late ? "/m/tasks" : "/m/tasks?seg=delegated"} data-alert={late > 0}>
+          <AlarmClock aria-hidden /><span>Просрочено</span><b>{late}</b>
+        </Link>
+      </nav>
+      <Link href="/day" className="dm-voice" style={{ justifyContent:"center", minHeight:44 }}><CalendarClock size={17} />Мой день · Обсудить план голосом или в чате</Link>
       <Capture recent={recent.map(r=>({...r,at:r.at.toISOString()}))}/>
-      <div className="dm-dashboard-counts">
-        <div className="dm-stats">
-          <Link href="/m/tasks"><b>{myToday.length}</b>Мои дела</Link>
-          <Link href="/m/tasks?seg=delegated"><b>{delegated.length}</b>Поручения</Link>
-          <Link href={myOverdue.length?"/m/tasks":"/m/tasks?seg=delegated"} data-alert={late>0}><b>{late}</b>Просрочено</Link>
-        </div>
-      </div>
       <div className="dm-board">
       <Group label="Мои дела" count={myToday.length} action={{ href: "/m/tasks", label: "Все" }}>
         <Card>
-          {myToday.length ? <Rows>{myToday.slice(0, 8).map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, false, me.id)} canEdit />)}</Rows> : <Empty>На сегодня дел нет.</Empty>}
+          {myToday.length ? <Rows>{myToday.slice(0, 8).map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, false, me.id)} canEdit />)}</Rows> : (
+            <Empty>На сегодня дел нет. <Link href="/m?add=task"><Plus aria-hidden size={15} />Создать задачу</Link></Empty>
+          )}
         </Card>
       </Group>
 
@@ -104,7 +115,7 @@ export default async function TodayPage() {
             <Rows inset>
               {meetings.map(({ e, clientName }) => <EventRow key={e.id} e={toMEvent(e, clientName)} canEdit accent={next?.e.id === e.id} />)}
             </Rows>
-          ) : <Empty>Встреч сегодня нет.</Empty>}
+          ) : <Empty>Встреч сегодня нет. <Link href="/m?add=event"><Plus aria-hidden size={15} />Назначить встречу</Link></Empty>}
         </Card>
       </Group>
 
@@ -112,7 +123,7 @@ export default async function TodayPage() {
         <Card>
           {delegated.length ? (
             <Rows>{[...delegatedOverdue, ...delegated.filter((r) => !overdueIds.has(r.task.id))].slice(0, 5).map((r) => <TaskRow key={r.task.id} t={toMTask(r, today, true, me.id)} canEdit />)}</Rows>
-          ) : <Empty>Открытых поручений нет. Добавьте поручение через «+».</Empty>}
+          ) : <Empty>Открытых поручений нет. <Link href="/m?add=task"><Plus aria-hidden size={15} />Поручить задачу</Link></Empty>}
         </Card>
       </Group>
 

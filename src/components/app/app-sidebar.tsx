@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/sidebar";
 import type { CurrentUser } from "@/lib/auth/session";
 import { UserMenu } from "./user-menu";
+import "./workspace.css";
 
 export function AppSidebar({ user, counts, hidden = [] }: { user: CurrentUser; counts: Record<string, number>; hidden?: string[] }) {
   const pathname = usePathname();
@@ -17,9 +18,9 @@ export function AppSidebar({ user, counts, hidden = [] }: { user: CurrentUser; c
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
   return (
-    <Sidebar collapsible="icon" aria-label="Основное меню">
-      <SidebarHeader className="h-14 justify-center px-3">
-        <Link href="/inbox" className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <Sidebar collapsible="icon" aria-label="Основное меню" className="ry-workspace-sidebar">
+      <SidebarHeader className="h-16 justify-center px-4 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-0">
+        <Link href="/dashboard" aria-label="Рюрик — сводка" className="inline-flex w-fit rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {state === "collapsed" ? <LogoMark className="size-7" /> : <Logo />}
         </Link>
       </SidebarHeader>
@@ -35,7 +36,7 @@ export function AppSidebar({ user, counts, hidden = [] }: { user: CurrentUser; c
                   {items.map((item) => (
                     <SidebarMenuItem key={item.href}>
                       <SidebarMenuButton asChild isActive={isActive(item.href)} tooltip={item.title}>
-                        <Link href={item.href}>
+                        <Link href={item.href} aria-current={isActive(item.href) ? "page" : undefined}>
                           <item.icon />
                           <span>{item.title}</span>
                         </Link>
@@ -53,7 +54,7 @@ export function AppSidebar({ user, counts, hidden = [] }: { user: CurrentUser; c
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton asChild isActive={isActive(NAV_SETTINGS.href)} tooltip={NAV_SETTINGS.title}>
-              <Link href={NAV_SETTINGS.href}>
+              <Link href={NAV_SETTINGS.href} aria-current={isActive(NAV_SETTINGS.href) ? "page" : undefined}>
                 <NAV_SETTINGS.icon />
                 <span>{NAV_SETTINGS.title}</span>
               </Link>
@@ -64,7 +65,7 @@ export function AppSidebar({ user, counts, hidden = [] }: { user: CurrentUser; c
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
-      <SidebarRail />
+      <SidebarRail aria-label="Переключить меню" title="Переключить меню" />
     </Sidebar>
   );
 }

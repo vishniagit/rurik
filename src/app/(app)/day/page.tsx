@@ -1,0 +1,43 @@
+import type { Metadata } from "next";
+import { and, desc, eq, gte, lt } from "drizzle-orm";
+import { db } from "@/db";
+import { task } from "@/db/schema";
+import { requireUser } from "@/lib/auth/session";
+import { getSetting } from "@/lib/settings/store";
+import { isDelegated } from "@/lib/task-flow";
+import { clientOptions, listTasks } from "@/server/crm";
+import { localEnabled } from "@/server/assistant/local-model";
+import { taskVisible } from "@/server/task-visible";
+import { listCalendar } from "@/server/calendar/queries";
+import { whisperStatus } from "@/server/telegram/transcribe";
+import { dayKey, dayStart, dayEnd, hm } from "@/app/m/dates";
+import { DayChat } from "./day-chat";
+import "./day.css";
+
+export const metadata: Metadata = { title: "Мой день" };
+
+export default async function DayPage() {
+  const me = await requireUser();
+  const today = dayKey(new Date());
+  const from = dayStart(today), to = dayEnd(today);
+  const [rows, calendar, closed, settings, clients] = await Promise.all([
+    listTasks("today", "me", me.id, "mine"),
+    listCalendar(from, to, "me", me.id),
+    db.select({ title:task.title }).from(task).where(and(eq(task.assigneeId, me.id), taskVisible(me.id),
+      eq(task.status,"done"), gte(task.completedAt,from), lt(task.completedAt,to))).orderBy(desc(task.completedAt)),
+    getSetting("telegram"),
+    localEnabled()?clientOptions():[],
+  ]);
+  const voice = whisperStatus(settings.value.whisperModel, settings.value.whisperDevice);
+  const tasks = rows.map(({task:t}) => ({
+    id:t.id, title:t.title, date:t.dueAt ? dayKey(t.dueAt) : today, time:t.dueAt && t.dueHasTime ? hm(t.dueAt) : "",
+    high:t.priority==="high", delegated:isDelegated(t),
+  })).sort((a,b) => Number(a.date===today)-Number(b.date===today) || Number(b.high)-Number(a.high) ||
+    a.date.localeCompare(b.date) || (a.time || "24:00").localeCompare(b.time || "24:00"));
+  const meetings = calendar.events.filter(({e})=> e.endAt > from).map(({e})=>({
+    id:e.id, title:e.title, allDay:e.allDay, time:e.allDay ? "Весь день" : e.startAt < from ? "00:00" : hm(e.startAt),
+    end:e.endAt >= to ? "24:00" : hm(e.endAt),
+  }));
+  return <DayChat key={me.id + today} plan={{today, tasks, meetings, finished:closed.map(t=>t.title)}}
+    local={localEnabled()} clients={clients} voiceReady={voice.binary && voice.model} canEdit={me.role!=="observer"} admin={me.role==="admin"} />;
+}

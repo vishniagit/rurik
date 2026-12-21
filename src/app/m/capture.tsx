@@ -160,48 +160,31 @@ export function Capture({ recent }: { recent: Recent[] }) {
       <div className="dm-capture-grid">
         <section className="dm-capture" aria-label="Быстрая запись">
           <fieldset disabled={busy} className="dm-write">
-            <div className="dm-modes" role="group" aria-label="Что записать">
-              <button
-                type="button"
-                disabled={voice}
-                aria-pressed={!memory}
-                onClick={() => {
-                  if (memory) mode(false);
-                }}
-              >
-                <CircleCheckBig />
-                Задача
-              </button>
-              <button
-                type="button"
-                disabled={voice}
-                aria-pressed={memory}
-                onClick={() => {
-                  if (!memory) mode(true);
-                }}
-              >
-                <BookOpen />
-                Память клиента
-              </button>
-            </div>
-            <div className="dm-write-line">
-              <textarea
-                rows={3}
-                value={text}
-                onChange={(e) => changeText(e.target.value)}
-                placeholder={
-                  memory
-                    ? "Что обсудили, о чём договорились, что важно учесть?"
-                    : "Что нужно сделать? Например, завтра в 11:00 отправить договор"
-                }
-                aria-label={memory ? "Запись в память клиента" : "Текст задачи"}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-                    e.preventDefault();
-                    submit();
-                  }
-                }}
-              />
+            <div className="dm-capture-head">
+              <div className="dm-modes" role="group" aria-label="Что записать">
+                <button
+                  type="button"
+                  disabled={voice}
+                  aria-pressed={!memory}
+                  onClick={() => {
+                    if (memory) mode(false);
+                  }}
+                >
+                  <CircleCheckBig aria-hidden />
+                  Задача
+                </button>
+                <button
+                  type="button"
+                  disabled={voice}
+                  aria-pressed={memory}
+                  onClick={() => {
+                    if (!memory) mode(true);
+                  }}
+                >
+                  <BookOpen aria-hidden />
+                  Память клиента
+                </button>
+              </div>
               <VoiceButton
                 label="Голосом"
                 endpoint="/api/m/voice"
@@ -212,6 +195,25 @@ export function Capture({ recent }: { recent: Recent[] }) {
                   setText((prev) => [prev.trim(), t].filter(Boolean).join(" "));
                   setError("");
                   setSaved(null);
+                }}
+              />
+            </div>
+            <div className="dm-write-line">
+              <textarea
+                rows={2}
+                value={text}
+                onChange={(e) => changeText(e.target.value)}
+                placeholder={
+                  memory
+                    ? "Что обсудили, о чём договорились, что важно учесть?"
+                    : "Что нужно сделать? Например, отправить договор завтра в 11:00"
+                }
+                aria-label={memory ? "Запись в память клиента" : "Текст задачи"}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault();
+                    submit();
+                  }
                 }}
               />
             </div>
@@ -243,18 +245,18 @@ export function Capture({ recent }: { recent: Recent[] }) {
               </div>
             )}
             <div className="dm-pills">
-              <button type="button" aria-expanded={panel === "company"} onClick={() => toggle("company")}>
+              <button type="button" data-filled={!!client} aria-expanded={panel === "company"} onClick={() => toggle("company")}>
                 <Building2 />
                 <span>{client?.name ?? (memory ? "Выбрать клиента" : "Клиент")}</span>
                 <ChevronDown />
               </button>
               {hasTask ? (
                 <>
-                  <button type="button" aria-expanded={panel === "when"} onClick={() => toggle("when")}>
+                  <button type="button" data-filled={!!(due || clock)} aria-expanded={panel === "when"} onClick={() => toggle("when")}>
                     <CalendarDays />
                     {due ? formatDate(due + "T12:00:00+03:00").replace(/ \d{4}$/, "") : "Срок"} {clock}
                   </button>
-                  <button type="button" aria-expanded={panel === "who"} onClick={() => toggle("who")}>
+                  <button type="button" data-filled={person !== meId} aria-expanded={panel === "who"} onClick={() => toggle("who")}>
                     <UserRound />
                     <span>{person === meId ? "Мне" : users.find((u) => u.id === person)?.name}</span>
                   </button>
@@ -363,15 +365,17 @@ export function Capture({ recent }: { recent: Recent[] }) {
             )}
             <div className="dm-save-row">
               {!memory && (
-                <button className="dm-open-magic" type="button" disabled={waiting} onClick={() => setMagic(true)}>
+                <button className="dm-open-magic" type="button" title="Разобрать текст на задачи, встречи и заметки" disabled={waiting} onClick={() => setMagic(true)}>
                   <Sparkles />
                   Magic Plus
                 </button>
               )}
+              <kbd className="dm-save-key" aria-hidden>Ctrl + Enter</kbd>
               <button
                 className="dm-button"
                 type="button"
                 data-primary
+                aria-keyshortcuts="Control+Enter Meta+Enter"
                 disabled={waiting || !text.trim()}
                 onClick={submit}
               >
@@ -422,7 +426,7 @@ export function Capture({ recent }: { recent: Recent[] }) {
           ) : (
             <div className="dm-recent-empty">
               <BookOpen />
-              <p>Здесь появятся договорённости и важные детали из карточек клиентов.</p>
+              <p>Сохраните договорённость, чтобы быстро найти её в карточке клиента.</p>
               <button
                 disabled={waiting}
                 onClick={() => {
@@ -430,7 +434,7 @@ export function Capture({ recent }: { recent: Recent[] }) {
                   setPanel("company");
                 }}
               >
-                Добавить запись
+                <Plus aria-hidden /> Добавить запись
               </button>
             </div>
           )}

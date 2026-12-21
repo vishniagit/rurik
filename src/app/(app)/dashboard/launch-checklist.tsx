@@ -21,24 +21,24 @@ export function LaunchChecklist({ items }: { items: LaunchItem[] }) {
   const left = items.filter((i) => !i.done);
   return (
     <Card data-testid="launch-checklist">
-      <CardHeader className="flex flex-row items-start justify-between gap-3">
-        <div className="min-w-0">
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
           <CardTitle className="flex items-center gap-2 text-base"><IconSettings className="size-5 text-primary" />Запуск системы</CardTitle>
-          <CardDescription>Готово {done} из {items.length}. Каждый пункт отмечается сам, когда сделан.</CardDescription>
-          <div className="mt-2 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-muted" aria-hidden>
-            <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${Math.round((done / items.length) * 100)}%` }} />
+          <CardDescription className="text-xs tabular">Готово {done} из {items.length}</CardDescription>
+          <div className="h-1.5 w-28 overflow-hidden rounded-full bg-muted" aria-hidden>
+            <div className="h-full rounded-full bg-primary" style={{ width: `${Math.round((done / items.length) * 100)}%` }} />
           </div>
         </div>
         <div className="flex shrink-0 gap-1">
-          <Button variant="ghost" size="sm" onClick={() => setOpen((v) => !v)}>{open ? "Свернуть" : "Показать"}</Button>
+          <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "Свернуть" : "Показать"}</Button>
           <Button variant="ghost" size="sm" disabled={pending} onClick={() => start(async () => { await setLaunchChecklistHidden(true); router.refresh(); })}>Скрыть</Button>
         </div>
       </CardHeader>
       {open ? (
-        <CardContent className="grid grid-cols-1 gap-1">
-          {left.map((i, n) => (
-            <div key={i.id} className={`flex min-w-0 items-start gap-3 rounded-md px-2 py-2 hover:bg-muted/50${n >= 3 && !all ? " max-sm:hidden" : ""}`}>
-              <span className="mt-0.5 size-5 shrink-0 rounded-full border border-border" aria-hidden />
+        <CardContent className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {left.slice(0, all ? left.length : 3).map((i, n) => (
+            <div key={i.id} className="grid min-w-0 grid-cols-[auto_1fr] items-start gap-x-2.5 gap-y-1 rounded-xl bg-muted/50 p-3">
+              <span className="grid size-5 place-items-center rounded-full bg-card text-xs font-medium text-muted-foreground" aria-hidden>{n + 1}</span>
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium">{i.title}</div>
                 <div className="text-xs text-muted-foreground">{i.hint}</div>
@@ -50,17 +50,17 @@ export function LaunchChecklist({ items }: { items: LaunchItem[] }) {
                 ) : null}
               </div>
               {i.href ? (
-                <Link href={i.href} className="inline-flex shrink-0 items-center gap-0.5 text-sm text-primary hover:underline">Настроить<ChevronRight className="size-4" /></Link>
+                <Link href={i.href} className="col-start-2 inline-flex min-h-8 w-fit items-center gap-0.5 self-end text-xs font-medium text-primary hover:underline">Настроить<ChevronRight className="size-4" /></Link>
               ) : null}
             </div>
           ))}
-          {left.length > 3 && !all ? (
-            <Button variant="ghost" size="sm" className="w-fit sm:hidden" onClick={() => setAll(true)}>Ещё {left.length - 3}</Button>
+          {left.length > 3 ? (
+            <Button variant="ghost" size="sm" className="col-span-full w-fit" aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Показать меньше" : `Ещё ${left.length - 3}`}</Button>
           ) : null}
-          {done ? (
-            <div className={`flex min-w-0 items-start gap-3 px-2 py-2 text-sm text-muted-foreground${!all ? " max-sm:hidden" : ""}`}>
-              <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-success text-white"><Check className="size-3.5" /></span>
-              <span className="min-w-0">Сделано: {items.filter((i) => i.done).map((i) => i.title).join(" · ")}</span>
+          {done && (all || left.length <= 3) ? (
+            <div className="col-span-full flex min-w-0 items-start gap-2 text-xs text-muted-foreground">
+              <Check className="size-4 shrink-0 text-success" />
+              <span className="min-w-0">{items.filter((i) => i.done).map((i) => i.title).join(" · ")}</span>
             </div>
           ) : null}
         </CardContent>

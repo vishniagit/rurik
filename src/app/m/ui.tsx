@@ -6,10 +6,12 @@ import { ChevronRight } from "lucide-react";
 export function Screen({ eyebrow, title, sub, top, children }: { eyebrow?: string; title: string; sub?: string; top?: React.ReactNode; children: React.ReactNode }) {
   return (
     <main className="dm-screen" id="main">
-      {top ? <div className="dm-top">{top}</div> : null}
-      {eyebrow ? <p className="dm-eyebrow">{eyebrow}</p> : null}
-      <h1 className="dm-title">{title}</h1>
-      {sub ? <p className="dm-sub">{sub}</p> : null}
+      <header className="dm-screen-header">
+        {top ? <div className="dm-top">{top}</div> : null}
+        {eyebrow ? <p className="dm-eyebrow">{eyebrow}</p> : null}
+        <h1 className="dm-title">{title}</h1>
+        {sub ? <p className="dm-sub">{sub}</p> : null}
+      </header>
       {children}
     </main>
   );
@@ -19,8 +21,8 @@ export function Group({ label, count, action, children }: { label: string; count
   return (
     <section className="dm-group" aria-label={label}>
       <div className="dm-group-head">
-        <h2 className="dm-group-label">{label}{count !== undefined ? ` · ${count}` : ""}</h2>
-        {action ? <Link href={action.href}>{action.label}</Link> : null}
+        <h2 className="dm-group-label">{label}{count !== undefined && <> <span className="dm-count">{count}</span></>}</h2>
+        {action ? <Link href={action.href}>{action.label}<ChevronRight aria-hidden size={15} /></Link> : null}
       </div>
       {children}
     </section>

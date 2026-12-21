@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useId, useRef, useState, useTransition } from "react";
 import { Magic } from "./magic";
-import { Plus, Sparkles } from "lucide-react";
+import { ArrowUpRight, Plus, Sparkles } from "lucide-react";
+import { LogoMark } from "@/components/brand/logo";
 import { toast } from "sonner";
 import { IconCalendar, IconClients, IconDashboard, IconTasks } from "@/components/icons/ryurik-icons";
 import { parseTaskText } from "@/lib/ru-date";
@@ -46,7 +47,10 @@ export function Shell({ meId, users, clients, canEdit }: { meId: string; users: 
         <button type="button" className="dm-fab" title="Magic Plus" aria-label="Добавить: задачу, встречу, заметку или клиента" onClick={() => setOpened(true)}><Plus /><Sparkles className="dm-spark" /></button>
       ) : null}
       <nav className="dm-nav" aria-label="Разделы">
-        <p className="dm-nav-brand">Рюрик<small>Руководитель</small></p>
+        <p className="dm-nav-brand">
+          <LogoMark className="size-10" />
+          <span>Рюрик<small>Руководитель</small></span>
+        </p>
         <div className="dm-nav-in">
           {TABS.map((t) => (
             <Link key={t.href} href={t.href} aria-current={active(t.href) ? "page" : undefined}>
@@ -54,7 +58,7 @@ export function Shell({ meId, users, clients, canEdit }: { meId: string; users: 
             </Link>
           ))}
         </div>
-        <div className="dm-nav-foot"><Link href="/dashboard">Полная версия Рюрика</Link></div>
+        <div className="dm-nav-foot"><Link href="/dashboard">Полная версия Рюрика <ArrowUpRight aria-hidden /></Link></div>
       </nav>
       <Sheet open={open} title="Добавить" onClose={close}>
         {open ? <AddForms first={askedKind ?? "magic"} meId={meId} users={users} clients={clients} clientHere={clientHere} onDone={close} /> : null}

@@ -4,6 +4,7 @@ import { getSetting } from "@/lib/settings/store";
 import { getChat, listChats } from "@/server/assistant/core";
 import { mailAccountsForUser } from "@/server/mail/queries";
 import { AssistantView } from "./view";
+import { localEnabled } from "@/server/assistant/local-model";
 
 export const metadata: Metadata = { title: "Помощник" };
 
@@ -16,7 +17,7 @@ export default async function AssistantPage({ searchParams }: PageProps<"/assist
   return (
     <AssistantView
       key={chat?.id ?? "new"}
-      ready={ready} isAdmin={me.role === "admin"}
+      ready={ready || localEnabled()} local={localEnabled()} isAdmin={me.role === "admin"}
       chats={chats.map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt.toISOString() }))}
       chat={chat ? { id: chat.id, messages: chat.messages } : null}
       accounts={accounts.map((a) => ({ id: a.id, email: a.email }))}

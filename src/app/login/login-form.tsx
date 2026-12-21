@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Send, ShieldCheck } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, KeyRound, Loader2, Mail, Send, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -19,6 +19,8 @@ export function LoginForm({ next, telegram }: { next: string; telegram: boolean 
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState<"password" | "totp" | "backup" | "telegram">("password");
   const [pending, startTransition] = useTransition();
+  const [visible, setVisible] = useState(false);
+  const [help, setHelp] = useState(false);
 
   const done = useCallback(() => {
     router.replace(next);
@@ -54,7 +56,7 @@ export function LoginForm({ next, telegram }: { next: string; telegram: boolean 
       const { data, error } = await authClient.signIn.email({
         email: String(form.get("email") ?? "").trim(),
         password: String(form.get("password") ?? ""),
-        rememberMe: true,
+        rememberMe: form.has("remember"),
       });
       if (error) {
         setError(loginErrorMessage(error));
@@ -89,7 +91,7 @@ export function LoginForm({ next, telegram }: { next: string; telegram: boolean 
   if (miniApp) {
     return <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Loader2 className="size-4 animate-spin" />Входим через Telegram…</p>;
   }
-    if (step === "telegram") return <TelegramStep onDone={done} onTwoFactor={twoFactor} onBack={back} />;
+  if (step === "telegram") return <TelegramStep onDone={done} onTwoFactor={twoFactor} onBack={back} />;
 
   if (step !== "password") {
     return (
@@ -130,20 +132,33 @@ export function LoginForm({ next, telegram }: { next: string; telegram: boolean 
   }
 
   return (
-    <form onSubmit={onSubmit} noValidate>
+    <form onSubmit={onSubmit} className="ry-login-credentials">
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="email">Email</FieldLabel>
-          <Input id="email" name="email" type="email" autoComplete="username" required autoFocus inputMode="email" />
+          <div className="ry-login-control">
+            <Mail aria-hidden="true" />
+            <Input id="email" name="email" type="email" autoComplete="username" required inputMode="email" placeholder="name@company.ru" />
+          </div>
         </Field>
         <Field>
           <FieldLabel htmlFor="password">Пароль</FieldLabel>
-          <Input id="password" name="password" type="password" autoComplete="current-password" required />
+          <div className="ry-login-control">
+            <KeyRound aria-hidden="true" />
+            <Input id="password" name="password" type={visible ? "text" : "password"} autoComplete="current-password" required placeholder="Введите пароль" />
+            <button type="button" className="ry-login-reveal" aria-label="Показывать символы" aria-pressed={visible} aria-controls="password" onClick={() => setVisible(!visible)}>
+              {visible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+            </button>
+          </div>
         </Field>
+        <div className="ry-login-options">
+          <label><input type="checkbox" name="remember" defaultChecked />Запомнить меня</label>
+          <button type="button" aria-controls="login-help" aria-expanded={help} onClick={() => setHelp(!help)}>Помощь со входом</button>
+        </div>
+        <p id="login-help" hidden={!help} className="ry-login-help">Проверьте адрес почты и раскладку клавиатуры. Если забыли пароль, попросите администратора сменить его в разделе «Пользователи».</p>
         {error ? <FieldError role="alert">{error}</FieldError> : null}
-        <Button type="submit" size="lg" className="w-full" disabled={pending}>
-          {pending ? <Loader2 className="animate-spin" /> : null}
-          Войти
+        <Button type="submit" size="lg" className="w-full ry-login-submit" disabled={pending}>
+          Войти {pending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
         </Button>
         {telegram ? (
           <Button type="button" size="lg" variant="outline" className="w-full" onClick={() => { setError(null); setStep("telegram"); }}>
