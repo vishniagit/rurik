@@ -20,7 +20,7 @@ const button = (m: Sent, label: RegExp) => m.reply_markup!.inline_keyboard.flat(
 
 async function newClient(page: Page, name: string, phone?: string) {
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   const d = page.getByRole("dialog");
   await d.getByLabel("Название", { exact: true }).fill(name);
   if (phone) await d.getByLabel("Телефон").fill(phone);
@@ -91,8 +91,8 @@ test("telegram: task from a phrase, buttons, client card with note, debts and we
   await expect.poll(async () => !!(await lastMatching(request, /Запись сохранена/)), { timeout: 20_000 }).toBe(true);
   await push(request, message("/memory Василёк"));
   await expect.poll(async () => (await lastMatching(request, /^Память ·/))?.text, { timeout: 20_000 }).toContain(fact);
-  await page.goto(clientUrl.replace("/clients/", "/m/clients/"));
-  await expect(page.getByRole("region", { name: "Заметки" }).getByText(fact, { exact: true })).toHaveCount(1);
+  await page.goto(clientUrl);
+  await expect(page.getByText(fact, { exact: true })).toHaveCount(1);
 
   await push(request, message("/debts"));
   await expect.poll(async () => !!(await lastMatching(request, /Неоплаченных выставленных счетов нет|Нам должны/)), { timeout: 20_000 }).toBe(true);
@@ -139,7 +139,7 @@ test("bell: an assigned task shows up for the colleague; quick task from Ctrl+K;
 
   await newClient(admin, "Дубликатов и Партнёры", "+7 905 000-11-22");
   await admin.goto("/clients");
-  await admin.getByRole("button", { name: "Клиент", exact: true }).click();
+  await admin.getByRole("button", { name: "Контрагент", exact: true }).click();
   const form = admin.getByRole("dialog");
   await form.getByLabel("Телефон").fill("8 905 000 11 22");
   await form.getByLabel("Название", { exact: true }).fill("Совсем другое имя");

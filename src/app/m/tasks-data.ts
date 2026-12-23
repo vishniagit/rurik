@@ -61,7 +61,7 @@ export function byPerson(rows: Row[], today: string) {
   const m = new Map<string, { name: string; rows: Row[]; overdue: number }>();
   for (const r of rows) {
     const key = r.task.assigneeId ?? "";
-    const g = m.get(key) ?? { name: r.assigneeName ?? "Без исполнителя", rows: [], overdue: 0 };
+    const g = m.get(key) ?? { name: r.assigneeName ?? "Без исполнителя", rows: [] as Row[], overdue: 0 };
     g.rows.push(r);
     if (dueBucket(r.task.dueAt, today, r.task.dueHasTime) === "overdue") g.overdue++;
     m.set(key, g);

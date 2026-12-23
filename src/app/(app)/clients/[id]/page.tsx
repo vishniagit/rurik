@@ -52,6 +52,7 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
       documents={docs.map((d) => ({ id: d.id, title: d.title, mime: d.mime, size: d.size, hasThumb: d.hasThumb, createdAt: d.createdAt.toISOString(), folderName: d.folderName }))}
       folderId={(await listFolders()).find((f) => f.kind === "client" && f.clientId === c.id)?.id ?? null}
       client={{
+        segment: c.segment,
         id: c.id, kind: c.kind, name: c.name, legalName: c.legalName, inn: c.inn, kpp: c.kpp, ogrn: c.ogrn, phone: c.phone, email: c.email,
         website: c.website, address: c.address, description: c.description, status: c.status, source: c.source, tags: c.tags,
         emailDomains: c.emailDomains, ownerId: c.ownerId, ownerName: c.ownerName, createdAt: c.createdAt.toISOString(),

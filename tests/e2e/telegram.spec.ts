@@ -21,7 +21,7 @@ test("telegram bot: link account, text and voice intake with AI, accept button, 
   // Self-contained: a client to match and a Claude key (fake endpoint).
   await page.goto("/clients?q=Сырный");
   if (!(await page.getByRole("link", { name: "Сырный Двор", exact: true }).count())) {
-    await page.getByRole("button", { name: "Клиент", exact: true }).click();
+    await page.getByRole("button", { name: "Контрагент", exact: true }).click();
     await page.getByRole("dialog").getByLabel("Название", { exact: true }).fill("Сырный Двор");
     await page.getByRole("dialog").getByRole("button", { name: "Создать" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Сырный Двор" })).toBeVisible();

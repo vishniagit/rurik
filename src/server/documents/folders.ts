@@ -83,7 +83,7 @@ export async function categoryFor(d: Pick<Doc, "id" | "title" | "category" | "co
 export async function fileDocument(documentId: string, opts: { refile?: boolean } = {}) {
   const [d] = await db.select().from(document).where(eq(document.id, documentId));
   if (!d || d.deletedAt) return;
-  const [current] = d.folderId ? await db.select({ kind: folder.kind, clientId: folder.clientId }).from(folder).where(eq(folder.id, d.folderId)) : [];
+  const [current] = d.folderId ? await db.select({ kind: folder.kind, clientId: folder.clientId, name: folder.name }).from(folder).where(eq(folder.id, d.folderId)) : [];
   if (current?.kind === "custom") return;
   if (!d.clientId) {
     if (current && (current.kind === "client" || current.kind === "category")) await db.update(document).set({ folderId: null }).where(eq(document.id, d.id));
@@ -91,6 +91,7 @@ export async function fileDocument(documentId: string, opts: { refile?: boolean 
   }
   // `refile`: the subfolder chosen while storing was a guess from the name; the reading of the text may know better.
   if (current && current.clientId === d.clientId && !(opts.refile && current.kind === "category")) return;
+  if (current?.clientId === d.clientId && !(await getSetting("documents")).value.categories.includes(current.name)) return;
   const target = await ensureCategory(d.clientId, await categoryFor(d));
   if (!target || target === d.folderId) return;
   // Never from a closed folder into a more open one on its own.

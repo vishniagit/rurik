@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useId, useRef, useState, useTransition } from "react";
 import { Magic } from "./magic";
+import { LEADER_FOCUS } from "./mode";
 import { ArrowUpRight, Plus, Sparkles } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
 import { toast } from "sonner";
@@ -19,7 +20,7 @@ import { appendTo, VoiceButton } from "@/components/voice-input";
 type Opt = { id: string; name: string };
 
 const TABS = [
-  { href: "/m", label: "Сегодня", icon: IconDashboard },
+  { href: "/m", label: LEADER_FOCUS ? "Мой день" : "Сегодня", icon: IconDashboard },
   { href: "/m/tasks", label: "Задачи", icon: IconTasks },
   { href: "/m/calendar", label: "Календарь", icon: IconCalendar },
   { href: "/m/clients", label: "Клиенты", icon: IconClients },
@@ -29,39 +30,46 @@ const TABS = [
 export function Shell({ meId, users, clients, canEdit }: { meId: string; users: Opt[]; clients: Opt[]; canEdit: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
-  // Shortcuts of the installed app (long press on its icon) open the sheet: /m?add=task, /m?add=event.
-  const asked = useSearchParams().get("add");
+  const search = useSearchParams();
+  const requested = search.get("add");
+  const asked = LEADER_FOCUS && requested !== "task" ? null : requested;
   const askedKind = canEdit && (KINDS as readonly (string | null)[]).includes(asked) ? (asked as Kind) : null;
   const [opened, setOpened] = useState(false);
   const open = opened || !!askedKind;
   const close = useCallback(() => {
     setOpened(false);
-    if (askedKind) router.replace(pathname);
-  }, [askedKind, router, pathname]);
+    if (askedKind) {
+      const next = new URLSearchParams(search.toString());
+      next.delete("add");
+      router.replace(pathname + (next.size ? "?" + next : ""), { scroll: false });
+    }
+  }, [askedKind, router, pathname, search]);
   const active = (href: string) => (href === "/m" ? pathname === "/m" : pathname.startsWith(href));
   // A client card preselects its client in the «+» sheet.
   const clientHere = /^\/m\/clients\/([0-9a-f-]{36})/.exec(pathname)?.[1] ?? "";
   return (
     <>
       {canEdit ? (
-        <button type="button" className="dm-fab" title="Magic Plus" aria-label="Добавить: задачу, встречу, заметку или клиента" onClick={() => setOpened(true)}><Plus /><Sparkles className="dm-spark" /></button>
+        <button type="button" className="dm-fab" title={LEADER_FOCUS ? "Новая задача" : "Magic Plus"} aria-label={LEADER_FOCUS ? "Новая задача" : "Добавить: задачу, встречу, заметку или клиента"} onClick={() => setOpened(true)}><Plus />{!LEADER_FOCUS && <Sparkles className="dm-spark" />}</button>
       ) : null}
       <nav className="dm-nav" aria-label="Разделы">
         <p className="dm-nav-brand">
           <LogoMark className="size-10" />
           <span>Рюрик<small>Руководитель</small></span>
         </p>
-        <div className="dm-nav-in">
-          {TABS.map((t) => (
+        <div className="dm-nav-in" data-focus={LEADER_FOCUS}>
+          {TABS.filter(t=>!LEADER_FOCUS || t.href==="/m" || t.href==="/m/tasks").map((t) => (
             <Link key={t.href} href={t.href} aria-current={active(t.href) ? "page" : undefined}>
               <t.icon />{t.label}
             </Link>
           ))}
         </div>
-        <div className="dm-nav-foot"><Link href="/dashboard">Полная версия Рюрика <ArrowUpRight aria-hidden /></Link></div>
+        {!LEADER_FOCUS && <div className="dm-nav-foot"><Link href="/dashboard">Полная версия Рюрика <ArrowUpRight aria-hidden /></Link></div>}
       </nav>
-      <Sheet open={open} title="Добавить" onClose={close}>
-        {open ? <AddForms first={askedKind ?? "magic"} meId={meId} users={users} clients={clients} clientHere={clientHere} onDone={close} /> : null}
+      <Sheet open={open} title={LEADER_FOCUS ? "Новая задача" : "Добавить"} onClose={close}>
+        {open && (LEADER_FOCUS
+          ? <TaskForm meId={meId} users={users} clients={clients} clientHere="" onDone={close}/>
+          : <AddForms first={askedKind ?? "magic"} meId={meId} users={users} clients={clients} clientHere={clientHere} onDone={close} />)}
       </Sheet>
     </>
   );

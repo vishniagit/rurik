@@ -24,7 +24,11 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <PageHeader title="Документы" description="Договоры, счета, сканы, фото и любые файлы — с поиском по тексту"
-        actions={<Link href="/documents/contracts" className="text-sm text-primary hover:underline">Договоры и сроки →</Link>} />
+        actions={<div className="flex flex-wrap gap-4 text-sm font-medium text-primary">
+          <Link href="/documents/register">Входящие и оплаты →</Link>
+          <Link href="/documents/register?view=review">На согласовании →</Link>
+          <Link href="/documents/contracts" className="hover:underline">Договоры и сроки →</Link>
+        </div>} />
       <DocumentsView
         docs={docs.map((d) => ({ ...d, createdAt: d.createdAt.toISOString() }))}
         folders={folders}

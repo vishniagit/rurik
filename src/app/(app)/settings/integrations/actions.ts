@@ -45,15 +45,20 @@ export async function saveTelegram(_: unknown, form: FormData): Promise<Integrat
   const current = await getSetting("telegram");
   const t = token ?? current.secret.token;
   if (!t) return { ok: false, fieldErrors: { token: "Вставьте токен бота" } };
+  const clients = await getSetting("clientBot");
+  if (t === clients.secret.token) return { ok: false, fieldErrors: { token: "Этот бот уже принимает обращения клиентов. Для сотрудников нужен отдельный бот." } };
   const r = await checkTelegram(t, proxyUrl);
+  if (!r.ok) return { ok: false, status: checkStatus(false, r.message + " Настройки не изменены.") };
   const status = checkStatus(r.ok, r.message);
   await setSetting(
     "telegram",
-    { proxyUrl: proxyUrl ?? "", lastCheck: status, ...(r.ok ? { botUsername: r.username, botName: r.name } : {}) },
+    { proxyUrl: proxyUrl ?? "", lastCheck: status, botUsername: r.username, botName: r.name },
     { token },
     me.id,
   );
   revalidatePath(PATH);
+  revalidatePath("/settings/telegram");
+  revalidatePath("/settings");
   return { ok: r.ok, status };
 }
 

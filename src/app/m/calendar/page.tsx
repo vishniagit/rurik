@@ -1,3 +1,5 @@
+import { LEADER_FOCUS } from "../mode";
+import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { calendarSync } from "@/db/schema";
@@ -17,6 +19,7 @@ export const metadata: Metadata = { title: "Календарь" };
 
 /** A week strip and the chosen day: meetings and consultations (mine or the team's) and tasks due that day. */
 export default async function CalendarPage({ searchParams }: PageProps<"/m/calendar">) {
+  if (LEADER_FOCUS) redirect("/m");
   const me = await requireUser();
   const [sync]=await db.select({last:calendarSync.lastSyncAt,error:calendarSync.lastError,enabled:calendarSync.enabled,url:calendarSync.calendarUrl})
     .from(calendarSync).where(eq(calendarSync.userId,me.id));

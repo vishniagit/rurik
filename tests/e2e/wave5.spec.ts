@@ -10,7 +10,7 @@ const AI = "http://127.0.0.1:3199";
 
 async function newClient(page: Page, name: string, fill?: (d: ReturnType<Page["getByRole"]>) => Promise<void>) {
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   const d = page.getByRole("dialog");
   await d.getByLabel("Название", { exact: true }).fill(name);
   await fill?.(d);

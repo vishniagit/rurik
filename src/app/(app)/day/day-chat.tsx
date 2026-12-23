@@ -12,7 +12,7 @@ import { Conversation, type VoicePhase } from "./conversation";
 import { AudioLines, CircleStop, Ear, Eraser } from "lucide-react";
 
 type Turn = { q:string; a:string };
-type Props = { plan:Plan; canEdit:boolean; voiceReady:boolean; admin:boolean; local?:boolean; clients?:{id:string;name:string}[] };
+type Props = { leader?:boolean; reviewCount?:number; plan:Plan; canEdit:boolean; voiceReady:boolean; admin:boolean; local?:boolean; clients?:{id:string;name:string}[] };
 type Result = {error?:string; text?:string; turns?:Turn[]; model?:string; drafts?:Draft[]; taskId?:string; action?:string};
 const labels:Record<VoicePhase,string>={starting:"Включаю микрофон",listening:"Слушаю",talking:"Слышу вас",recognizing:"Распознаю речь",thinking:"Обдумываю",speaking:"Отвечаю",off:"Начать разговор"};
 async function request(op:string,clientId:string,q?:string,signal?:AbortSignal):Promise<Result>{
@@ -22,7 +22,7 @@ async function request(op:string,clientId:string,q?:string,signal?:AbortSignal):
   return json;
 }
 
-export function DayChat({plan, canEdit, voiceReady, admin, local=false, clients=[]}:Props) {
+export function DayChat({leader=false, reviewCount=0, plan, canEdit, voiceReady, admin, local=false, clients=[]}:Props) {
   const { today,tasks,meetings,finished } = plan;
   const [history,setHistory] = useState<Turn[]>([]);
   const [pending,setPending] = useState<Proposal>();
@@ -336,7 +336,7 @@ export function DayChat({plan, canEdit, voiceReady, admin, local=false, clients=
           </fieldset>
         </form>}
         {notice && <p role="status" className="rd-notice">{notice}</p>}
-        {!pending && <div className="rd-quick">{["План на день","Что дальше?","Встречи","Итоги дня"].map(q=>
+        {!pending && <div className="rd-quick">{["План на день","Что дальше?",...(leader?[]:["Встречи"]),"Итоги дня"].map(q=>
           <button key={q} type="button" disabled={disabled} onClick={()=>send(q)}>{q}</button>)}</div>}
         <form className="rd-compose" onSubmit={e=>{e.preventDefault();if(!disabled)send(input);}}>
           <textarea aria-label="Сообщение Рюрику" placeholder={pending && pending.type!=="create" && pending.task.delegated?"Продиктуйте результат или причину…":"Спросите о плане или запишите дело…"} rows={2}
@@ -353,7 +353,10 @@ export function DayChat({plan, canEdit, voiceReady, admin, local=false, clients=
         <small className="rd-foot">{local?"Память ИИ · 20 обменов, 7 дней с последнего запроса.":"Диалог хранится до закрытия страницы."} Изменения — только после подтверждения.</small>
       </section>
       <aside className="rd-panel rd-agenda">
-        <header><h2>План на день</h2><Link href="/tasks">Все задачи<ChevronRight size={15}/></Link></header>
+        <header><h2>План на день</h2><Link href={leader?"/m/tasks":"/tasks"}>Все задачи<ChevronRight size={15}/></Link></header>
+        {leader && reviewCount>0 && <section aria-label="Главное">
+          <Link className="rd-return" href="/m/tasks?seg=delegated">Проверить выполненные поручения: {reviewCount}<ChevronRight size={15}/></Link>
+        </section>}
         <div className="rd-progress"><span>Выполнено сегодня</span><strong>{finished.length} из {total}</strong>
           <progress aria-label="Выполнено сегодня" value={finished.length} max={total||1}/></div>
         {tasks.length ? <ol>{tasks.map((t,i)=><li key={t.id}>
@@ -364,9 +367,11 @@ export function DayChat({plan, canEdit, voiceReady, admin, local=false, clients=
               <button type="button" disabled={!!pending||disabled} onClick={()=>respond("Перенести №"+(i+1),change("move",t))}><Clock3 size={14}/>На завтра</button></div>}
           </div></li>)}</ol> : <p className="rd-empty">На сегодня открытых задач нет.</p>}
         {finished.length>0 && <details><summary>Завершено · {finished.length}</summary>{finished.map((title,i)=><p key={i}>{title}</p>)}</details>}
+        {!leader && <>
         <header><h2><CalendarDays size={18}/>Встречи</h2><Link href={"/calendar?view=day&date="+today}>Календарь<ChevronRight size={15}/></Link></header>
         {meetings.length ? meetings.map(m=><div className="rd-event" key={m.id}><b>{m.time}</b>{m.title}</div>) : <p className="rd-empty">Встреч на сегодня нет.</p>}
-        {admin && <Link className="rd-return" href="/m">Кабинет руководителя<ChevronRight size={15}/></Link>}
+        </>}
+        {admin && !leader && <Link className="rd-return" href="/m">Кабинет руководителя<ChevronRight size={15}/></Link>}
       </aside>
     </div>
   </div>;

@@ -32,7 +32,8 @@ export const client = pgTable(
     registryStatus: text("registry_status"),
     registryCheckedAt: ts("registry_checked_at"),
     description: text("description"),
-    status: text("status").$type<"lead" | "active" | "paused" | "archived">().notNull().default("active"),
+    segment: text("segment").$type<"internal" | "external" | "unassigned">().notNull().default("unassigned"),
+    status: text("status").$type<"cold" | "lead" | "active" | "paused" | "archived">().notNull().default("active"),
     source: text("source"),
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
     /** Extra mail domains that belong to this client (auto-linking of email). */

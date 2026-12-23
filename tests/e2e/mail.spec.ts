@@ -20,7 +20,7 @@ test("mail: connect mailbox, receive, auto-link to client, attachment to documen
 
   // Client with a corporate domain → incoming mail links to it.
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   let dialog = page.getByRole("dialog");
   await dialog.getByLabel("Название", { exact: true }).fill("Ромашка Тест");
   await dialog.getByLabel("Почтовые домены клиента").fill("romashka-test.ru");

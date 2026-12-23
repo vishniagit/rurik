@@ -1,3 +1,4 @@
+import { LEADER_FOCUS } from "../../src/app/m/mode";
 import { createHmac } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { login, logout } from "./helpers";
@@ -29,13 +30,13 @@ test.describe("leader app, part 2", () => {
     await page.getByRole("button", { name: "Создать" }).click();
     await page.getByRole("button", { name: "Готово" }).click();
 
-    const fab = page.getByRole("button", { name: /^Добавить: задачу/ });
-    const addSheet = page.getByRole("dialog", { name: "Добавить" });
+    const fab = page.getByRole("button", { name: LEADER_FOCUS ? "Новая задача" : /^Добавить: задачу/ });
+    const addSheet = page.getByRole("dialog", { name: LEADER_FOCUS ? "Новая задача" : "Добавить" });
 
     // A task, then «Изменить»: new title, tomorrow at 10:30.
     await page.goto("/m/tasks");
     await fab.click();
-    await addSheet.getByRole("button", { name: "Задача", exact: true }).click();
+    if (!LEADER_FOCUS) await addSheet.getByRole("button", { name: "Задача", exact: true }).click();
     await addSheet.getByLabel("Что сделать").fill("Проверить отчёт сегодня");
     await addSheet.getByRole("button", { name: "Создать задачу" }).click();
     await expect(addSheet).toBeHidden();
@@ -62,7 +63,7 @@ test.describe("leader app, part 2", () => {
 
     // Delegated → «Я поручил», by person → «Напомнить» once an hour.
     await fab.click();
-    await addSheet.getByRole("button", { name: "Задача", exact: true }).click();
+    if (!LEADER_FOCUS) await addSheet.getByRole("button", { name: "Задача", exact: true }).click();
     await addSheet.getByLabel("Что сделать").fill("Собрать акты сверки");
     await addSheet.getByLabel("Кому").selectOption({ label: "Вера Напоминаева" });
     // A delegated task needs a deadline.
@@ -81,47 +82,59 @@ test.describe("leader app, part 2", () => {
     await sheet.getByRole("button", { name: "Напомнить: Вера Напоминаева" }).click();
     await expect(page.getByText("Уже напомнили — повторить можно через час")).toBeVisible();
 
-    // A meeting: its card moves it (same length) and deletes it.
-    await page.goto("/m/calendar");
-    await fab.click();
-    await addSheet.getByRole("button", { name: "Встреча", exact: true }).click();
-    await addSheet.getByLabel("Название").fill("Встреча для переноса");
-    await addSheet.getByLabel("Начало").fill("11:00");
-    await addSheet.getByLabel("Конец").fill("12:00");
-    await addSheet.getByRole("button", { name: "Добавить встречу" }).click();
-    await expect(addSheet).toBeHidden();
-    const ev = page.getByTestId("m-event-Встреча для переноса");
-    await ev.getByRole("button", { name: "Встреча для переноса" }).click();
-    sheet = page.getByRole("dialog", { name: "Встреча для переноса" });
-    await expect(sheet).toContainText("11:00–12:00");
-    await sheet.getByRole("button", { name: "Перенести" }).click();
-    sheet = page.getByRole("dialog", { name: "Перенести встречу" });
-    await sheet.getByLabel("Начало").fill("15:00");
-    await sheet.getByRole("button", { name: "Перенести" }).click();
-    await expect(page.getByText("Встреча перенесена")).toBeVisible();
-    await expect(ev).toContainText("15:00");
-    await expect(ev).toContainText("до 16:00");
-    await ev.getByRole("button", { name: "Встреча для переноса" }).click();
-    sheet = page.getByRole("dialog", { name: "Встреча для переноса" });
-    await sheet.getByRole("button", { name: "Удалить" }).click();
-    await sheet.getByRole("button", { name: "Удалить" }).click();
-    await expect(page.getByText("Событие удалено")).toBeVisible();
-    await expect(ev).toHaveCount(0);
+    if (LEADER_FOCUS) {
+      for (const kind of ["event", "note", "client", "magic"]) {
+        await page.goto("/m?add="+kind);
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("Мой день");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+      }
+      await page.goto("/m?add=task");
+      await expect(addSheet.getByLabel("Что сделать")).toBeVisible();
+      await addSheet.getByRole("button", { name: "Закрыть" }).click();
+      await expect(page).toHaveURL(/\/m$/);
+    } else {
+      // A meeting: its card moves it (same length) and deletes it.
+      await page.goto("/m/calendar");
+      await fab.click();
+      await addSheet.getByRole("button", { name: "Встреча", exact: true }).click();
+      await addSheet.getByLabel("Название").fill("Встреча для переноса");
+      await addSheet.getByLabel("Начало").fill("11:00");
+      await addSheet.getByLabel("Конец").fill("12:00");
+      await addSheet.getByRole("button", { name: "Добавить встречу" }).click();
+      await expect(addSheet).toBeHidden();
+      const ev = page.getByTestId("m-event-Встреча для переноса");
+      await ev.getByRole("button", { name: "Встреча для переноса" }).click();
+      sheet = page.getByRole("dialog", { name: "Встреча для переноса" });
+      await expect(sheet).toContainText("11:00–12:00");
+      await sheet.getByRole("button", { name: "Перенести" }).click();
+      sheet = page.getByRole("dialog", { name: "Перенести встречу" });
+      await sheet.getByLabel("Начало").fill("15:00");
+      await sheet.getByRole("button", { name: "Перенести" }).click();
+      await expect(page.getByText("Встреча перенесена")).toBeVisible();
+      await expect(ev).toContainText("15:00");
+      await expect(ev).toContainText("до 16:00");
+      await ev.getByRole("button", { name: "Встреча для переноса" }).click();
+      sheet = page.getByRole("dialog", { name: "Встреча для переноса" });
+      await sheet.getByRole("button", { name: "Удалить" }).click();
+      await sheet.getByRole("button", { name: "Удалить" }).click();
+      await expect(page.getByText("Событие удалено")).toBeVisible();
+      await expect(ev).toHaveCount(0);
 
-    // A new client in two fields — straight to its card.
-    await fab.click();
-    await addSheet.getByRole("button", { name: "Клиент", exact: true }).click();
-    await addSheet.getByLabel("Название").fill("ООО Мобильный Лид");
-    await addSheet.getByLabel("Телефон (необязательно)").fill("+7 900 111-22-33");
-    await addSheet.getByRole("button", { name: "Добавить клиента" }).click();
-    await expect(page).toHaveURL(/\/m\/clients\/[0-9a-f-]{36}$/);
-    await expect(page.getByRole("heading", { level: 1, name: "ООО Мобильный Лид" })).toBeVisible();
+      // A new client in two fields — straight to its card.
+      await fab.click();
+      await addSheet.getByRole("button", { name: "Клиент", exact: true }).click();
+      await addSheet.getByLabel("Название").fill("ООО Мобильный Лид");
+      await addSheet.getByLabel("Телефон (необязательно)").fill("+7 900 111-22-33");
+      await addSheet.getByRole("button", { name: "Добавить клиента" }).click();
+      await expect(page).toHaveURL(/\/m\/clients\/[0-9a-f-]{36}$/);
+      await expect(page.getByRole("heading", { level: 1, name: "ООО Мобильный Лид" })).toBeVisible();
 
-    // Shortcuts of the installed app open the right form; the manifest is the leader app's and needs no session.
-    await page.goto("/m?add=event");
-    await expect(addSheet.getByRole("button", { name: "Встреча", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await addSheet.getByRole("button", { name: "Закрыть" }).click();
-    await expect(page).toHaveURL(/\/m$/);
+      // Shortcuts of the installed app open the right form; the manifest is the leader app's and needs no session.
+      await page.goto("/m?add=event");
+      await expect(addSheet.getByRole("button", { name: "Встреча", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await addSheet.getByRole("button", { name: "Закрыть" }).click();
+      await expect(page).toHaveURL(/\/m$/);
+    }
     await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", "/leader.webmanifest");
     const manifest = await (await request.get("/leader.webmanifest", { headers: { cookie: "" } })).json();
     expect(manifest.start_url).toBe("/m");
@@ -129,7 +142,8 @@ test.describe("leader app, part 2", () => {
     // On a computer it is a site: sections in a rail on the left, the full version one click away.
     await page.setViewportSize({ width: 1280, height: 800 });
     const nav = page.getByRole("navigation", { name: "Разделы" });
-    await expect(nav.getByRole("link", { name: "Полная версия Рюрика" })).toBeVisible();
+    if (LEADER_FOCUS) await expect(nav.getByRole("link")).toHaveText(["Мой день", "Задачи"]);
+    else await expect(nav.getByRole("link", { name: "Полная версия Рюрика" })).toBeVisible();
     const box = await nav.boundingBox();
     expect(box?.x).toBe(0);
     expect(box?.width).toBe(240);
@@ -160,17 +174,21 @@ test.describe("leader app, part 2", () => {
     const data = initData(CHAT);
     await page.goto(launchUrl(data));
     await expect(page).toHaveURL(/\/m$/, { timeout: 20_000 });
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("Админ");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(LEADER_FOCUS ? "Мой день" : "Админ");
     const events = async () => (await page.evaluate(() => (window as unknown as { __tg: [string, string][] }).__tg)).map(([t, d]) => `${t} ${d}`);
     await expect.poll(events).toContain("web_app_ready {}");
     await expect.poll(events).toContain('web_app_setup_back_button {"is_visible":false}');
-    // Inner screens get Telegram's «Назад», and it goes back.
-    await page.getByRole("navigation", { name: "Разделы" }).getByRole("link", { name: "Клиенты" }).click();
-    await page.locator('a[href^="/m/clients/"]').first().click();
-    await expect.poll(events).toContain('web_app_setup_back_button {"is_visible":true}');
-    await page.evaluate(() => (window as unknown as { Telegram: { WebView: { receiveEvent: (t: string, d: unknown) => void } } }).Telegram.WebView.receiveEvent("back_button_pressed", null));
-    await expect(page).toHaveURL(/\/m\/clients$/);
-
+    if (LEADER_FOCUS) {
+      await page.getByRole("navigation", { name: "Разделы" }).getByRole("link", { name: "Задачи" }).click();
+      await expect(page).toHaveURL(/\/m\/tasks$/);
+    } else {
+      // Inner screens get Telegram's «Назад», and it goes back.
+      await page.getByRole("navigation", { name: "Разделы" }).getByRole("link", { name: "Клиенты" }).click();
+      await page.locator('a[href^="/m/clients/"]').first().click();
+      await expect.poll(events).toContain('web_app_setup_back_button {"is_visible":true}');
+      await page.evaluate(() => (window as unknown as { Telegram: { WebView: { receiveEvent: (t: string, d: unknown) => void } } }).Telegram.WebView.receiveEvent("back_button_pressed", null));
+      await expect(page).toHaveURL(/\/m\/clients$/);
+    }
     // The same launch data again: refused (each works once) — the password form stays.
     await logout(page);
     await page.goto(launchUrl(data));

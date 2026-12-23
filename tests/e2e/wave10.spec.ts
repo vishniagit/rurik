@@ -92,7 +92,7 @@ test("calendar: drag on empty time creates an event with that range; drag moves 
 test("client card: «Сейчас по клиенту» shows the latest contact and the next step; the feed filters by kind", async ({ page }) => {
   await login(page);
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Название", { exact: true }).fill("ООО Сводка Клиента");
   await dialog.getByRole("button", { name: "Создать" }).click();
@@ -112,7 +112,7 @@ test("client card: «Сейчас по клиенту» shows the latest contact
 test("deals board: a moved deal can be put back with «Вернуть»", async ({ page }) => {
   await login(page);
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   const cd = page.getByRole("dialog");
   await cd.getByLabel("Название", { exact: true }).fill("ООО Туда-Обратно");
   await cd.getByRole("button", { name: "Создать" }).click();

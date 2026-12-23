@@ -1,6 +1,7 @@
 "use client";
 
 import { useTransition } from "react";
+import Link from "next/link";
 import { useFormAction } from "@/hooks/use-form-action";
 import { Bot, Building2, ExternalLink, MessagesSquare, Globe, Loader2, Lock, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -141,15 +142,14 @@ export function TelegramCard({ proxyUrl, maskedToken, botUsername, status }: {
   const err = state?.fieldErrors;
   const shown = state?.status ?? status;
   return (
-    <Card>
+    <Card id="telegram-team" className="scroll-mt-24">
       <CardHead icon={Bot} title="Telegram-бот" configured={!!maskedToken} status={shown}
-        description="Присылает уведомления и принимает от сотрудников информацию по клиентам: текст, голосовые, фото, документы." />
+        description="Для сотрудников. Задачи, уведомления и сбор сообщений из выбранных групп." />
       <form onSubmit={action}>
         <CardContent className="grid gap-5">
           <Steps>
-            <li>Откройте <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a> в Telegram и отправьте <b>/newbot</b>.</li>
-            <li>Придумайте имя (например, «Рюрик») и адрес бота — он должен заканчиваться на <b>bot</b>.</li>
-            <li>BotFather пришлёт токен вида <b>123456789:AA…</b> — вставьте его ниже.</li>
+            <li>В <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a> откройте <b>/mybots</b> и выберите бота сотрудников. Создать нового можно командой <b>/newbot</b>.</li>
+            <li>Скопируйте API Token в поле ниже и нажмите «Сохранить и проверить». При ошибке прежнее подключение сохранится.</li>
           </Steps>
           <FieldGroup>
             <Field>
@@ -166,7 +166,9 @@ export function TelegramCard({ proxyUrl, maskedToken, botUsername, status }: {
           <StatusLine status={shown} />
           {botUsername ? (
             <p className="text-sm text-muted-foreground">
-              Привязка сотрудников к боту и уведомления появятся на этапе 5 — каждый подключит свой Telegram в профиле.
+              Каждый сотрудник подключает Telegram <Link href="/settings" className="underline">в своём профиле</Link>.
+              {" "}Администратор выбирает <Link href="/settings/telegram" className="underline">группы и права на переписку</Link>.
+              {" "}Проверить задачи можно командой <code>/today</code>.
             </p>
           ) : null}
         </CardContent>

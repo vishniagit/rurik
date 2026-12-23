@@ -22,7 +22,7 @@ test("delegated task: needs a deadline, «Принял», postponed with a reaso
   await login(page);
   const irina = await addUser(page, "Ирина Исполнительная");
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   await page.getByRole("dialog").getByLabel("Название", { exact: true }).fill("ООО Итоговая Сверка");
   await page.getByRole("dialog").getByRole("button", { name: "Создать" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "ООО Итоговая Сверка" })).toBeVisible();

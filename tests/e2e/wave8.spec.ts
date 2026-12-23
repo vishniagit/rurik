@@ -8,7 +8,7 @@ const MOVED = "/srv/ryurik/storage-e2e";
 
 async function newClient(page: Page, name: string, inn?: string) {
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   const d = page.getByRole("dialog");
   await d.getByLabel("Название", { exact: true }).fill(name);
   if (inn) await d.getByLabel("ИНН").fill(inn);

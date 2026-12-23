@@ -1,18 +1,19 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, asc, eq, isNull, max, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, max, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { activity, client, contact, deal, note, pipelineStage, task } from "@/db/schema";
 import { requireRole, requireUser, requireWriter } from "@/lib/auth/session";
 import {
-  clientFormSchema, contactFormSchema, dealFormSchema, moscowToUtc, noteFormSchema, stageFormSchema, taskFormSchema,
+  clientFormSchema, contactFormSchema, dealFormSchema, moscowToUtc, noteFormSchema, stageFormSchema, taskFormSchema, transferSchema,
 } from "@/lib/validation/crm";
 import { toFieldErrors, type FieldErrors } from "@/lib/validation/users";
 import { audit, logActivity } from "@/server/activity";
 import { escHtml } from "@/lib/html";
-import { clientInScope, dealInScope, taskInScope } from "@/server/scope";
+import { clientInScope, clientVisible, dealInScope, ownerScope, taskInScope } from "@/server/scope";
 import { readCustom } from "@/server/custom-fields";
+import { SEGMENTS } from "@/lib/crm/constants";
 
 export type CrmResult<T = undefined> = {
   ok: boolean; error?: string; fieldErrors?: FieldErrors; message?: string; data?: T;
@@ -25,12 +26,49 @@ export type CrmResult<T = undefined> = {
 const fe = (e: import("zod").ZodError) => ({ ok: false, fieldErrors: toFieldErrors(e) }) as const;
 const revalidateCrm = (clientId?: string | null) => {
   revalidatePath("/clients");
+  revalidatePath("/m/clients");
+  revalidatePath("/documents/register");
+  revalidatePath("/m/documents");
+  if (clientId) revalidatePath(`/m/clients/${clientId}`);
   revalidatePath("/deals", "layout");
   revalidatePath("/tasks");
   if (clientId) revalidatePath(`/clients/${clientId}`);
 };
 
 // ---------------- Clients ----------------
+export async function transferParties(input:unknown):Promise<CrmResult> {
+  const me=await requireWriter();
+  const parsed=transferSchema.safeParse(input);
+  if(!parsed.success) return {ok:false,error:"Проверьте выбранные карточки и группу"};
+  const {rows,destination,activate}=parsed.data;
+  const scope=await ownerScope(me);
+  const expected=new Map(rows.map(row=>[row.id,row]));
+  const result=await db.transaction(async tx=>{
+    const found: typeof rows = await tx.select({id:client.id,segment:client.segment,status:client.status}).from(client)
+      .where(and(inArray(client.id,rows.map(r=>r.id)),isNull(client.deletedAt),clientVisible(scope)))
+      .orderBy(asc(client.id)).for("update");
+    if(found.length!==rows.length || found.some(r=>expected.get(r.id)?.segment!==r.segment || expected.get(r.id)?.status!==r.status))
+      return {ok:false,error:"Одна из карточек изменилась или недоступна. Обновите список. Изменения не внесены."};
+    const changed=found.filter(r=>activate || r.segment!==destination);
+    if(!changed.length) return {ok:true,message:"Карточки уже в этой группе"};
+    await tx.update(client).set({segment:destination,lastActivityAt:new Date(),...(activate?{status:"lead" as const}:{})})
+      .where(inArray(client.id,changed.map(r=>r.id)));
+    await tx.insert(activity).values(changed.map(r=>({
+      clientId:r.id,actorId:me.id,type:"client_updated",
+      summary:(activate?"Лид взят в работу. ":"")+SEGMENTS[r.segment]+" → "+SEGMENTS[destination],
+      meta:{from:r.segment,to:destination,activated:activate},
+    })));
+    return {ok:true,message:"Обновлено карточек — "+changed.length};
+  });
+  if(result.ok) {
+    revalidatePath("/clients","layout");
+    revalidatePath("/documents/register");
+    revalidatePath("/dashboard");
+    revalidatePath("/m","layout");
+  }
+  return result;
+}
+
 export async function saveClient(id: string | null, form: FormData): Promise<CrmResult<{ id: string }>> {
   const me = await requireWriter();
   if (id && !(await clientInScope(me, id))) return { ok: false, error: "Нет доступа к этому клиенту" };
@@ -46,7 +84,7 @@ export async function saveClient(id: string | null, form: FormData): Promise<Crm
   const custom = await readCustom("client", form, current?.custom ?? {});
   if (Object.keys(custom.errors).length) return { ok: false, fieldErrors: custom.errors };
   const values = {
-    custom: custom.values,
+    custom: custom.values, segment: d.segment,
     kind: d.kind, name: d.name, legalName: d.legalName ?? null, inn: d.inn ?? null, kpp: d.kpp ?? null, ogrn: d.ogrn ?? null,
     phone: d.phone ?? null, email: d.email ?? null, website: d.website ?? null, address: d.address ?? null,
     description: d.description ?? null, status: d.status, source: d.source ?? null, tags: d.tags, emailDomains: d.emailDomains,
@@ -62,9 +100,9 @@ export async function saveClient(id: string | null, form: FormData): Promise<Crm
     clientId = row.id;
     await logActivity({ clientId, type: "client_created", summary: d.name, actorId: me.id });
     const { emitEvent } = await import("@/server/automations/emit");
-    await emitEvent("client.created", { clientId: clientId! });
+    if (d.status !== "cold") await emitEvent("client.created", { clientId: clientId! });
   }
-  if (d.inn && (!id || before?.inn !== d.inn)) {
+  if (d.status !== "cold" && d.inn && (!id || before?.inn !== d.inn)) {
     const { getSetting } = await import("@/lib/settings/store");
     if ((await getSetting("dadata")).value.autoEnrich) {
       const { enrichClientInternal } = await import("@/server/registry");
@@ -84,11 +122,12 @@ export async function deleteClient(id: string): Promise<CrmResult> {
   return { ok: true, message: "Клиент удалён" };
 }
 
-export async function setClientStatus(id: string, status: "lead" | "active" | "paused" | "archived"): Promise<CrmResult> {
+export async function setClientStatus(id: string, status: "cold" | "lead" | "active" | "paused" | "archived"): Promise<CrmResult> {
   const me = await requireWriter();
+  if (!clientFormSchema.shape.status.safeParse(status).success) return { ok: false, error: "Неизвестный статус" };
   if (!(await clientInScope(me, id))) return { ok: false, error: "Нет доступа к этому клиенту" };
   await db.update(client).set({ status }).where(eq(client.id, id));
-  await logActivity({ clientId: id, type: "client_updated", summary: `Статус: ${{ lead: "потенциальный", active: "активный", paused: "на паузе", archived: "в архиве" }[status]}`, actorId: me.id });
+  await logActivity({ clientId: id, type: "client_updated", summary: `Статус: ${{ cold: "холодный лид", lead: "потенциальный", active: "активный", paused: "на паузе", archived: "в архиве" }[status]}`, actorId: me.id });
   revalidateCrm(id);
   return { ok: true };
 }
@@ -387,7 +426,6 @@ export async function quickTask(text: string): Promise<CrmResult> {
   const clean = text.trim();
   if (clean.length < 2 || clean.length > 300) return { ok: false, error: "Напишите, что сделать" };
   const { createTaskFromText } = await import("@/server/tasks");
-  const { ownerScope } = await import("@/server/scope");
   const r = await createTaskFromText(me.id, clean, { scopeOwner: await ownerScope(me) });
   revalidateCrm(r.task.clientId);
   const when = r.parsed.date ? ` на ${r.parsed.date.split("-").reverse().join(".")}${r.parsed.time ? ` в ${r.parsed.time}` : ""}` : "";

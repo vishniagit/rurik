@@ -14,7 +14,7 @@ test("dashboard shows tiles and links into sections", async ({ page }) => {
 test("deal page links tasks, notes and documents to the deal", async ({ page }) => {
   await login(page);
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   await page.getByRole("dialog").getByLabel("Название", { exact: true }).fill("Деловой Клиент");
   await page.getByRole("dialog").getByRole("button", { name: "Создать" }).click();
   await page.getByRole("button", { name: "Сделка", exact: true }).click();

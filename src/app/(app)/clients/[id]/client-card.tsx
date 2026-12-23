@@ -18,6 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ClientStatusBadge, StageBadge, Tag } from "@/components/crm/badges";
 import { ClientFormDialog, type ClientInitial } from "@/components/crm/client-form";
+import { SEGMENTS } from "@/lib/crm/constants";
 import { DealFormDialog, type DealInitial } from "@/components/crm/deal-form";
 import { FormDialog } from "@/components/crm/form-dialog";
 import { TextField } from "@/components/crm/fields";
@@ -82,7 +83,8 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <div className="flex flex-col gap-4">
-        <Link href="/clients" className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />Клиенты</Link>
+        <Link href={client.status==="cold" ? "/clients?status=cold" : "/clients?segment="+(client.segment ?? "unassigned")+(client.status==="archived" ? "&status=archived" : "")}
+          className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />Контрагенты</Link>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
           <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
             {client.kind === "company" ? <Building2 className="size-6" /> : <UserRound className="size-6" />}
@@ -90,6 +92,12 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{client.name}</h1>
+              <span className="rounded-lg bg-muted px-2 py-1 text-xs">{SEGMENTS[client.segment ?? "unassigned"]}</span>
+              {client.status === "cold" && me.role !== "observer" && <Button size="sm" onClick={()=>start(async()=>{
+                const result=await setClientStatus(client.id,"lead");
+                if(!result.ok) toast.error(result.error ?? "Не удалось изменить статус");
+                else router.refresh();
+              })}>Взять в работу</Button>}
               {registry.status && registry.status !== "ACTIVE" ? (
                 <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive" data-testid="registry-status">
                   {PARTY_STATUS_LABELS[registry.status] ?? registry.status}
@@ -146,6 +154,9 @@ export function ClientCard({ folderId, me, client, contacts, deals, tasks, notes
 
       {snapshot}
 
+      <Link className="inline-flex items-center gap-2 rounded-xl border bg-card px-4 py-3 text-sm font-medium text-primary hover:bg-muted" href={`/documents/register?client=${client.id}`}>
+        <FileText size={17}/>Входящие, папки и график оплат →
+      </Link>
       <div className="grid gap-5 lg:grid-cols-[1fr_20rem]">
         <Tabs defaultValue="feed" className="min-w-0">
           <TabsList className="w-full justify-start overflow-x-auto sm:w-fit">

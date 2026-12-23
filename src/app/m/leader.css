@@ -301,6 +301,9 @@ textarea.dm-input { min-height: 96px; resize: vertical; }
 @media(max-width:959px){
  .dm-nav-in { grid-template-columns:1fr 1fr 64px 1fr 1fr; }
  .dm-nav-in a:nth-child(3){grid-column:4}
+ .dm-nav-in[data-focus=true] {grid-template-columns:1fr 76px 1fr}
+ .dm-nav-in[data-focus=true] a:last-child {grid-column:3}
+ .dm-nav-in[data-focus=true] a {font-size:13px}
  .dm-fab { right:calc(50% - 27px); bottom:calc(9px + env(safe-area-inset-bottom)); width:54px; height:54px; border-radius:19px; }
  .dm-nav a { font-size:11px; }
 }
@@ -332,6 +335,8 @@ textarea.dm-input { min-height: 96px; resize: vertical; }
 .dm-note.dm-instruction { color:var(--dm-muted); font-size:13px; line-height:19px; }
 .dm-fab:active { transform:scale(.94); }
 @media(min-width:960px){.dm-fab {right:16px;bottom:16px}}
+.dm-day-workspace {box-sizing:border-box;width:100%;max-width:1232px;margin:0 auto;padding:clamp(12px,2.4vw,36px) clamp(10px,2vw,32px) calc(var(--dm-nav-h) + 96px + env(safe-area-inset-bottom))}
+@media(min-width:960px) and (max-width:1280px){.dm-day-workspace .rd-layout{grid-template-columns:minmax(0,1fr)}}
 .dm-person-summary { display:flex; flex-wrap:wrap; gap:12px; padding:10px 16px; font-size:13px; color:var(--dm-muted); background:var(--dm-accent-soft); }
 
 /* Быстрая запись и последние договорённости */

@@ -75,6 +75,7 @@ export const billingDoc = pgTable(
     clientId: uuid("client_id").notNull().references(() => client.id, { onDelete: "cascade" }),
     dealId: uuid("deal_id").references(() => deal.id, { onDelete: "set null" }),
     basedOnId: uuid("based_on_id"),
+    filing: jsonb("filing").$type<import("../../lib/crm/filing").Filing>(),
     status: text("status").$type<BillingStatus>().notNull().default("draft"),
     currency: text("currency").notNull().default("RUB"),
     lines: jsonb("lines").$type<BillingLine[]>().notNull().default([]),

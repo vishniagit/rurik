@@ -4,7 +4,7 @@ import { login, settle, SHOTS } from "./helpers";
 
 async function createClient(page: Page, name: string, inn?: string) {
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Название", { exact: true }).fill(name);
   if (inn) await dialog.getByLabel("ИНН").fill(inn);
@@ -45,7 +45,7 @@ test("client card: create, note, contact, task, duplicate INN guard", async ({ p
 
   // Same INN is refused.
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   dialog = page.getByRole("dialog");
   await dialog.getByLabel("Название", { exact: true }).fill("Ромашка-дубль");
   await dialog.getByLabel("ИНН").fill("7701234567");

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FieldGroup } from "@/components/ui/field";
-import { CLIENT_STATUSES } from "@/lib/crm/constants";
+import { CLIENT_STATUSES, SEGMENTS, type Segment } from "@/lib/crm/constants";
 import { saveClient } from "@/server/crm-actions";
 import { FormDialog } from "./form-dialog";
 import { SelectField, TextField } from "./fields";
@@ -12,12 +12,14 @@ import { CustomInputs } from "./custom-inputs";
 import { DuplicateHint } from "./duplicate-hint";
 
 export type ClientInitial = {
+  segment?: Segment;
   id: string; kind: "company" | "person"; name: string; legalName: string | null; inn: string | null; kpp: string | null; ogrn: string | null;
   phone: string | null; email: string | null; website: string | null; address: string | null; description: string | null;
   status: keyof typeof CLIENT_STATUSES; source: string | null; tags: string[]; emailDomains: string[]; ownerId: string | null;
 };
 
-export function ClientFormDialog({ open, onOpenChange, initial, users, sources, canLookup = false }: {
+export function ClientFormDialog({ open, onOpenChange, initial, users, sources, canLookup = false, segment, cold }: {
+  segment?: Segment; cold?: boolean;
   open: boolean; onOpenChange: (o: boolean) => void; initial?: ClientInitial | null;
   users: { id: string; name: string }[]; sources: string[]; canLookup?: boolean;
 }) {
@@ -27,7 +29,7 @@ export function ClientFormDialog({ open, onOpenChange, initial, users, sources, 
   return (
     <FormDialog
       wide open={open} onOpenChange={onOpenChange}
-      title={initial ? "Изменить клиента" : "Новый клиент"}
+      title={initial ? "Изменить клиента" : cold ? "Новый холодный лид" : "Новый клиент"}
       submitLabel={initial ? "Сохранить" : "Создать"}
       onSubmit={(fd) => saveClient(initial?.id ?? null, fd)}
       onDone={(r) => { if (!initial && r.data) router.push(`/clients/${r.data.id}`); else router.refresh(); }}
@@ -44,6 +46,10 @@ export function ClientFormDialog({ open, onOpenChange, initial, users, sources, 
             ))}
           </div>
           <TextField className="sm:col-span-2" name="name" label={company ? "Название" : "Имя"} defaultValue={initial?.name} error={e.name} required autoFocus />
+          <SelectField name="segment" label="Группа контрагента" defaultValue={initial?.segment ?? segment ?? "unassigned"}
+            options={Object.entries(SEGMENTS).map(([value,label]) => ({ value, label }))} />
+          <SelectField name="status" label="Статус" defaultValue={initial?.status ?? (cold ? "cold" : "active")}
+            options={Object.entries(CLIENT_STATUSES).map(([v, s]) => ({ value: v, label: s.label }))} />
           <DuplicateHint exceptId={initial?.id ?? null} />
           {company ? <TextField className="sm:col-span-2" name="legalName" label="Юридическое название" defaultValue={initial?.legalName ?? ""} placeholder="ООО «…»" error={e.legalName} /> : null}
           <div className="grid gap-2">
@@ -56,8 +62,6 @@ export function ClientFormDialog({ open, onOpenChange, initial, users, sources, 
           <TextField name="email" label="Email" type="email" defaultValue={initial?.email ?? ""} error={e.email} />
           <TextField name="website" label="Сайт" defaultValue={initial?.website ?? ""} error={e.website} />
           <TextField className="sm:col-span-2" name="address" label="Адрес" defaultValue={initial?.address ?? ""} error={e.address} />
-          <SelectField name="status" label="Статус" defaultValue={initial?.status ?? "active"}
-            options={Object.entries(CLIENT_STATUSES).map(([v, s]) => ({ value: v, label: s.label }))} />
           <SelectField name="ownerId" label="Ответственный" defaultValue={initial?.ownerId ?? "none"}
             options={[{ value: "none", label: initial ? "Не назначен" : "Я" }, ...users.map((u) => ({ value: u.id, label: u.name }))]} />
           <SelectField name="source" label="Источник" defaultValue={initial?.source ?? undefined} placeholder="Не указан"

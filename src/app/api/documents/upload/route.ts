@@ -40,6 +40,9 @@ export async function POST(req: Request) {
     target.clientId = c.c.clientId;
     target.dealId = c.c.dealId;
   }
+  if (folderClient && target.clientId && target.clientId !== folderClient) {
+    return NextResponse.json({ error: "Выберите папку этого контрагента" }, { status: 400 });
+  }
   target.clientId ??= folderClient;
   if ((target.documentId && !(await documentInScope(me, target.documentId))) || !(await clientInScope(me, target.clientId)) || !(await dealInScope(me, target.dealId))) {
     return NextResponse.json({ error: "Нет доступа" }, { status: 403 });

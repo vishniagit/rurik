@@ -2,19 +2,20 @@ import "server-only";
 import { overdueTask } from "./task-deadline";
 import { and, asc, desc, eq, ilike, inArray, isNull, gte, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
+import type { ClientStatus, Segment } from "@/lib/crm/constants";
 
 /** Lists show at most this many rows; the query takes one more to know that more exist. */
 export const LIST_LIMIT = 500;
 import { activity, client, contact, deal, dictionaryItem, note, pipelineStage, task, user } from "@/db/schema";
 import { taskVisible, taskVisibleRaw } from "@/server/task-visible";
 
-export type ClientFilters = { q?: string; status?: string; owner?: string; tag?: string; sort?: "recent" | "name" | "created" };
+export type ClientFilters = { q?: string; segment?: Segment; status?: string; owner?: string; tag?: string; sort?: "recent" | "name" | "created" };
 
 function escapeLike(s: string) {
   return s.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
-export async function listClients(f: ClientFilters, meId: string, scopeOwner: string | null = null) {
+function directoryConditions(f: ClientFilters, meId: string, scopeOwner: string | null) {
   const where: SQL[] = [isNull(client.deletedAt)];
   if (scopeOwner) where.push(eq(client.ownerId, scopeOwner));
   if (f.q) {
@@ -29,11 +30,30 @@ export async function listClients(f: ClientFilters, meId: string, scopeOwner: st
       )!,
     );
   }
-  if (f.status && f.status !== "all") where.push(eq(client.status, f.status as "active"));
-  else where.push(sql`${client.status} <> 'archived'`);
   if (f.owner === "me") where.push(eq(client.ownerId, meId));
   else if (f.owner && f.owner !== "all") where.push(eq(client.ownerId, f.owner));
   if (f.tag) where.push(sql`${f.tag} = any(${client.tags})`);
+  return where;
+}
+
+export async function directoryCounts(f: ClientFilters, meId: string, owner: string | null) {
+  const rows: {segment: Segment; status: ClientStatus; n: number}[] = await db.select({segment:client.segment, status:client.status, n:sql<number>`count(*)::int`})
+    .from(client).where(and(...directoryConditions(f,meId,owner))).groupBy(client.segment,client.status);
+  const counts = { all:0, internal:0, external:0, unassigned:0, cold:0 };
+  const status = f.status==="cold" || f.status==="all" ? undefined : f.status;
+  for (const row of rows) {
+    if (row.status==="cold") { counts.cold+=row.n; continue; }
+    if (row.status!=="archived") counts.all+=row.n;
+    if (status ? row.status===status : row.status!=="archived") counts[row.segment]+=row.n;
+  }
+  return counts;
+}
+
+export async function listClients(f: ClientFilters, meId: string, scopeOwner: string | null = null) {
+  const where=directoryConditions(f,meId,scopeOwner);
+  if (f.segment) where.push(eq(client.segment, f.segment));
+  if (f.status && f.status !== "all") where.push(eq(client.status, f.status as "active"));
+  else where.push(sql`${client.status} not in ('archived', 'cold')`);
 
   const order =
     f.sort === "name" ? [asc(client.name)] : f.sort === "created" ? [desc(client.createdAt)] : [desc(sql`coalesce(${client.lastActivityAt}, ${client.createdAt})`)];
@@ -41,7 +61,7 @@ export async function listClients(f: ClientFilters, meId: string, scopeOwner: st
   return db
     .select({
       id: client.id, kind: client.kind, name: client.name, inn: client.inn, phone: client.phone, email: client.email,
-      status: client.status, tags: client.tags, ownerId: client.ownerId, ownerName: user.name,
+      segment: client.segment, status: client.status, tags: client.tags, ownerId: client.ownerId, ownerName: user.name,
       lastActivityAt: client.lastActivityAt, createdAt: client.createdAt,
       openDeals: sql<number>`(select count(*)::int from ${deal} d join ${pipelineStage} s on s.id = d.stage_id where d.client_id = ${client.id} and d.deleted_at is null and s.kind = 'open')`,
       openTasks: sql<number>`(select count(*)::int from ${task} t where t.client_id = ${client.id} and t.status = 'open' and ${taskVisibleRaw(meId)})`,
@@ -164,7 +184,7 @@ export async function clientOptions(ids?: string[]) {
   return db
     .select({ id: client.id, name: client.name })
     .from(client)
-    .where(and(isNull(client.deletedAt), ids ? inArray(client.id, ids) : undefined, scope ? eq(client.ownerId, scope.owner) : undefined))
+    .where(and(isNull(client.deletedAt), ids ? inArray(client.id, ids) : sql`${client.status} <> 'cold'`, scope ? eq(client.ownerId, scope.owner) : undefined))
     .orderBy(asc(client.name))
     .limit(2000);
 }

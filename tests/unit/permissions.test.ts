@@ -30,7 +30,8 @@ describe("navigation", () => {
   });
   it("matches nested paths to their section", () => {
     expect(findNavItem("/settings/users")?.title).toBe("Настройки");
-    expect(findNavItem("/clients/123")?.title).toBe("Клиенты");
+    expect(findNavItem("/clients/123")?.title).toBe("Контрагенты");
+    expect(findNavItem("/documents/register")?.title).toBe("Документы");
     expect(findNavItem("/nope")).toBeUndefined();
   });
 });

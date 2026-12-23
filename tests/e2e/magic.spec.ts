@@ -1,7 +1,10 @@
+import { LEADER_FOCUS } from "../../src/app/m/mode";
 import { expect, test } from "@playwright/test";
 import { login } from "./helpers";
 
 test.use({ viewport: { width: 360, height: 800 }, hasTouch: true });
+test.skip(LEADER_FOCUS, "Расширенные разделы руководителя временно отключены");
+
 test("Magic Plus drafts require confirmation, support edits and flag calendar conflicts", async ({ page }) => {
   await login(page);
   await page.goto("/m");

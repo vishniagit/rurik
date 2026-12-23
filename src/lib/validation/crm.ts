@@ -29,13 +29,22 @@ export const clientFormSchema = z.object({
   website: opt(200),
   address: opt(500),
   description: opt(5000),
-  status: z.enum(["lead", "active", "paused", "archived"]),
+  segment: z.enum(["internal", "external", "unassigned"]).optional(),
+  status: z.enum(["cold", "lead", "active", "paused", "archived"]),
   source: opt(100),
   tags: tagList,
   emailDomains: list,
   ownerId: z.preprocess((v) => (v === "" || v === "none" ? undefined : v), z.string().optional()),
 });
 export type ClientForm = z.infer<typeof clientFormSchema>;
+
+const group = z.enum(["internal","external","unassigned"]);
+export const transferSchema = z.object({
+  rows: z.array(z.object({id:z.uuid().toLowerCase(),segment:group,status:clientFormSchema.shape.status})).min(1).max(500),
+  destination: group,
+  activate: z.boolean(),
+}).refine(v=>new Set(v.rows.map(r=>r.id)).size===v.rows.length)
+  .refine(v=>!v.activate || (v.destination!=="unassigned" && v.rows.every(r=>r.status==="cold")));
 
 export const contactFormSchema = z.object({
   name: z.string().trim().min(1, "Укажите имя").max(200),

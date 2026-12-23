@@ -1,13 +1,16 @@
+import { LEADER_FOCUS } from "../../src/app/m/mode";
 import { expect, test } from "@playwright/test";
 import { login } from "./helpers";
 
 test.use({ viewport: { width: 360, height: 800 }, hasTouch: true });
 
+test.skip(LEADER_FOCUS, "Расширенные разделы руководителя временно отключены");
+
 test("leader records a client fact and a dated next step from home", async ({ page }) => {
   const name = `Линия ${Date.now()}`;
   await login(page);
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Название", { exact: true }).fill(name);
   await dialog.getByRole("button", { name: "Создать" }).click();

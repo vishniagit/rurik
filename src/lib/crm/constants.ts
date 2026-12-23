@@ -1,4 +1,11 @@
+export const SEGMENTS = { internal: "Внутренние", external: "Внешние", unassigned: "Не распределены" } as const;
+export type Segment = keyof typeof SEGMENTS;
+export function parseSegment(v: unknown): Segment | undefined {
+  return v === "internal" || v === "external" || v === "unassigned" ? v : undefined;
+}
+
 export const CLIENT_STATUSES = {
+  cold: { label: "Холодный лид", tone: "muted" },
   lead: { label: "Потенциальный", tone: "info" },
   active: { label: "Активный", tone: "success" },
   paused: { label: "На паузе", tone: "warning" },

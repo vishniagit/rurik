@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LEADER_FOCUS } from "./mode";
 import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState, useTransition } from "react";
 import { Bell, Check, Flag, Hourglass, Lock, Pencil, Trash2 } from "lucide-react";
@@ -150,7 +151,7 @@ export function TaskRow({ t, canEdit }: { t: MTask; canEdit: boolean }) {
                 </div>
               </>
             ) : null}
-            {t.clientId ? <Link className="dm-button" href={`/m/clients/${t.clientId}`} onClick={close}>Открыть клиента</Link> : null}
+            {!LEADER_FOCUS && t.clientId ? <Link className="dm-button" href={`/m/clients/${t.clientId}`} onClick={close}>Открыть клиента</Link> : null}
           </>
         )}
       </Sheet>

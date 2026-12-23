@@ -10,7 +10,7 @@ test("phone layout: bottom nav, no horizontal scroll, «Ещё» sheet", async (
   expect(overflow).toBeLessThanOrEqual(0);
   await page.screenshot({ path: `${SHOTS}/inbox-390-light.png` });
 
-  await bottom.getByRole("link", { name: "Клиенты" }).click();
+  await bottom.getByRole("link", { name: "Контрагенты" }).click();
   await expect(page).toHaveURL(/\/clients/);
   await bottom.getByRole("button", { name: "Ещё" }).click();
   await page.getByRole("dialog").getByRole("link", { name: "Документы" }).click();

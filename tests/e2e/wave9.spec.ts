@@ -22,7 +22,7 @@ test("with AI switched off the interface has no AI features, and the basics work
   try {
     await page.goto("/dashboard");
     const menu = page.getByRole("complementary").or(page.locator('[data-sidebar="sidebar"]')).first();
-    await expect(page.getByRole("link", { name: "Клиенты" }).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Контрагенты" }).first()).toBeVisible();
     await expect(menu.getByRole("link", { name: "Помощник" })).toHaveCount(0);
     await page.keyboard.press("Control+k");
     await page.getByRole("dialog").getByPlaceholder(/Клиент, сделка/).fill("Помощник");
@@ -36,7 +36,7 @@ test("with AI switched off the interface has no AI features, and the basics work
     await expect(page.getByText("Звонил клиент без AI").first()).toBeVisible();
 
     await page.goto("/clients");
-    await page.getByRole("button", { name: "Клиент", exact: true }).click();
+    await page.getByRole("button", { name: "Контрагент", exact: true }).click();
     const d = page.getByRole("dialog");
     await d.getByLabel("Название", { exact: true }).fill(`ООО Без AI ${Date.now() % 100_000}`);
     await d.getByRole("button", { name: "Создать" }).click();

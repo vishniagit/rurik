@@ -46,6 +46,7 @@ export function DocumentViewer({ doc, versions, folders, clients, links, contrac
           <Button variant="outline" onClick={() => start(async () => { const r = await importIcsDocument(doc.id, doc.clientId); (r.ok ? toast.success : toast.error)(r.message ?? r.error ?? ""); })}><CalendarPlus />В календарь</Button>
         ) : null}
         <Button variant="outline" onClick={() => start(async () => { const r = await sendDocumentToInbox(doc.id); if (r.ok && r.itemId) router.push(`/inbox/${r.itemId}`); else toast.error(r.error); })}><Sparkles />Разобрать</Button>
+        <Button variant="outline" asChild><Link href={`/documents/register?file=${doc.id}`}>Согласование и оплата</Link></Button>
         <Button variant="outline" asChild><a href={`${file}?inline=1`} target="_blank" rel="noreferrer"><ExternalLink />Открыть</a></Button>
         <Button asChild><a href={file} download><Download />Скачать</a></Button>
       </div>

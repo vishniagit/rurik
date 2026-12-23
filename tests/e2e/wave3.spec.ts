@@ -26,7 +26,7 @@ async function ensureMailbox(page: Page) {
 
 async function newClient(page: Page, name: string) {
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   const d = page.getByRole("dialog");
   await d.getByLabel("Название", { exact: true }).fill(name);
   await d.getByRole("button", { name: "Создать" }).click();
@@ -204,7 +204,7 @@ test("client bot: customer writes, is recognised by phone, manager answers from 
   test.setTimeout(150_000);
   await login(page);
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   const d = page.getByRole("dialog");
   await d.getByLabel("Название", { exact: true }).fill("Телеграмный Клиент");
   await d.getByLabel("Телефон").fill("+7 (916) 555-44-33");

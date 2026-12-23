@@ -4,7 +4,7 @@ import { login, SHOTS } from "./helpers";
 async function ensureClient(page: Page, name: string) {
   await page.goto(`/clients?q=${encodeURIComponent(name)}`);
   if (await page.getByRole("link", { name, exact: true }).first().isVisible().catch(() => false)) return;
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Название", { exact: true }).fill(name);
   await dialog.getByRole("button", { name: "Создать" }).click();

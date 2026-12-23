@@ -48,7 +48,7 @@ export async function dashboardData(userId: string, scopeOwner: string | null = 
       .leftJoin(client, eq(client.id, activity.clientId)).leftJoin(user, eq(user.id, activity.actorId))
       .where(clientIdVisible(activity.clientId, scopeOwner))
       .orderBy(desc(activity.createdAt)).limit(10),
-    db.select({ n: sql<number>`count(*)::int` }).from(client).where(and(isNull(client.deletedAt), gte(client.createdAt, monthStart as unknown as Date))),
+    db.select({ n: sql<number>`count(*)::int` }).from(client).where(and(isNull(client.deletedAt), sql`${client.status} <> 'cold'`, gte(client.createdAt, monthStart as unknown as Date))),
     db.select({ n: sql<number>`count(*)::int` }).from(task).where(and(eq(task.status, "open"), eq(task.assigneeId, userId), overdueTask)),
   ]);
   return { myTasks, events, pipeline, won: won[0], recent, newClients: newClients[0]?.n ?? 0, overdue: overdue[0]?.n ?? 0 };

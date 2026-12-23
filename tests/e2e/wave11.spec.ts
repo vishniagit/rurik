@@ -1,3 +1,4 @@
+import { LEADER_FOCUS } from "../../src/app/m/mode";
 import { expect, test } from "@playwright/test";
 import { login, logout } from "./helpers";
 
@@ -5,6 +6,11 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
 /** Opens the «+» sheet and picks what to add. */
 async function add(page: import("@playwright/test").Page, kind: "Задача" | "Встреча" | "Заметка") {
+  if (LEADER_FOCUS) {
+    expect(kind).toBe("Задача");
+    await page.getByRole("button", { name: "Новая задача" }).click();
+    return page.getByRole("dialog", { name: "Новая задача" });
+  }
   await page.getByRole("button", { name: /^Добавить: задачу/ }).click();
   const sheet = page.getByRole("dialog", { name: "Добавить" });
   await sheet.getByRole("button", { name: kind, exact: true }).click();
@@ -25,7 +31,7 @@ test("leader app: tasks from a phrase, delegation, done and moved; meetings; not
   await page.getByRole("button", { name: "Готово" }).click();
   // And a client for the card.
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   const cd = page.getByRole("dialog");
   await cd.getByLabel("Название", { exact: true }).fill("ООО Руководящая Линия");
   await cd.getByRole("button", { name: "Создать" }).click();
@@ -33,10 +39,14 @@ test("leader app: tasks from a phrase, delegation, done and moved; meetings; not
 
   // «Сегодня» greets and shows the day; the menu of the main app leads here.
   await page.goto("/m");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Админ");
-  await expect(page.getByRole("region", { name: "Главное" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Разделы" }).getByRole("link", { name: "Сегодня" })).toHaveAttribute("aria-current", "page");
-
+  if (LEADER_FOCUS) {
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Мой день");
+    await expect(page.getByRole("navigation", { name: "Разделы" }).getByRole("link")).toHaveText(["Мой день", "Задачи"]);
+  } else {
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Админ");
+    await expect(page.getByRole("region", { name: "Главное" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Разделы" }).getByRole("link", { name: "Сегодня" })).toHaveAttribute("aria-current", "page");
+  }
   // A task from a phrase: the date and time come out of the text.
   let sheet = await add(page, "Задача");
   await sheet.getByLabel("Что сделать").fill("Позвонить в налоговую завтра в 15:00");
@@ -81,37 +91,44 @@ test("leader app: tasks from a phrase, delegation, done and moved; meetings; not
   await expect(page.getByTestId("m-task-Позвонить в налоговую")).toBeVisible();
   await expect(page.getByTestId("m-task-Подготовить сверку для руководителя")).toHaveCount(0);
 
-  // A meeting today shows in the calendar's day list.
-  await page.getByRole("navigation", { name: "Разделы" }).getByRole("link", { name: "Календарь" }).click();
-  sheet = await add(page, "Встреча");
-  await sheet.getByLabel("Название").fill("Планёрка руководителя");
-  await sheet.getByLabel("Начало").fill("09:00");
-  await sheet.getByLabel("Конец").fill("09:30");
-  await sheet.getByRole("button", { name: "Добавить встречу" }).click();
-  await expect(sheet).toBeHidden();
-  await expect(page.getByTestId("m-event-Планёрка руководителя")).toContainText("09:00");
-  await expect(page.getByTestId("m-event-Планёрка руководителя")).toContainText("до 09:30");
+  if (LEADER_FOCUS) {
+    for (const route of ["calendar", "clients", "clients/00000000-0000-4000-8000-000000000000", "documents"]) {
+      await page.goto("/m/"+route);
+      await expect(page).toHaveURL(/\/m$/);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Мой день");
+    }
+  } else {
+    // A meeting today shows in the calendar's day list.
+    await page.getByRole("navigation", { name: "Разделы" }).getByRole("link", { name: "Календарь" }).click();
+    sheet = await add(page, "Встреча");
+    await sheet.getByLabel("Название").fill("Планёрка руководителя");
+    await sheet.getByLabel("Начало").fill("09:00");
+    await sheet.getByLabel("Конец").fill("09:30");
+    await sheet.getByRole("button", { name: "Добавить встречу" }).click();
+    await expect(sheet).toBeHidden();
+    await expect(page.getByTestId("m-event-Планёрка руководителя")).toContainText("09:00");
+    await expect(page.getByTestId("m-event-Планёрка руководителя")).toContainText("до 09:30");
 
-  // Clients: search, open the card; «+» on the card already knows the client.
-  await page.getByRole("navigation", { name: "Разделы" }).getByRole("link", { name: "Клиенты" }).click();
-  await page.getByLabel("Поиск клиентов").fill("Руководящая");
-  await page.getByLabel("Поиск клиентов").press("Enter");
-  await expect(page).toHaveURL(/q=/);
-  await page.getByRole("link", { name: "ООО Руководящая Линия" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "ООО Руководящая Линия" })).toBeVisible();
-  const now = page.getByRole("region", { name: "Сейчас" });
-  await expect(now).toContainText("Подготовить сверку для руководителя");
-  sheet = await add(page, "Заметка");
-  await expect(sheet.getByLabel("Клиент")).toHaveValue(/[0-9a-f-]{36}/);
-  await sheet.getByLabel("Заметка").fill("Руководитель: продлить договор на год");
-  await sheet.getByRole("button", { name: "Сохранить заметку" }).click();
-  await expect(sheet).toBeHidden();
-  await expect(page.getByRole("region", { name: "Заметки" })).toContainText("Руководитель: продлить договор на год");
-  await expect(page.getByRole("region", { name: "Сейчас" })).toContainText("Руководитель: продлить договор на год");
-  // An unknown client is a real 404.
-  const res = await page.goto("/m/clients/00000000-0000-4000-8000-000000000000");
-  expect(res?.status()).toBe(404);
-
+    // Clients: search, open the card; «+» on the card already knows the client.
+    await page.getByRole("navigation", { name: "Разделы" }).getByRole("link", { name: "Клиенты" }).click();
+    await page.getByLabel("Поиск клиентов").fill("Руководящая");
+    await page.getByLabel("Поиск клиентов").press("Enter");
+    await expect(page).toHaveURL(/q=/);
+    await page.getByRole("link", { name: "ООО Руководящая Линия" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "ООО Руководящая Линия" })).toBeVisible();
+    const now = page.getByRole("region", { name: "Сейчас" });
+    await expect(now).toContainText("Подготовить сверку для руководителя");
+    sheet = await add(page, "Заметка");
+    await expect(sheet.getByLabel("Клиент")).toHaveValue(/[0-9a-f-]{36}/);
+    await sheet.getByLabel("Заметка").fill("Руководитель: продлить договор на год");
+    await sheet.getByRole("button", { name: "Сохранить заметку" }).click();
+    await expect(sheet).toBeHidden();
+    await expect(page.getByRole("region", { name: "Заметки" })).toContainText("Руководитель: продлить договор на год");
+    await expect(page.getByRole("region", { name: "Сейчас" })).toContainText("Руководитель: продлить договор на год");
+    // An unknown client is a real 404.
+    const res = await page.goto("/m/clients/00000000-0000-4000-8000-000000000000");
+    expect(res?.status()).toBe(404);
+  }
   // Not an administrator → the usual Рюрик.
   await logout(page);
   await login(page, email, password);
@@ -125,7 +142,8 @@ test("leader app is linked from the user menu for administrators", async ({ page
   await page.getByRole("button", { name: /Админ Тестов/ }).first().click();
   await page.getByRole("menuitem", { name: "Приложение руководителя" }).click();
   await expect(page).toHaveURL(/\/m$/);
-  await expect(page.getByRole("link", { name: "Полная версия", exact: true })).toBeVisible();
+  if (LEADER_FOCUS) await expect(page.getByRole("navigation", { name: "Разделы" }).getByRole("link")).toHaveCount(2);
+  else await expect(page.getByRole("link", { name: "Полная версия", exact: true })).toBeVisible();
 });
 
 test("leader app: personal tasks are seen by nobody else (not even another admin); importance orders the day; voice fills the field", async ({ page }) => {
@@ -144,7 +162,7 @@ test("leader app: personal tasks are seen by nobody else (not even another admin
   await page.getByRole("menuitemradio", { name: "Администратор" }).click();
   await expect(page.getByTestId(`user-row-${email}`)).toContainText("Администратор");
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   const cd = page.getByRole("dialog");
   await cd.getByLabel("Название", { exact: true }).fill("ООО Тайная Линия");
   await cd.getByRole("button", { name: "Создать" }).click();

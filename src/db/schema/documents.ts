@@ -44,6 +44,7 @@ export const document = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     title: text("title").notNull(),
+    filing: jsonb("filing").$type<import("../../lib/crm/filing").Filing>(),
     folderId: uuid("folder_id").references(() => folder.id, { onDelete: "set null" }),
     clientId: uuid("client_id").references(() => client.id, { onDelete: "set null" }),
     dealId: uuid("deal_id").references(() => deal.id, { onDelete: "set null" }),

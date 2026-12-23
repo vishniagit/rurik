@@ -101,6 +101,7 @@ export async function updateDocument(id: string, patch: { title?: string; folder
       if (!f) return NO_FOLDER;
       set.folderId = f.id;
       // Moving into a client's folder means it is that client's file.
+      if (f.clientId && patch.clientId !== undefined && patch.clientId !== f.clientId) return NO_FOLDER;
       if (f.clientId) set.clientId = f.clientId;
     } else set.folderId = null;
   }

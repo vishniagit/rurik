@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { LEADER_FOCUS } from "@/app/m/mode";
 import Link from "next/link";
 import QRCode from "qrcode";
 import { eq } from "drizzle-orm";
@@ -59,7 +60,8 @@ export default async function LeaderAppPage() {
         <CardHeader>
           <CardTitle>Приложение руководителя</CardTitle>
           <CardDescription>
-            Сегодня, задачи (в том числе личные), календарь и клиенты — для телефона и как сайт на компьютере. Добавление голосом, поручения с «Напомнить», карточки встреч и клиентов.
+            {LEADER_FOCUS ? "«Мой день» и «Задачи». В чате можно составить план на день, а в задачах — записать личное дело или поручение. " :
+              "Сегодня, задачи, календарь и клиенты. Добавление голосом, поручения с напоминаниями, карточки встреч и клиентов. "}
             Открывают только администраторы.
           </CardDescription>
         </CardHeader>

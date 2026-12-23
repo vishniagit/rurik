@@ -3,7 +3,7 @@ import { login, SHOTS } from "./helpers";
 
 async function newClient(page: Page, name: string, extra?: (d: ReturnType<Page["getByRole"]>) => Promise<void>) {
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   const d = page.getByRole("dialog");
   await d.getByLabel("Название", { exact: true }).fill(name);
   if (extra) await extra(d);

@@ -23,7 +23,10 @@ import { TaskRow } from "./task-row";
 import { byImportance, leaderTasks, toMTask, toReview } from "./tasks-data";
 import { Card, Empty, Group, Row, Rows, Screen, type Tone } from "./ui";
 
-export const metadata: Metadata = { title: "Сегодня" };
+import { LEADER_FOCUS } from "./mode";
+import { DayWorkspace } from "../(app)/day/workspace";
+
+export const metadata: Metadata = { title: LEADER_FOCUS ? "Мой день" : "Сегодня" };
 
 function greeting() {
   const h = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Moscow", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
@@ -34,6 +37,7 @@ function greeting() {
 export default async function TodayPage() {
   const me = await requireUser();
   if (me.role !== "admin") redirect("/dashboard");
+  if (LEADER_FOCUS) return <main className="dm-day-workspace" id="main"><DayWorkspace leader /></main>;
   const scope = await ownerScope(me);
   const today = dayKey(new Date());
   const now = new Date();
@@ -42,12 +46,21 @@ export default async function TodayPage() {
       inArray(inboxItem.source,["email","telegram","manual"]),
       sql`jsonb_path_exists(${inboxItem.ai}, '$.actions[*] ? (@.type == "task" || @.type == "event")')`))
     .orderBy(desc(inboxItem.createdAt)).limit(4);
-  const [mine, delegated, review, day, money, counts, d, suggested, recent] = await Promise.all([
+  const [mine, delegated, review, day, money, counts, d, suggested, recent, pendingFiles] = await Promise.all([
     leaderTasks(me.id, "mine"), leaderTasks(me.id, "delegated"), toReview(me.id), listCalendar(dayStart(today), dayEnd(today), "me", me.id),
     billingSummary(scope), navCounts(me.id, me.role), dashboardData(me.id, scope),promises(),
     db.select({id: note.id, clientId:client.id, name:client.name, text:sql<string>`left(${note.body},160)`, at:note.createdAt})
       .from(note).innerJoin(client,eq(note.clientId,client.id)).where(isNull(client.deletedAt))
       .orderBy(desc(note.createdAt)).limit(3),
+    db.execute<{n:number}>(sql`
+      select count(*)::int as n from (
+        select d.id from document d left join client c on c.id=d.client_id
+        where d.deleted_at is null and c.deleted_at is null and d.filing->>'stage'='review'
+          and not exists(select 1 from billing_doc b where b.document_id=d.id and b.deleted_at is null and b.client_id=d.client_id)
+        union all
+        select b.id from billing_doc b join client c on c.id=b.client_id
+        where b.deleted_at is null and c.deleted_at is null and b.filing->>'stage'='review'
+      ) pending`),
   ]);
   const myToday = mine.filter((r) => ["overdue", "today"].includes(dueBucket(r.task.dueAt, today, r.task.dueHasTime, now))).sort(byImportance);
   const myOverdue = myToday.filter((r) => dueBucket(r.task.dueAt, today, r.task.dueHasTime, now) === "overdue");
@@ -57,6 +70,8 @@ export default async function TodayPage() {
 
   // Deterministic priorities, like DocumentMD's «Главное»: the first three that apply.
   const priorities: { title: string; reason: string; href: string; tone: Tone; icon: React.ReactNode }[] = [];
+  const documentsWaiting=pendingFiles[0]?.n??0;
+  if(documentsWaiting) priorities.push({title:`Документов на согласовании — ${documentsWaiting}`,reason:"Проверить и согласовать или вернуть с комментарием",href:"/m/documents?view=review",tone:"accent",icon:<CheckCheck/>});
   if (next) {
     const mins = Math.round((+next.e.startAt - +now) / 60_000);
     priorities.push({ title: next.e.title, reason: mins > 0 ? (mins < 90 ? `Встреча через ${mins} мин` : `Встреча в ${hm(next.e.startAt)}`) : "Встреча идёт сейчас", href: "/m/calendar", tone: "accent", icon: <CalendarClock /> });
@@ -136,6 +151,12 @@ export default async function TodayPage() {
           <Link href="/m/tasks?seg=delegated"><b>{moved}</b>Перенесли</Link>
           <Link href="/m/tasks?seg=delegated"><b>{review.length}</b>Проверить</Link>
         </div></Card>
+      </Group>
+      <Group label="Документы">
+        <Card><Rows>
+          <Row href="/m/documents?view=review" title="На согласовании" meta={String(documentsWaiting)} sub="Документы, переданные руководителю" chevron />
+          <Row href="/m/documents" title="Все документы" sub="Входящие, папки контрагентов и оплаты" chevron />
+        </Rows></Card>
       </Group>
       <Group label="Деньги и клиенты">
         <Card>

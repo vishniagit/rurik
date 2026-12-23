@@ -37,7 +37,7 @@ async function fillCompany(page: Page) {
 
 async function newClient(page: Page, name: string, inn?: string) {
   await page.goto("/clients");
-  await page.getByRole("button", { name: "Клиент", exact: true }).click();
+  await page.getByRole("button", { name: "Контрагент", exact: true }).click();
   const d = page.getByRole("dialog");
   if (inn) {
     await d.getByLabel("ИНН").fill(inn);
