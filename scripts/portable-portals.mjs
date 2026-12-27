@@ -153,7 +153,7 @@ async function start(){
     const url=host(ports[idx]);
     const env={...process.env,PORT:String(ports[idx]),HOST:ip,APP_URL:url,NODE_ENV:"production",NEXT_TELEMETRY_DISABLED:"1",
       NEXT_DIST_DIR:dist,
-      RURIK_PORTABLE:"1",RURIK_SURFACE:surface,RURIK_DIRECTOR_URL:host(ports[1]),RURIK_DIRECTOR:idx?"1":"0",RURIK_LOCAL_LLM:test?"0":(process.env.RURIK_LOCAL_LLM??"1"),RURIK_INLINE_EXTRACT:"1",
+      RURIK_PORTABLE:"1",RURIK_SURFACE:surface,RURIK_DIRECTOR_URL:host(ports[1]),RURIK_DIRECTOR:idx?"1":"0",RURIK_LOCAL_LLM:test?"0":(process.env.RURIK_LOCAL_LLM??"paused"),RURIK_INLINE_EXTRACT:"1",
       BETTER_AUTH_SECRET:credentials.BETTER_AUTH_SECRET,APP_ENCRYPTION_KEY:credentials.APP_ENCRYPTION_KEY,
       DATABASE_URL:"postgres://postgres@127.0.0.1:1/postgres",REDIS_URL:"redis://127.0.0.1:1",
       FILES_DIR:join(data,testCRM?"check-crm-files":test?"check-files":"files")};

@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { localEnabled, LocalError } from "./local-model";
+import { localEnabled, localPaused, LocalError } from "./local-model";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
@@ -251,6 +251,7 @@ function systemPrompt(me: Me, instructions: string, masked: boolean) {
 
 /** One question to the assistant; returns the answer and proposals, and stores the turn in the chat. */
 export async function askAssistant(input: { me: Me; chatId?: string | null; message: string; onStatus?: AssistantStatus }) {
+  if (localPaused()) throw new AssistantError("Помощник временно отключён. В кабинете доступны команды и поиск.");
   if (localEnabled()) {
     const text=input.message.trim().slice(0,4000);
     if(!text) throw new AssistantError("Пустой вопрос");

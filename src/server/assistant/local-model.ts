@@ -1,5 +1,6 @@
 /** The URL is never supplied by a browser, a model or a CRM record. */
 export const localEnabled = () => process.env.RURIK_LOCAL_LLM==="1";
+export const localPaused = () => process.env.RURIK_LOCAL_LLM==="paused";
 const base="http://10.77.0.4:8888/v1";
 type Message={role:"system"|"assistant"|"user"; content:string};
 export class LocalError extends Error {}

@@ -1,8 +1,18 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { localChat, resolveLocal, testLocalModel } from "@/server/assistant/local-model";
+import { localChat, localEnabled, localPaused, resolveLocal, testLocalModel } from "@/server/assistant/local-model";
 import { wav } from "@/app/(app)/day/conversation";
 
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();});
+it("на паузе не запрашивает список моделей, диалог или диагностику",async()=>{
+  const http=setup();
+  vi.stubEnv("RURIK_LOCAL_LLM","paused");
+  expect(localEnabled()).toBe(false);
+  expect(localPaused()).toBe(true);
+  await expect(resolveLocal(true)).rejects.toThrow("отключена");
+  await expect(localChat([{role:"user",content:"Проверка"}])).rejects.toThrow("отключена");
+  await expect(testLocalModel()).rejects.toThrow("отключена");
+  expect(http).not.toHaveBeenCalled();
+});
 const base="http://10.77.0.4:8888/v1";
 function setup() {
   vi.stubEnv("RURIK_LOCAL_LLM","1");

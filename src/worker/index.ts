@@ -3,6 +3,7 @@
  *   node --conditions=react-server --import tsx src/worker/index.ts
  * (react-server condition turns `server-only` imports into no-ops outside Next).
  */
+import "../lib/assistant-startup.mjs";
 import "dotenv/config";
 import { Worker, type Job } from "bullmq";
 import { HEAVY_QUEUE, QUEUE, heavyQueue, queue, redisConnection, type JobMap, type JobName } from "@/lib/queue";

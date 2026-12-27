@@ -23,7 +23,8 @@ const EXAMPLES = [
   "Найди договор аренды и скажи, когда он заканчивается",
 ];
 
-export function AssistantView({ ready, local, isAdmin, chats, chat, accounts }: {
+export function AssistantView({ ready, local, paused, isAdmin, chats, chat, accounts }: {
+  paused?: boolean;
   local?: boolean;
   ready: boolean; isAdmin: boolean; chats: { id: string; title: string; updatedAt: string }[];
   chat: { id: string; messages: AssistantMessage[] } | null; accounts: { id: string; email: string }[];
@@ -116,7 +117,11 @@ export function AssistantView({ ready, local, isAdmin, chats, chat, accounts }: 
           <span className="text-sm text-muted-foreground">{local?"Локальная модель · Для диктовки и действий откройте «Мой день»":"спросите о клиентах, сделках, счетах и документах"}</span>
           {chatId ? <Button variant="ghost" size="sm" className="ml-auto lg:hidden" asChild><Link href="/assistant"><Plus />Новый</Link></Button> : null}
         </div>
-        {!ready ? (
+        {paused ? (
+          <Card><CardContent className="text-sm">
+            Языковая модель временно отключена. История бесед доступна для чтения.
+          </CardContent></Card>
+        ) : !ready ? (
           <Card><CardContent className="text-sm">
             Помощнику нужен ключ Claude{isAdmin ? <>: <Link href="/settings/integrations" className="font-medium text-primary underline">Настройки → Ключи и домен</Link></> : " — попросите администратора добавить его"}.
           </CardContent></Card>
