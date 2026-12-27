@@ -114,7 +114,13 @@ export function DocumentViewer({ doc, versions, folders, clients, links, contrac
           </Card>
           <Card>
             <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="flex items-center gap-2 text-sm"><ScanText className="size-4" />Текст документа</CardTitle>
-              <Button variant="ghost" size="icon-sm" aria-label="Распознать заново" onClick={() => start(async () => { const r = await reprocessDocument(doc.id); toast.success(r.message ?? ""); })}><RefreshCw /></Button></CardHeader>
+              <Button variant="ghost" size="icon-sm" aria-label="Распознать заново" onClick={() => start(async () => {
+                try {
+                  const r = await reprocessDocument(doc.id);
+                  if (r.ok) toast.success(r.message);
+                  else toast.error(r.error);
+                } catch { toast.error("Не удалось повторить распознавание"); }
+              })}><RefreshCw /></Button></CardHeader>
             <CardContent>
               {doc.textStatus === "pending" ? <p className="text-sm text-muted-foreground">Распознаётся… обновите страницу через минуту.</p>
                 : doc.textContent ? (

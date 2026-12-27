@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
-import { Building2, FolderOpen, Inbox, Plus, Search, Snowflake, UserRound, Users } from "lucide-react";
+import { useEffect, useEffectEvent, useState, useSyncExternalStore, useTransition } from "react";
+import { Building2, ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, FolderOpen, Inbox, Plus, Search, SlidersHorizontal, Snowflake, UserRound, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -17,6 +17,9 @@ import { TimeAgo } from "@/components/app/time-ago";
 import { cn } from "@/lib/utils";
 import { transferParties } from "@/server/crm-actions";
 import { toast } from "sonner";
+import { directoryLink, type directoryPage, type DirectoryCounts } from "@/lib/crm/directory";
+
+const noSubscribe = () => () => {};
 
 type Row = {
   segment: Segment;
@@ -24,15 +27,18 @@ type Row = {
   status: ClientStatus; tags: string[]; ownerName: string | null; lastActivityAt: string | null; createdAt: string; openDeals: number; openTasks: number;
 };
 
-export function ClientsView({ rows, users, sources, tags, filters, canLookup, counts, canEdit, more = false }: {
-  counts: Record<Segment | "all" | "cold",number>; canEdit:boolean;
-  rows: Row[]; users: { id: string; name: string }[]; sources: string[]; tags: string[]; canLookup: boolean; more?: boolean;
+export function ClientsView({ rows, users, sources, tags, filters, canLookup, counts, canEdit, pagination }: {
+  counts: DirectoryCounts; canEdit:boolean;
+  rows: Row[]; users: { id: string; name: string }[]; sources: string[]; tags: string[]; canLookup: boolean; pagination: ReturnType<typeof directoryPage>;
   filters: { segment?: Segment; q?: string; status?: string; owner?: string; tag?: string; sort?: string };
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const [q, setQ] = useState(filters.q ?? "");
+  const ready = useSyncExternalStore(noSubscribe, () => true, () => false);
+  const [expanded, setExpanded] = useState(false);
+  const [draft, setQ] = useState<string | null>(null);
+  const q = draft ?? filters.q ?? "";
   const [creating, setCreating] = useState(false);
   const [pending, start] = useTransition();
   const [saving,save]=useTransition();
@@ -46,38 +52,53 @@ export function ClientsView({ rows, users, sources, tags, filters, canLookup, co
     if(!ids.length || !chosen.length){setTarget("");setActivate(false);}
   };
   const picker=(r:Row)=>canEdit && <input type="checkbox" className="size-4 shrink-0 cursor-pointer accent-primary"
-    aria-label={"Выбрать "+r.name} disabled={saving} checked={chosen.some(c=>c.id===r.id)}
+    aria-label={"Выбрать "+r.name} disabled={!ready || saving} checked={chosen.some(c=>c.id===r.id)}
     onClick={e=>e.stopPropagation()} onChange={e=>choose(e.target.checked ? [...chosen.map(c=>c.id),r.id] : chosen.filter(c=>c.id!==r.id).map(c=>c.id))}/>;
 
+  const { page, pages, total, offset } = pagination;
+  const link = (changes: Record<string, string | undefined>) => directoryLink(pathname, query, {q:q.trim(), ...changes});
   const setParam = (key: string, value: string | undefined) => {
-    const next = new URLSearchParams(params.toString());
-    if (!value || value === "all" || (key === "sort" && value === "recent")) next.delete(key);
-    else next.set(key, value);
-    start(() => router.replace(`${pathname}${next.size ? `?${next}` : ""}`, { scroll: false }));
+    const reset = (key !== "q" && value === "all") || (key === "sort" && value === "recent");
+    const next = link({ [key]: reset ? undefined : value });
+    choose([]);
+    start(() => router.replace(next, { scroll: false }));
   };
 
+  const search = useEffectEvent(() => {
+    if (draft !== null && (filters.q ?? "") !== q.trim()) setParam("q", q.trim());
+  });
   useEffect(() => {
-    const t = setTimeout(() => { if ((filters.q ?? "") !== q) setParam("q", q.trim() || undefined); }, 300);
+    const t = setTimeout(() => search(), 300);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q]);
+  }, [draft]);
 
   const cold = filters.status === "cold";
+  const filterCount = [filters.owner !== "all" && filters.owner, filters.tag, !cold && filters.status, filters.sort !== "recent" && filters.sort].filter(Boolean).length;
   const register = "/documents/register?" + (filters.segment ? "segment=" + filters.segment + "&" : "");
   const filtered = !!(filters.q || filters.status || filters.segment || (filters.owner && filters.owner !== "all") || filters.tag);
+  const resetFilters = () => {
+    choose([]);
+    setQ(null);
+    start(() => router.replace(pathname, {scroll:false}));
+  };
+  const pageLinks = pages > 1 && (
+    <nav aria-label="Страницы контрагентов" className="flex flex-wrap items-center gap-2 text-sm">
+      {page > 2 && <Link aria-label="Первая страница" className="grid size-10 place-items-center rounded-lg border bg-card hover:bg-muted" href={link({page:"1"})} onClick={()=>choose([])}><ChevronFirst size={16}/></Link>}
+      {page > 1 && <Link className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border bg-card px-2 hover:bg-muted" href={link({page:String(page - 1)})} onClick={()=>choose([])}><ChevronLeft size={16}/><span className="max-sm:sr-only">Назад</span></Link>}
+      <span className="tabular-nums text-muted-foreground">{page} из {pages}</span>
+      {page < pages && <Link className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border bg-card px-2 hover:bg-muted" href={link({page:String(page + 1)})} onClick={()=>choose([])}><span className="max-sm:sr-only">Далее</span><ChevronRight size={16}/></Link>}
+      {page < pages - 1 && <Link aria-label="Последняя страница" className="grid size-10 place-items-center rounded-lg border bg-card hover:bg-muted" href={link({page:String(pages)})} onClick={()=>choose([])}><ChevronLast size={16}/></Link>}
+    </nav>
+  );
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav className="flex flex-wrap items-center gap-1 rounded-xl border bg-card p-1" aria-label="Группы контрагентов">
-          {Object.entries({all:"В работе", ...SEGMENTS, cold:"Холодные лиды"}).map(([value,label]) => {
+          {Object.entries({all:filters.status && !cold ? "Все группы" : "В работе", ...SEGMENTS, cold:"Холодные лиды"}).map(([value,label]) => {
             const active = (cold ? "cold" : filters.segment ?? "all") === value;
-            const next = new URLSearchParams(params.toString());
-            next.delete("segment");
-            if (cold || value==="all") next.delete("status");
-            if (value === "cold") next.set("status","cold");
-            else if (value !== "all") next.set("segment",value);
-            return <Link key={value} href={pathname + (next.size ? "?" + next : "")} aria-current={active ? "page" : undefined}
+            const next = link({segment:value==="cold"||value==="all" ? undefined : value, status:value==="cold" ? "cold" : cold ? undefined : filters.status});
+            return <Link key={value} href={next} onClick={()=>choose([])} aria-current={active ? "page" : undefined}
               className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium",active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>
               {value==="cold" && <Snowflake size={15}/>}{label}
               <span className="rounded-md bg-current/10 px-1.5 py-0.5 text-xs tabular-nums">{counts[value as keyof typeof counts]}</span></Link>;
@@ -91,12 +112,19 @@ export function ClientsView({ rows, users, sources, tags, filters, canLookup, co
         </div>}
       </div>
       {cold && <p className="text-sm text-muted-foreground">Здесь хранятся контакты до начала работы. При смене группы лиды остаются холодными. Чтобы перевести их в рабочий список с сохранением истории, отметьте «Взять в работу».</p>}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="relative flex-1">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        <div className="relative min-w-0 flex-[1_1_17rem]">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Название, ИНН, телефон, email, контакт…" className="h-9 pl-8" aria-label="Поиск клиентов" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Название, ИНН или телефон" className="h-10 pr-10 pl-8" aria-label="Поиск клиентов" />
+          {q && <button type="button" className="absolute inset-y-0 right-0 grid w-10 place-items-center rounded-lg text-muted-foreground hover:text-foreground" aria-label="Очистить поиск" onClick={()=>setQ("")}><X size={16}/></button>}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full items-center justify-between gap-2 sm:hidden">
+          <Button variant="outline" aria-expanded={expanded} aria-controls="directory-filters" onClick={()=>setExpanded(!expanded)}>
+            <SlidersHorizontal/>Фильтры{filterCount ? " · "+filterCount : ""}
+          </Button>
+          {canEdit && <Button onClick={()=>setCreating(true)}><Plus />{cold ? "Холодный лид" : "Контрагент"}</Button>}
+        </div>
+        <div id="directory-filters" className={cn("min-w-0 flex-wrap items-center gap-2 sm:flex",expanded ? "flex" : "hidden")}>
           <FilterSelect label="Статус" value={filters.status ?? "all"} onChange={(v) => setParam("status", v)}
             options={[{ value: "all", label: "Рабочие статусы" }, ...Object.entries(CLIENT_STATUSES).map(([v, s]) => ({ value: v, label: s.label }))]} />
           <FilterSelect label="Ответственный" value={filters.owner ?? "all"} onChange={(v) => setParam("owner", v)}
@@ -107,17 +135,23 @@ export function ClientsView({ rows, users, sources, tags, filters, canLookup, co
           ) : null}
           <FilterSelect label="Сортировка" value={filters.sort ?? "recent"} onChange={(v) => setParam("sort", v)}
             options={[{ value: "recent", label: "Недавняя активность" }, { value: "name", label: "По названию" }, { value: "created", label: "Новые" }]} />
-          {canEdit && <Button onClick={() => setCreating(true)} className="h-9"><Plus />{cold ? "Холодный лид" : "Контрагент"}</Button>}
+          {canEdit && <Button onClick={() => setCreating(true)} className="hidden h-9 sm:inline-flex"><Plus />{cold ? "Холодный лид" : "Контрагент"}</Button>}
         </div>
       </div>
 
-      <p className={cn("text-sm text-muted-foreground transition-opacity", pending && "opacity-50")} aria-live="polite">
-        {more ? `Показаны первые ${rows.length} контрагентов — уточните поиск или фильтры, чтобы найти остальных` : <>{rows.length} {plural(rows.length, "контрагент", "контрагента", "контрагентов")}{filtered ? " по фильтру" : ""}</>}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <p className="text-muted-foreground" aria-live="polite" aria-busy={pending}>
+            {pages > 1 ? `Показаны ${offset+1}–${offset+rows.length} из ${total}` : `${total} ${plural(total, "контрагент", "контрагента", "контрагентов")}`}{filtered ? " по фильтру" : ""}
+          </p>
+          {filtered && rows.length>0 && <Button variant="ghost" size="sm" onClick={resetFilters}><X/>Сбросить фильтры</Button>}
+        </div>
+        {pageLinks}
+      </div>
 
       {canEdit && rows.length>0 && <div className={cn("flex flex-wrap items-center gap-3 text-sm",chosen.length>0 && "rounded-xl border bg-card p-3 shadow-sm")}>
         <label className="inline-flex cursor-pointer items-center gap-2">
-          <input type="checkbox" className="size-4 accent-primary" disabled={saving}
+          <input type="checkbox" className="size-4 accent-primary" disabled={!ready || saving}
             checked={chosen.length===rows.length} onChange={e=>choose(e.target.checked?rows.map(r=>r.id):[])}/>
           Выбрать все на странице
         </label>
@@ -150,7 +184,7 @@ export function ClientsView({ rows, users, sources, tags, filters, canLookup, co
             <EmptyDescription>{filtered ? "Измените запрос или сбросьте фильтры." : "Добавьте первого клиента — или они появятся сами из почты и Telegram."}</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            {filtered ? <Button variant="outline" onClick={() => { setQ(""); router.replace(pathname); }}>Сбросить фильтры</Button>
+            {filtered ? <Button variant="outline" onClick={resetFilters}>Сбросить фильтры</Button>
               : canEdit && <Button onClick={() => setCreating(true)}><Plus />Добавить клиента</Button>}
           </EmptyContent>
         </Empty>
@@ -204,15 +238,15 @@ export function ClientsView({ rows, users, sources, tags, filters, canLookup, co
               </TableBody>
             </Table>
           </Card>
-          <div className="grid grid-cols-1 gap-2 md:hidden">
+          <div className="grid min-w-0 grid-cols-1 gap-2 md:hidden">
             {rows.map((r) => (
-              <div key={r.id} className="flex items-center gap-3 rounded-xl border bg-card p-3">
+              <div key={r.id} className="flex min-w-0 items-center gap-2 rounded-xl border bg-card p-3">
                 {picker(r)}
                 <Link href={`/clients/${r.id}`} className="flex min-w-0 flex-1 items-center gap-2 active:bg-muted">
-                <KindIcon kind={r.kind} />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate font-medium">{r.name}<small className="block text-muted-foreground">{SEGMENTS[r.segment]}</small></span>
+                  <span className="block wrap-anywhere font-medium">{r.name}</span>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <small className="text-muted-foreground">{SEGMENTS[r.segment]}</small>
                     <ClientStatusBadge status={r.status} />
                   </div>
                   <div className="mt-0.5 truncate text-xs text-muted-foreground">
@@ -226,6 +260,7 @@ export function ClientsView({ rows, users, sources, tags, filters, canLookup, co
           </div>
         </>
       )}
+      {pages>1 && <div className="flex justify-end">{pageLinks}</div>}
       <ClientFormDialog key={String(filters.segment)+cold} segment={filters.segment} cold={cold} open={creating} onOpenChange={setCreating} users={users} sources={sources} canLookup={canLookup} />
     </>
   );
@@ -239,7 +274,9 @@ function KindIcon({ kind }: { kind: "company" | "person" }) {
 function FilterSelect({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger aria-label={label} className="h-9 w-auto min-w-36"><SelectValue /></SelectTrigger>
+      <SelectTrigger aria-label={label} className="h-9 w-auto min-w-36 max-w-full sm:max-w-64">
+        <SelectValue>{options.find(item => item.value === value)?.label ?? label}</SelectValue>
+      </SelectTrigger>
       <SelectContent>{options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
     </Select>
   );

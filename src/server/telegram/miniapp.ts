@@ -22,7 +22,7 @@ export async function syncMenuButtons(api: Api, onlyUserId?: string) {
   for (const r of rows) {
     const app = url && r.role === "admin" && !r.banned;
     await api.setChatMenuButton({ chat_id: r.chatId, menu_button: app ? { type: "web_app", text: "Рюрик", web_app: { url } } : { type: "default" } })
-      .catch((e) => console.error("setChatMenuButton failed", (e as Error).message));
+      .catch(() => console.warn("Telegram: кнопка меню не обновлена."));
   }
 }
 
@@ -32,7 +32,7 @@ export function registerMiniApp(b: Bot, me: (ctx: Context) => BotUser) {
     const u = me(ctx);
     if (u.role !== "admin") return void ctx.reply(`Приложение руководителя доступно руководителю. Полная версия Рюрика: ${appLink("/dashboard")}`);
     const url = miniAppUrl();
-    if (url) return void ctx.reply("Приложение руководителя: сегодня, задачи, календарь и клиенты.", { reply_markup: new InlineKeyboard().webApp("📱 Открыть Рюрик", url) });
+    if (url) return void ctx.reply("Кабинет руководителя — «Мой день» и «Задачи».", { reply_markup: new InlineKeyboard().webApp("📱 Открыть Рюрик", url) });
     return void ctx.reply(`Приложение руководителя открывается в браузере телефона: ${appLink("/m")}\n\nКнопка прямо в Telegram появится, когда у Рюрика будет HTTPS-адрес (Настройки → Интеграции → Домен).`);
   });
 }

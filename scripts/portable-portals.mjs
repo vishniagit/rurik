@@ -13,10 +13,12 @@ import {createServer} from "node:net";
 import {once} from "node:events";
 import postgres from "postgres";
 import {hashPassword} from "better-auth/crypto";
+import {portableBuild} from "./portable-build.mjs";
 const script=fileURLToPath(import.meta.url);
 process.chdir(fileURLToPath(new URL('../',import.meta.url)));
 const require=createRequire(import.meta.url);
-const test=process.argv.includes("--verify");
+const testCRM=process.argv.includes("--verify-crm");
+const test=testCRM || process.argv.includes("--verify");
 const home=resolve("../.data/portable");
 const data=join(home,"instance");
 const ip="127.0.0.1";
@@ -84,6 +86,7 @@ async function available(port) {
   return actual;
 }
 async function start(){
+  const dist = process.env.NEXT_DIST_DIR ?? portableBuild();
   const python = join(homedir(),".cache","codex-runtimes","codex-primary-runtime","dependencies","python","python.exe");
   if (process.platform === "win32" && !process.env.RURIK_PDF_PYTHON && existsSync(python))
     process.env.RURIK_PDF_PYTHON = python;
@@ -149,11 +152,11 @@ async function start(){
   for(const [idx,surface] of ["crm","director"].entries()){
     const url=host(ports[idx]);
     const env={...process.env,PORT:String(ports[idx]),HOST:ip,APP_URL:url,NODE_ENV:"production",NEXT_TELEMETRY_DISABLED:"1",
-      NEXT_DIST_DIR:process.env.NEXT_DIST_DIR ?? (existsSync(".next-portals/BUILD_ID")?".next-portals":".next"),
+      NEXT_DIST_DIR:dist,
       RURIK_PORTABLE:"1",RURIK_SURFACE:surface,RURIK_DIRECTOR_URL:host(ports[1]),RURIK_DIRECTOR:idx?"1":"0",RURIK_LOCAL_LLM:test?"0":(process.env.RURIK_LOCAL_LLM??"1"),RURIK_INLINE_EXTRACT:"1",
       BETTER_AUTH_SECRET:credentials.BETTER_AUTH_SECRET,APP_ENCRYPTION_KEY:credentials.APP_ENCRYPTION_KEY,
       DATABASE_URL:"postgres://postgres@127.0.0.1:1/postgres",REDIS_URL:"redis://127.0.0.1:1",
-      FILES_DIR:join(data,test?"check-files":"files")};
+      FILES_DIR:join(data,testCRM?"check-crm-files":test?"check-files":"files")};
     const c=fork(script,["--child"],{serialization:"advanced",windowsHide:true,env});
     children.push(c);
     c.on("exit",()=>{if(!closing)void stop(1)});
@@ -182,8 +185,13 @@ async function start(){
   }
   if(test){
     try{
-      const {verify}=await import("../tests/director/portals.mjs");
-      await verify(host(ports[0]),host(ports[1]),email,credentials.LOCAL_PASSWORD);
+      if(testCRM){
+        const {verifyDirectory}=await import("../tests/director/directory.mjs");
+        await verifyDirectory(host(ports[0]),email,credentials.LOCAL_PASSWORD,db);
+      }else{
+        const {verify}=await import("../tests/director/portals.mjs");
+        await verify(host(ports[0]),host(ports[1]),email,credentials.LOCAL_PASSWORD);
+      }
       console.log("PORTALS PASS");
       return stop();
     }catch(e){console.error("PORTALS FAIL",e.message.slice(0,420),e.stack?.slice(-270));return stop(1)}

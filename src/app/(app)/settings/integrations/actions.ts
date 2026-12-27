@@ -47,7 +47,7 @@ export async function saveTelegram(_: unknown, form: FormData): Promise<Integrat
   if (!t) return { ok: false, fieldErrors: { token: "Вставьте токен бота" } };
   const clients = await getSetting("clientBot");
   if (t === clients.secret.token) return { ok: false, fieldErrors: { token: "Этот бот уже принимает обращения клиентов. Для сотрудников нужен отдельный бот." } };
-  const r = await checkTelegram(t, proxyUrl);
+  const r = await checkTelegram(t, proxyUrl, true);
   if (!r.ok) return { ok: false, status: checkStatus(false, r.message + " Настройки не изменены.") };
   const status = checkStatus(r.ok, r.message);
   try {
@@ -58,7 +58,7 @@ export async function saveTelegram(_: unknown, form: FormData): Promise<Integrat
       me.id,
     );
   } catch (e) {
-    if (e instanceof BotTokenConflict) return { ok: false, fieldErrors: { token: e.message } };
+    if (e instanceof BotTokenConflict) return { ok:false, fieldErrors:{token:e.message} };
     throw e;
   }
   revalidatePath(PATH);

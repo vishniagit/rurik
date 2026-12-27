@@ -13,6 +13,7 @@ import { clientInScope, documentInScope } from "@/server/scope";
 import { fileDocument, hiddenFolderIds, isRestricted, timelineTitle, touchesRestriction } from "./folders";
 import { targetProblem } from "./location";
 import { purgeDocument } from "./trash";
+import { requestDocumentProcessing } from "./service";
 
 type R = { ok: boolean; error?: string; message?: string };
 const uuid = z.uuid();
@@ -178,9 +179,15 @@ export async function purgeFromTrash(id: string | null): Promise<R> {
 export async function reprocessDocument(id: string): Promise<R> {
   const me = await requireWriter();
   if (!(await documentInScope(me, id))) return { ok: false, error: "Нет доступа к этому клиенту" };
-  await db.update(document).set({ textStatus: "pending" }).where(eq(document.id, uuid.parse(id)));
-  await enqueue("document.process", { documentId: id }, { jobId: `doc-${id}-${Date.now()}` });
+  const [doc] = await db.update(document).set({textStatus:"pending"})
+    .where(and(eq(document.id,uuid.parse(id)),isNull(document.deletedAt))).returning({version:document.version});
+  if (!doc) return {ok:false,error:"Документ недоступен"};
+  const result = await requestDocumentProcessing(id,doc.version);
   revalidatePath(`/documents/${id}`);
+  if (result === "failed") return {ok:false,error:"Не удалось обработать файл. Попробуйте ещё раз позже."};
+  if (result === "changed") return {ok:false,error:"Версия документа изменилась. Обновите страницу."};
+  if (result === "none") return {ok:false,error:"Текст не извлечён. Для сканов требуется сервер распознавания."};
+  if (result === "done") return {ok:true,message:"Текст обновлён"};
   return { ok: true, message: "Отправлено на распознавание" };
 }
 

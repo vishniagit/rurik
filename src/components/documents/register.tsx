@@ -30,6 +30,7 @@ export function Register({data,role,leader=false}:Props) {
   const base=leader?"/m/documents":"/documents/register";
   const client=clients.find(c=>c.id===f.client);
   const selected=folders.find(folder=>folder.id===f.folder);
+  const missingTarget=data.invalidTarget || (f.client && !client) || (f.folder && !selected);
   const total=rows[0]?.total??0;
   const url=(patch:Record<string,string|number|undefined>)=>{
     const params=new URLSearchParams();
@@ -46,9 +47,10 @@ export function Register({data,role,leader=false}:Props) {
           <Link scroll={false} key={k} aria-current={(f.segment??"all")===k?"page":undefined}
             href={url({segment:k==="all"?undefined:k,client:undefined,folder:undefined})}>{label}</Link>)}
       </nav>
-      {writer && (!f.segment || client) && <UploadButtons target={{clientId:client?.id,folderId:selected?.id}} label="Загрузить"
+      {writer && !missingTarget && (!f.segment || client) && <UploadButtons target={{clientId:client?.id,folderId:selected?.id}} label="Загрузить"
         onDone={ids=>{if(ids.length)nav({view:"inbox",stage:"",kind:"",q:""});}}/>}
     </div>
+    {missingTarget && <p className="rr-hint">Контрагент или папка недоступны. <Link href={base}>Сбросить выбор</Link></p>}
     <div className="rr-filters">
       <label>Контрагент<select value={client?.id??""} onChange={e=>nav({client:e.target.value,folder:undefined})}>
         <option value="">Все контрагенты</option>{clients.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}

@@ -27,13 +27,15 @@ import { handleVoice, voiceButton } from "./voice";
 import { answerLogin, offerLogin } from "./login";
 import { registerMiniApp, syncMenuButtons } from "./miniapp";
 import { siteAddresses } from "@/server/network/addresses";
+import { TeamPolling } from "./polling";
 
-let bot: Bot | null = null;
-let currentToken: string | null = null;
-let currentProxy: string | null = null;
+const team = new TeamPolling(async () => {
+  const tg = await getSetting("telegram");
+  return { token: tg.secret.token || null, proxy: tg.value.proxyUrl || null };
+}, buildBot, configureMenu);
 
 export function telegramBot() {
-  return bot;
+  return team.running;
 }
 
 const API_ROOT = process.env.TELEGRAM_API_ROOT ?? "https://api.telegram.org";
@@ -50,14 +52,19 @@ async function linkedUser(chatId: number) {
   return row && !row.banned ? row : null;
 }
 
-async function downloadToTemp(token: string, fileId: string, proxy: string | null, name: string) {
-  const info = await bot!.api.getFile(fileId);
+async function downloadToTemp(bot: Bot, token: string, fileId: string, proxy: string | null, name: string) {
+  const info = await bot.api.getFile(fileId);
   if (!info.file_path) throw new Error("Файл недоступен");
   const res = await httpFetch(`${API_ROOT}/file/bot${token}/${info.file_path}`, {}, { proxyUrl: proxy, timeoutMs: 120_000 });
   if (!res.ok || !res.body) throw new Error(`Не удалось скачать файл (${res.status})`);
   const dir = await mkdtemp(join(tmpdir(), "ryurik-tg-"));
   const path = join(dir, basename(name).replace(/[/\\\0]/g, "_").slice(0, 120) || "file");
-  await pipeline(Readable.fromWeb(res.body as import("node:stream/web").ReadableStream), createWriteStream(path));
+  try {
+    await pipeline(Readable.fromWeb(res.body as import("node:stream/web").ReadableStream), createWriteStream(path));
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true });
+    throw error;
+  }
   return { path, dir };
 }
 
@@ -100,6 +107,7 @@ function resultText(item: { title: string; status: string; aiError: string | nul
 
 /** Called by the worker after analysis of a Telegram-sourced item: edit the «Разбираю…» reply with the result + buttons. */
 export async function reportInboxResult(itemId: string) {
+  const bot = team.client;
   if (!bot) return { skipped: "no bot" };
   const [row] = await db
     .select({ item: inboxItem, clientName: client.name, chatId: telegramItemMessage.chatId, messageId: telegramItemMessage.messageId })
@@ -115,12 +123,13 @@ export async function reportInboxResult(itemId: string) {
   const text = row.item.status === "done" ? `✅ Разобрано автоматически\n${resultText(row.item, s, row.clientName)}` : resultText(row.item, s, row.clientName);
   await bot.api.editMessageText(row.chatId, row.messageId, text, { parse_mode: "HTML", reply_markup: kb }).catch(async (e) => {
     if (e instanceof GrammyError && /not modified/.test(e.description)) return;
-    await bot!.api.sendMessage(row.chatId, text, { parse_mode: "HTML", reply_markup: kb });
+    await bot.api.sendMessage(row.chatId, text, { parse_mode: "HTML", reply_markup: kb });
   });
   return { ok: true };
 }
 
 export async function sendNotification(userId: string, text: string, url?: string, buttons?: { text: string; data: string }[]) {
+  const bot = team.client;
   if (!bot) return { skipped: "no bot" };
   const [acc] = await db.select({ chatId: telegramAccount.chatId }).from(telegramAccount).where(eq(telegramAccount.userId, userId));
   if (!acc) return { skipped: "not linked" };
@@ -166,6 +175,7 @@ export { todayText };
 
 /** Telegram → assistant (runs as a queue job so a long answer never blocks the bot). */
 export async function answerAssistant(d: { userId: string; chatId: number; text: string; replyTo?: number }) {
+  const bot = team.client;
   if (!bot) return { skipped: "no bot" };
   const [u] = await db.select({ id: user.id, name: user.name, role: user.role, banned: user.banned }).from(user).where(eq(user.id, d.userId));
   if (!u || u.banned) return { skipped: "user" };
@@ -238,7 +248,7 @@ function buildBot(token: string, proxy: string | null) {
         (audio.file_size??0)<=MAX_VOICE_BYTES && !msg.caption_entities?.some(e=>e.type==="bot_command"&&e.offset===0) &&
         telegramGroupInput({...msg,text:"Голосовое сообщение"},settings.intakeGroupIds)){
       try {
-        const tmp=await downloadToTemp(token,audio.file_id,proxy,"group-audio.ogg");
+        const tmp=await downloadToTemp(b,token,audio.file_id,proxy,"group-audio.ogg");
         try{
           const text=cleanHeard(await transcribe(tmp.path,settings.whisperModel,settings.whisperDevice,{uploadedRecording:true}));
           if(text) input=telegramGroupInput({...msg,text:[msg.caption,text].filter(Boolean).join("\n")},settings.intakeGroupIds, ctx.update.update_id);
@@ -387,7 +397,6 @@ function buildBot(token: string, proxy: string | null) {
     // Observers may still ask by voice; everything else they send would add data.
     if (u.role === "observer" && !(msg.voice && tg.voiceCommands)) return void ctx.reply("У вас роль «Наблюдатель»: можно спрашивать (? вопрос, /today, голосом), но не добавлять данные.");
     const caption = msg.caption ?? "";
-    const token = currentToken!;
     try {
       if (msg.text) {
         if (msg.text.startsWith("/")) return void ctx.reply("Не знаю такой команды. /help");
@@ -395,7 +404,7 @@ function buildBot(token: string, proxy: string | null) {
       }
       if (msg.voice || msg.audio || msg.video_note) {
         const f = msg.voice ?? msg.audio ?? msg.video_note!;
-        const tmp = await downloadToTemp(token, f.file_id, currentProxy, msg.voice ? "voice.oga" : msg.audio?.file_name ?? "audio");
+        const tmp = await downloadToTemp(b, token, f.file_id, proxy, msg.voice ? "voice.oga" : msg.audio?.file_name ?? "audio");
         try {
           let heard = "";
           let failed = "";
@@ -424,7 +433,7 @@ function buildBot(token: string, proxy: string | null) {
           : msg.video ? { id: msg.video.file_id, name: msg.video.file_name ?? `Видео ${msg.message_id}.mp4`, mime: msg.video.mime_type ?? "video/mp4" }
             : null;
       if (!file) return void ctx.reply("Такой тип сообщения пока не поддерживаю. Пришлите текст, голосовое, фото или файл.");
-      const tmp = await downloadToTemp(token, file.id, currentProxy, file.name.replace(/[/\\]/g, "_"));
+      const tmp = await downloadToTemp(b, token, file.id, proxy, file.name.replace(/[/\\]/g, "_"));
       let docId: string;
       try {
         docId = await storeDocument({ stream: (await import("node:fs")).createReadStream(tmp.path), filename: file.name, mime: file.mime, userId: u.userId, source: "telegram" });
@@ -446,37 +455,27 @@ function buildBot(token: string, proxy: string | null) {
         return;
       }
       await intake(ctx, u.userId, u.name, { text: caption, documentIds: [docId], title: caption ? undefined : file.name });
-    } catch (e) {
-      console.error("telegram intake failed", e);
-      await ctx.reply(`Не получилось сохранить: ${(e as Error).message}`).catch(() => undefined);
+    } catch {
+      console.error("Telegram: не удалось сохранить сообщение.");
+      await ctx.reply("Не получилось сохранить сообщение. Попробуйте ещё раз.").catch(() => undefined);
     }
   });
 
-  b.catch((err) => console.error("telegram bot error", err.message));
+  b.catch(() => console.error("Telegram: ошибка обработки сообщения."));
   return b;
 }
 
 /** Start/restart the bot whenever the token or proxy in settings changes. Safe to call repeatedly. */
-export async function syncTelegramBot() {
-  const tg = await getSetting("telegram");
-  const token = tg.secret.token ?? null;
-  const proxy = tg.value.proxyUrl || null;
-  if (token === currentToken && proxy === currentProxy) return;
-  if (bot) {
-    await bot.stop().catch(() => undefined);
-    bot = null;
-  }
-  currentToken = token;
-  currentProxy = proxy;
-  if (!token) return console.log("telegram: no token, bot stopped");
-  bot = buildBot(token, proxy);
+export function syncTelegramBot() {
+  return team.sync();
+}
+
+async function configureMenu(bot: Bot) {
   await bot.api.setMyCommands([
     { command: "today", description: "Задачи и события на сегодня" },
     ...EXTRA_COMMANDS,
     { command: "ask", description: "Спросить помощника по базе" },
     { command: "help", description: "Что умеет бот" },
-  ]).catch((e) => console.error("setMyCommands failed", e.message));
-  await syncMenuButtons(bot.api).catch((e) => console.error("menu buttons failed", (e as Error).message));
-  void bot.start({ drop_pending_updates: false, allowed_updates: ["message", "edited_message", "callback_query"], onStart: (i) => console.log(`telegram: @${i.username} polling`) })
-    .catch((e) => console.error("telegram polling stopped", e.message));
+  ]).catch(() => console.warn("Telegram: команды не обновлены."));
+  await syncMenuButtons(bot.api);
 }

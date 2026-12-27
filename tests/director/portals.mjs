@@ -55,7 +55,7 @@ export async function verify(crm, director, email, password) {
     await page.setViewportSize({width:390,height:844});
     await page.getByText("Автономная база",{exact:true}).waitFor();
     assert.ok(await page.evaluate(()=>document.body.scrollWidth<=390));
-    await page.screenshot({path:"docs/reports/director-local-phone.png"});
+    await page.screenshot({path:process.env.RURIK_QA_SHOTS?".preview/quality27-director.png":"docs/reports/director-local-phone.png"});
     await page.setViewportSize({width:1440,height:950});
     await page.getByRole("button",{name:"План дня",exact:true}).click();
     await page.getByRole("dialog",{name:"План на день"}).waitFor();

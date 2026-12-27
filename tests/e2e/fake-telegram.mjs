@@ -46,6 +46,7 @@ createServer((req, res) => {
     try { p = raw ? JSON.parse(raw) : Object.fromEntries(url.searchParams); } catch { p = {}; }
     switch (m[2]) {
       case "getMe": return ok(res, isClient ? { id: 987654321, is_bot: true, first_name: "Компания тест", username: "company_test_bot" } : { id: 123456789, is_bot: true, first_name: "Рюрик тест", username: "ryurik_test_bot" });
+      case "getWebhookInfo": return ok(res, { url: "", pending_update_count: 0 });
       case "setMyCommands": case "deleteWebhook": case "sendChatAction": return ok(res, true);
       case "getUpdates": {
         if (isClient) {

@@ -20,8 +20,10 @@ function uploadOne(file: File, target: Target, onProgress: (pct: number) => void
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
     xhr.onload = () => {
       const body = (() => { try { return JSON.parse(xhr.responseText); } catch { return {}; } })();
-      if (xhr.status >= 200 && xhr.status < 300) resolve(body);
-      else reject(new Error(body.error ?? `Ошибка ${xhr.status}`));
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (typeof body?.id === "string" && body.id) resolve(body);
+        else reject(new Error("Загрузка не подтверждена. Проверьте вход в систему и список документов."));
+      } else reject(new Error(body?.error ?? `Ошибка ${xhr.status}`));
     };
     xhr.onerror = () => reject(new Error("Нет соединения"));
     xhr.send(file);

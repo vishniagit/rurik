@@ -71,6 +71,7 @@ export function registerQuery(f:ReturnType<typeof registerFilters>, owner:string
 
 export async function registerData(me:{id:string;role:string},sp:Search) {
   const filters=registerFilters(sp);
+  const invalidTarget=Boolean((sp.client && !filters.client) || (sp.folder && !filters.folder));
   const today=dayKey(new Date());
   const [owner,hidden]=await Promise.all([ownerScope(me),hiddenFolderIds(me)]);
   const [rows,clients,folders]=await Promise.all([
@@ -83,5 +84,5 @@ export async function registerData(me:{id:string;role:string},sp:Search) {
       .where(and(eq(folder.clientId,filters.client),isNull(client.deletedAt),clientVisible(owner),
         hidden.length?notInArray(folder.id,hidden):undefined)).orderBy(asc(folder.name)):[],
   ]);
-  return {rows:Array.from<RegisterRow>(rows),clients,folders,filters,today,pageSize:PAGE};
+  return {rows:Array.from<RegisterRow>(rows),clients,folders,filters,today,pageSize:PAGE,invalidTarget};
 }

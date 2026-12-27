@@ -1,8 +1,10 @@
 import "server-only";
+import { directorOnly } from "@/lib/portal.mjs";
 import { overdueTask } from "./task-deadline";
 import { and, asc, desc, eq, ilike, inArray, isNull, gte, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import type { ClientStatus, Segment } from "@/lib/crm/constants";
+import { countDirectory, directoryStatus, DIRECTORY_SIZE } from "@/lib/crm/directory";
 
 /** Lists show at most this many rows; the query takes one more to know that more exist. */
 export const LIST_LIMIT = 500;
@@ -15,21 +17,24 @@ function escapeLike(s: string) {
   return s.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
+/** A contact can match its parent card, without multiplying the number of results. */
+function counterpartyMatch(query: string) {
+  const q = `%${escapeLike(query.trim())}%`;
+  const digits = query.replace(/\D/g, "");
+  const number = digits.length >= 4 ? `%${digits}%` : undefined;
+  return or(
+    ilike(client.name, q), ilike(client.legalName, q), ilike(client.email, q), ilike(client.inn, number ?? q),
+    number ? sql`regexp_replace(coalesce(${client.phone}, ''), '[^0-9]', '', 'g') like ${number}` : undefined,
+    sql`exists (select 1 from ${contact} where ${contact.clientId} = ${client.id} and (
+      ${contact.name} ilike ${q} or ${contact.email} ilike ${q}
+      ${number ? sql`or regexp_replace(coalesce(${contact.phone}, ''), '[^0-9]', '', 'g') like ${number}` : sql``}))`,
+  )!;
+}
+
 function directoryConditions(f: ClientFilters, meId: string, scopeOwner: string | null) {
   const where: SQL[] = [isNull(client.deletedAt)];
   if (scopeOwner) where.push(eq(client.ownerId, scopeOwner));
-  if (f.q) {
-    // also matches contacts (see exists clause below)
-    const q = `%${escapeLike(f.q.trim())}%`;
-    const digits = f.q.replace(/\D/g, "");
-    where.push(
-      or(
-        ilike(client.name, q), ilike(client.legalName, q), ilike(client.email, q),
-        ...(digits.length >= 4 ? [ilike(client.inn, `%${digits}%`), ilike(sql`regexp_replace(coalesce(${client.phone}, ''), '\\D', '', 'g')`, `%${digits}%`)] : []),
-        sql`exists (select 1 from ${contact} where ${contact.clientId} = ${client.id} and (${contact.name} ilike ${q} or ${contact.email} ilike ${q}))`,
-      )!,
-    );
-  }
+  if (f.q) where.push(counterpartyMatch(f.q));
   if (f.owner === "me") where.push(eq(client.ownerId, meId));
   else if (f.owner && f.owner !== "all") where.push(eq(client.ownerId, f.owner));
   if (f.tag) where.push(sql`${f.tag} = any(${client.tags})`);
@@ -39,20 +44,14 @@ function directoryConditions(f: ClientFilters, meId: string, scopeOwner: string 
 export async function directoryCounts(f: ClientFilters, meId: string, owner: string | null) {
   const rows: {segment: Segment; status: ClientStatus; n: number}[] = await db.select({segment:client.segment, status:client.status, n:sql<number>`count(*)::int`})
     .from(client).where(and(...directoryConditions(f,meId,owner))).groupBy(client.segment,client.status);
-  const counts = { all:0, internal:0, external:0, unassigned:0, cold:0 };
-  const status = f.status==="cold" || f.status==="all" ? undefined : f.status;
-  for (const row of rows) {
-    if (row.status==="cold") { counts.cold+=row.n; continue; }
-    if (row.status!=="archived") counts.all+=row.n;
-    if (status ? row.status===status : row.status!=="archived") counts[row.segment]+=row.n;
-  }
-  return counts;
+  return countDirectory(rows, f);
 }
 
-export async function listClients(f: ClientFilters, meId: string, scopeOwner: string | null = null) {
+export async function listClients(f: ClientFilters, meId: string, scopeOwner: string | null = null, offset?: number) {
   const where=directoryConditions(f,meId,scopeOwner);
   if (f.segment) where.push(eq(client.segment, f.segment));
-  if (f.status && f.status !== "all") where.push(eq(client.status, f.status as "active"));
+  const status = directoryStatus(f.status);
+  if (status) where.push(eq(client.status, status));
   else where.push(sql`${client.status} not in ('archived', 'cold')`);
 
   const order =
@@ -69,8 +68,9 @@ export async function listClients(f: ClientFilters, meId: string, scopeOwner: st
     .from(client)
     .leftJoin(user, eq(user.id, client.ownerId))
     .where(and(...where))
-    .orderBy(...order)
-    .limit(LIST_LIMIT + 1);
+    .orderBy(...order, asc(client.id))
+    .limit(offset === undefined ? 100 : DIRECTORY_SIZE)
+    .offset(offset ?? 0);
 }
 
 /** `viewerId` decides which personal tasks show; without it none do. */
@@ -151,6 +151,12 @@ export async function listTasks(view: TaskView, who: "me" | "all" | string, meId
     if (view === "upcoming") where.push(gte(task.dueAt, startOfTomorrow as unknown as Date));
     if (view === "nodate") where.push(isNull(task.dueAt));
   }
+  if(directorOnly()) {
+    const tasks = await db.select({task, assigneeName:user.name})
+      .from(task).leftJoin(user, eq(user.id,task.assigneeId)).where(and(...where))
+      .orderBy(view === "done" ? desc(task.completedAt) : view === "review" ? asc(task.submittedAt) : sql`${task.dueAt} asc nulls last`, PRIORITY_ORDER,desc(task.createdAt));
+    return tasks.map(r=>({...r,task:{...r.task,clientId:null,dealId:null},clientName:null,dealTitle:null}));
+  }
   const query = db
     .select({ task, assigneeName: user.name, clientName: client.name, dealTitle: deal.title })
     .from(task)
@@ -193,8 +199,9 @@ export async function dictionary(name: "client_source" | "client_tag" | "deal_lo
   return db.select().from(dictionaryItem).where(eq(dictionaryItem.dictionary, name)).orderBy(asc(dictionaryItem.position), asc(dictionaryItem.value));
 }
 
-export async function allTags() {
-  const rows = await db.execute<{ tag: string }>(sql`select distinct unnest(tags) as tag from client where deleted_at is null order by 1`);
+export async function allTags(scopeOwner: string | null) {
+  const rows = await db.execute<{ tag: string }>(sql`select distinct unnest(tags) as tag from client where deleted_at is null
+    ${scopeOwner ? sql`and owner_id = ${scopeOwner}` : sql``} order by 1`);
   return rows.map((r) => r.tag);
 }
 
@@ -208,7 +215,7 @@ export async function searchEverything(q: string, accountIds: string[] = [], sco
   const { listArticles } = await import("@/server/knowledge/queries");
   const [clients, deals, tasks, docs, mail, billing, articles] = await Promise.all([
     db.select({ id: client.id, name: client.name, inn: client.inn }).from(client)
-      .where(and(isNull(client.deletedAt), scopeOwner ? eq(client.ownerId, scopeOwner) : undefined, or(ilike(client.name, like), ilike(client.inn, like), ilike(client.email, like), ilike(client.legalName, like))))
+      .where(and(isNull(client.deletedAt), scopeOwner ? eq(client.ownerId, scopeOwner) : undefined, counterpartyMatch(q)))
       .orderBy(desc(sql`similarity(${client.name}, ${q})`)).limit(6),
     db.select({ id: deal.id, title: deal.title, clientName: client.name }).from(deal).innerJoin(client, eq(client.id, deal.clientId))
       .where(and(isNull(deal.deletedAt), scopeOwner ? or(eq(client.ownerId, scopeOwner), eq(deal.ownerId, scopeOwner)) : undefined, ilike(deal.title, like))).limit(5),
