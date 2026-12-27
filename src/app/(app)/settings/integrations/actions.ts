@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth/session";
-import { checkStatus, getSetting, setSetting, type CheckStatus } from "@/lib/settings/store";
+import { BotTokenConflict, checkStatus, getSetting, setSetting, type CheckStatus } from "@/lib/settings/store";
 import { checkAnthropic } from "@/lib/integrations/anthropic";
 import { checkTelegram } from "@/lib/integrations/telegram";
 import { applyCaddy, checkHttps, ensureDnsRecord, switchAppUrl } from "@/lib/integrations/domain";
@@ -50,12 +50,17 @@ export async function saveTelegram(_: unknown, form: FormData): Promise<Integrat
   const r = await checkTelegram(t, proxyUrl);
   if (!r.ok) return { ok: false, status: checkStatus(false, r.message + " Настройки не изменены.") };
   const status = checkStatus(r.ok, r.message);
-  await setSetting(
-    "telegram",
-    { proxyUrl: proxyUrl ?? "", lastCheck: status, botUsername: r.username, botName: r.name },
-    { token },
-    me.id,
-  );
+  try {
+    await setSetting(
+      "telegram",
+      { proxyUrl: proxyUrl ?? "", lastCheck: status, botUsername: r.username, botName: r.name },
+      { token },
+      me.id,
+    );
+  } catch (e) {
+    if (e instanceof BotTokenConflict) return { ok: false, fieldErrors: { token: e.message } };
+    throw e;
+  }
   revalidatePath(PATH);
   revalidatePath("/settings/telegram");
   revalidatePath("/settings");

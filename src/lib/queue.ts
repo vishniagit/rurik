@@ -3,6 +3,7 @@ import { Queue, type JobsOptions } from "bullmq";
 export const QUEUE = process.env.RYURIK_QUEUE ?? "ryurik";
 
 export type JobMap = {
+  "director.extract": { id: string };
   "document.process": { documentId: string };
   "mail.sync": { accountId?: string };
   "mail.send": { outboxId: string };
@@ -41,7 +42,7 @@ export function redisConnection() {
  */
 export const HEAVY_QUEUE = `${QUEUE}-heavy`;
 export const HEAVY_JOBS: ReadonlySet<JobName> = new Set<JobName>([
-  "document.process", "document.contract", "document.link", "documents.purge", "backup.run", "storage.move", "registry.refresh",
+  "director.extract", "document.process", "document.contract", "document.link", "documents.purge", "backup.run", "storage.move", "registry.refresh",
 ]);
 
 const defaultJobOptions = { attempts: 3, backoff: { type: "exponential" as const, delay: 5000 }, removeOnComplete: 500, removeOnFail: 1000 };

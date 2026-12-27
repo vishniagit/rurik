@@ -1,0 +1,410 @@
+"use client";
+import { operationId } from "@/lib/director/id";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { type Command, type View, type RequestData, voiceConfirm } from "@/lib/director/types";
+import { Conversation, type VoicePhase } from "@/app/(app)/day/conversation";
+import { selectedNumbers } from "@/lib/director/plan";
+import { DeviceVoice, installSpeechPack, speechPack } from "./device-voice";
+type Status = {model:string|null; enabled:boolean; speech:boolean; tts:boolean; standalone:boolean};
+export const endpoint = "/api/director";
+async function request(data: unknown) {
+  const r = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+    cache: "no-store",
+  });
+  if (!r.ok) throw new Error((await r.json()).error || "Ошибка сервера.");
+  return r;
+}
+const labels: Record<VoicePhase, string> = {
+  off: "",
+  starting: "Включаю микрофон",
+  listening: "Слушаю",
+  talking: "Слышу вас",
+  recognizing: "Распознаю",
+  thinking: "Готовлю ответ",
+  speaking: "Отвечаю",
+};
+export function joinSpeech(current: string, next: string) {
+  const a = current.trimEnd(),
+    b = next.trimStart();
+  for (let n = Math.min(80, a.length, b.length); n >= 10; n--)
+    if (a.slice(-n).toLowerCase() === b.slice(0, n).toLowerCase()) return a + b.slice(n);
+  return a + (a ? " " : "") + b;
+}
+export function useChat(compact = false, initialSpeech=false) {
+  const [services,setServices]=useState<Status>();
+  const [checking,setChecking]=useState(false);
+  const [pack,setPack]=useState<Awaited<ReturnType<typeof speechPack>>>("unavailable");
+  const [voiceOutput,setVoiceOutput]=useState(false);
+  const [secure,setSecure]=useState(false);
+  const [online,setOnline]=useState(true);
+  const checks=useRef({id:0});
+  const checkServices=useCallback(async()=>{
+    const n=++checks.current.id;
+    setChecking(true);
+    setSecure(window.isSecureContext && !!navigator.mediaDevices?.getUserMedia);
+    void speechPack().then(v=>{if(checks.current.id===n)setPack(v)});
+    try{
+      const r=await fetch(endpoint+"?status=1",{cache:"no-store",redirect:"error",signal:AbortSignal.timeout(6000)});
+      if(!r.ok)throw Error();
+      const info:Status=await r.json();
+      if(checks.current.id===n)setServices(info);
+    }catch{if(checks.current.id===n)setServices(undefined)}
+    finally{if(checks.current.id===n)setChecking(false)}
+  },[]);
+  useEffect(()=>{
+    const check=checks.current;
+    const update=()=>setVoiceOutput(!!window.speechSynthesis?.getVoices().some(v=>v.localService && /^ru/i.test(v.lang)));
+    const onlineChange=()=>{setOnline(navigator.onLine);if(navigator.onLine)void checkServices()};
+    const start=setTimeout(()=>{update();setOnline(navigator.onLine);void checkServices()},0);
+    window.addEventListener("online",onlineChange);
+    window.addEventListener("offline",onlineChange);
+    window.speechSynthesis?.addEventListener?.("voiceschanged",update);
+    return ()=>{clearTimeout(start);check.id++;window.speechSynthesis?.removeEventListener?.("voiceschanged",update);window.removeEventListener("online",onlineChange);window.removeEventListener("offline",onlineChange)};
+  },[checkServices]);
+  const serverSpeech=services?.speech ?? initialSpeech;
+  const canListen=secure && (serverSpeech || pack==="available");
+  const canSpeak=voiceOutput||!!services?.tts;
+  const [playing,setPlaying]=useState(false);
+  const submitting = useRef(false);
+  const [installing,setInstalling]=useState(false);
+  const [view, setView] = useState<View>(),
+    [text, setText] = useState(""),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [phase, setPhase] = useState<VoicePhase>("off"),
+    [talk, setTalk] = useState(false),
+    [audio, setAudio] = useState(false),
+    [selected, setSelected] = useState<string[]>([]),
+    [doc, setDoc] = useState<string>();
+  const data = useRef<View | undefined>(undefined),
+    field = useRef(""),
+    active = useRef<Conversation | DeviceVoice | null>(null),
+    chosen = useRef<string[]>([]),
+    reading = useRef<HTMLAudioElement | null>(null),
+    sound = useRef(false),
+    source = useRef<string | undefined>(undefined),
+    serial = useRef(Promise.resolve()),
+    failed = useRef<RequestData | undefined>(undefined),
+    speechId = useRef(0);
+  const choose = useCallback((ids: string[]) => {
+    chosen.current = ids;
+    setSelected(ids);
+  }, []);
+  const write = useCallback((value: string) => {
+    field.current = value;
+    setText(value);
+  }, []);
+  const stopSound = useCallback(() => {
+    speechId.current++;
+    setPlaying(false);
+    active.current?.interrupt();
+    reading.current?.pause();
+    window.speechSynthesis?.cancel();
+  }, []);
+  const stop = useCallback(() => {
+    active.current?.stop();
+    active.current = null;
+    stopSound();
+  }, [stopSound]);
+  const speak = useCallback(
+    async (text: string, brief = false) => {
+      stopSound();
+      const run = speechId.current;
+      if(!brief)setPlaying(true);
+      const local = window.speechSynthesis?.getVoices().find((v) => v.localService && /^ru/i.test(v.lang));
+      const conversation = brief ? active.current : null;
+      if (!brief && active.current) active.current.stop();
+      const chunks = text.match(/[\s\S]{1,400}(?:\s|$)|[\s\S]{1,400}/g) || [];
+      try {
+        for (const chunk of chunks) {
+          if (run !== speechId.current || document.hidden) return;
+          if (local) {
+            const line = new SpeechSynthesisUtterance(chunk);
+            line.lang = "ru-RU";
+            line.voice = local;
+            if (conversation) {
+              conversation.say(line);
+              return;
+            }
+            await new Promise<void>((resolve) => {
+              line.onend = () => resolve();
+              line.onerror = () => resolve();
+              window.speechSynthesis.speak(line);
+            });
+          } else {
+            const blob = await (await request({ op: "tts", text: chunk })).blob();
+            if (run !== speechId.current) return;
+            const url = URL.createObjectURL(blob);
+            const player = (reading.current = new Audio(url));
+            const release = () => URL.revokeObjectURL(url);
+            for (const event of ["pause","ended","error"]) player.addEventListener(event, release, { once: true });
+            if (conversation) {
+              conversation.playAudio(player, chunk);
+              return;
+            }
+            await player.play();
+            await new Promise<void>((resolve) => {
+              player.onended = () => resolve();
+              player.onpause = () => resolve();
+            });
+          }
+        }
+      } catch (e) {
+        setError((e as Error).message);
+        conversation?.resumeIfWaiting();
+      } finally { if (speechId.current===run) setPlaying(false); }
+    },
+    [stopSound],
+  );
+  const send = useCallback(
+    (cmd: Command, repeat?: RequestData) => {
+      const run = async () => {
+        const v = data.current;
+        const msg = repeat ?? { cmd, chatId: v?.chatId, revision: v?.revision, requestId: operationId() };
+        if (repeat && repeat.chatId && repeat.chatId!==v?.chatId) return;
+        if (cmd.op === "draft" && (!v || cmd.text === v.input || cmd.text !== field.current)) return;
+        if (cmd.op !== "draft") {
+          setBusy(true);
+          setError("");
+        }
+        try {
+          const result = await request(msg);
+          const next: View = await result.json();
+          const changed = next.chatId !== v?.chatId;
+          data.current = next;
+          setView(next);
+          failed.current = undefined;
+          if (changed || cmd.op === "clear") {
+            stop();
+            write(next.input);
+            source.current = undefined;
+            setDoc(undefined);
+            if (v && changed && location.pathname === "/m")
+              window.history.replaceState(window.history.state, "", "/m?chat=" + next.chatId);
+          } else if (cmd.op === "say" && !cmd.voice && field.current === cmd.text) write("");
+          else if (cmd.op === "open" && field.current === v?.input) write(next.input);
+          const ids = next.items.filter((i) => !i.missing.length).map((i) => i.id);
+          if (cmd.op === "say" && /^создай только/i.test(cmd.text)) choose(selectedNumbers(cmd.text, next.items));
+          else if (changed || cmd.op !== "draft")
+            choose(
+              ids.filter(
+                (id) => changed || !v?.items.some((i) => i.id === id && !i.missing.length) || chosen.current.includes(id),
+              ),
+            );
+          if (cmd.op === "say" || cmd.op === "confirm") {
+            const last = next.turns.at(-1);
+            if (sound.current && last?.answer && (!cmd.voice || active.current))
+              await speak(last.spoken || last.answer.slice(0, 250), true);
+          }
+          return next;
+        } catch (e) {
+          failed.current = msg;
+          if (v && cmd.op === "confirm" && e instanceof Error && e.message.startsWith("Версия изменилась")) {
+            try {
+              const res = await request({ cmd: { op: "open", chatId: v.chatId }, requestId: operationId() });
+              const current: View = await res.json();
+              data.current = current;
+              setView(current);
+              if (field.current === v.input) write(current.input);
+              choose([]);
+              failed.current = undefined;
+              setError("Разбор изменился в другом сеансе. Показаны актуальные записи. Проверьте оставшиеся пункты.");
+              return;
+            } catch {
+              // Keep the original operation ID for a safe retry if the refresh also failed.
+            }
+          }
+          setError(e instanceof TypeError ? "Связь прервалась. Черновик остался в поле." : (e as Error).message);
+          if (cmd.op === "say" && cmd.voice) write(joinSpeech(field.current, cmd.text));
+        } finally {
+          if (cmd.op !== "draft") setBusy(false);
+        }
+      };
+      const queued = serial.current.then(run);
+      serial.current = queued.then(
+        () => undefined,
+        () => undefined,
+      );
+      return queued;
+    },
+    [choose, speak, stop, write],
+  );
+  useEffect(() => {
+    const query = new URLSearchParams(location.search);
+    const id = (key: string) => query.get(key) || undefined;
+    const start = window.setTimeout(
+      () =>
+        void send(
+          compact ? { op: "open" } : { op: "open", chatId: id("chat"), source: id("source"), task: id("task") },
+        ).then((v) => {
+          if (v && (id("source") || id("task")))
+            requestAnimationFrame(() =>
+              document
+                .getElementById("turn-" + (id("source") || v.tasks.find((t) => t.id === id("task"))?.source))
+                ?.scrollIntoView({ block: "center" }),
+            );
+        }),
+      0,
+    );
+    const hidden = () => {
+      if (document.hidden) stop();
+    };
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      clearTimeout(start);
+      document.removeEventListener("visibilitychange", hidden);
+      stop();
+    };
+  }, [send, compact, stop]);
+  useEffect(() => {
+    if (!view || view.input === text || busy || failed.current) return;
+    const timer = setTimeout(() => void send({ op: "draft", text }), 550);
+    return () => clearTimeout(timer);
+  }, [view, text, send, busy, error]);
+  const change = async (cmd: Command) => {
+    const leaving=cmd.op==="open" || cmd.op==="new" || cmd.op==="project";
+    if(leaving)stop();
+    if(data.current && field.current!==data.current.input && !["say","clear","draft"].includes(cmd.op)){
+      await send({op:"draft",text:field.current});
+      if(failed.current)return;
+    }
+    return send(cmd);
+  };
+  useEffect(()=>{
+    const refresh=()=>{
+      const v=data.current;
+      if(!v || compact || document.hidden || failed.current || active.current || busy ||
+        v.input!==field.current || document.querySelector("dialog[open]"))return;
+      const sync=async()=>{
+        if(v!==data.current || failed.current || v.input!==field.current || active.current)return;
+        try{
+          const reply=await request({cmd:{op:"open",chatId:v.chatId},requestId:operationId()});
+          const next:View=await reply.json();
+          if(v!==data.current || field.current!==v.input || active.current || document.hidden || document.querySelector("dialog[open]"))return;
+          if(next.revision!==v.revision)return;
+          if(JSON.stringify(next.tasks)!==JSON.stringify(v.tasks) || JSON.stringify(next.results)!==JSON.stringify(v.results) ||
+            JSON.stringify(next.records)!==JSON.stringify(v.records)){
+            data.current=next;
+            setView(next);
+          }
+        }catch{/* Keep the draft and retry on the next focus. */}
+      };
+      serial.current=serial.current.then(sync);
+    };
+    const timer=setInterval(refresh,30000);
+    window.addEventListener("focus",refresh);
+    return ()=>{clearInterval(timer);window.removeEventListener("focus",refresh)};
+  },[busy,compact]);
+  const toggle = async (converse: boolean) => {
+    if (active.current) {
+      if (!talk) active.current.finishDictation();
+      else stop();
+      return;
+    }
+    if(!canListen){setError("Распознавание недоступно. Проверьте настройки голоса.");return;}
+    stopSound();
+    setError("");
+    setTalk(converse);
+    const session = operationId(),
+      chat = data.current?.chatId;
+    if (!chat) return;
+
+    const token = (end = false) => request({ op: "voice", chat, session, stop: end }).catch(() => undefined);
+    const sessionStarted = converse ? token() : Promise.resolve(undefined);
+    const Voice = serverSpeech ? Conversation : DeviceVoice;
+    const mic: Conversation | DeviceVoice = new Voice({
+      dictation: !converse,
+      phase: setPhase,
+      notice: setError,
+      stopped: () => {
+        active.current = null;
+        setTalk(false);
+        if (converse) void token(true);
+      },
+      heard: async (line: string) => {
+        if (active.current !== mic || data.current?.chatId !== chat) return;
+        if (!converse) {
+          write(joinSpeech(field.current, line));
+          return;
+        }
+        if (/^прочитай (?:весь ответ|полностью|ответ полностью)[.!]?$/i.test(line)) {
+          const text = data.current?.turns.at(-1)?.answer;
+          if (text) await speak(text);
+          return;
+        }
+        if (voiceConfirm.test(line)) {
+          if (!chosen.current.length) {
+            setError("Нет выбранных пунктов для подтверждения.");
+            return;
+          }
+          if (!(await sessionStarted) || active.current !== mic) {
+            setError("Голосовая сессия недоступна. Подтвердите кнопкой.");
+            return;
+          }
+          await send({ op: "confirm", ids: chosen.current, phrase: line, voice: true, session });
+        } else {
+          void token();
+          await send({ op: "say", text: line, voice: true, document: source.current });
+        }
+      },
+    });
+    if (converse && canSpeak) {
+      setAudio(true);
+      sound.current = true;
+    }
+    active.current = mic;
+    await mic.start();
+  };
+  return {
+    services, checking, checkServices, canListen, canSpeak, secure, pack, serverSpeech, voiceOutput, online, playing, installing,
+    installPack:async()=>{
+      setInstalling(true);
+      try {
+        if(!await installSpeechPack())setError("Не удалось установить русский язык. Проверьте настройки браузера.");
+        await checkServices();
+      } finally {setInstalling(false)}
+    },
+    view,
+    text,
+    write,
+    error,
+    setError,
+    busy,
+    change,
+    choose,
+    selected,
+    talk,
+    toggle,
+    stop,
+    phase,
+    status: labels[phase],
+    audio,
+    flip: () => {
+      if (audio) stopSound();
+      sound.current = !audio;
+      setAudio(!audio);
+    },
+    speak,
+    stopSound,
+    doc,
+    attach: (id?: string) => {
+      source.current = id;
+      setDoc(id);
+    },
+    retry: () => {
+      const msg = failed.current;
+      if (msg) void send(msg.cmd, msg);
+      else setError("");
+    },
+    submit: async () => {
+      if (busy || submitting.current || !field.current.trim()) return;
+      submitting.current = true;
+      try { return await send({ op: "say", text: field.current, document: source.current }); }
+      finally { submitting.current = false; }
+    },
+  };
+}
+export type Controller = ReturnType<typeof useChat>;

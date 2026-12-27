@@ -7,6 +7,16 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   distDir: process.env.NEXT_DIST_DIR || ".next",
   allowedDevOrigins: ["10.77.0.14", "192.168.10.161"],
+  // Windows installations without junction privileges can use next build --webpack.
+  // Compile the same Tailwind entry before Next's CSS pipeline in that mode.
+  webpack(config) {
+    config.module.rules.push({
+      test: /[\\/]src[\\/]app[\\/]globals\.css$/,
+      enforce: "pre",
+      use: ["@tailwindcss/turbopack"],
+    });
+    return config;
+  },
   turbopack: {
     rules: {
       "*.css": {

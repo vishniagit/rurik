@@ -1,4 +1,5 @@
 import "server-only";
+import { directorOnly } from "@/lib/portal.mjs";
 import { cache } from "react";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -22,6 +23,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session || session.user.banned) return null;
   const role = isRole(session.user.role) ? session.user.role : "manager";
+  if (directorOnly() && role !== "admin") return null;
   return {
     id: session.user.id,
     name: session.user.name,
@@ -43,7 +45,9 @@ const SECURITY_PAGE = "/settings/security";
 export async function requireUser(): Promise<CurrentUser> {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+
   if (await mustEnroll2fa(user)) {
+    if (directorOnly()) redirect("/login?enroll=1");
     const h = await headers();
     const isPageRender = !h.get("next-action") && (h.get("x-ryurik-path") ?? "") === SECURITY_PAGE;
     if (!isPageRender) redirect(`${SECURITY_PAGE}?required=1`);

@@ -1,4 +1,5 @@
 import "server-only";
+import {directorOnly} from "@/lib/portal.mjs";
 import { listTasks } from "@/server/crm";
 import { flowOf, timesRu } from "@/lib/task-flow";
 import { dayKey, dueBucket, dueLabel, hm } from "./dates";
@@ -30,8 +31,8 @@ export function toMTask(r: Row, today: string, withAssignee: boolean, meId: stri
     flow.postponed ? `перенесена ${timesRu(flow.postponed)}` : null,
   ];
   return {
-    id: t.id, title: t.title, clientId: t.clientId, recurring: !!t.recurrence, status: t.status, flow,
-    sub: [withAssignee && !t.isPrivate ? r.assigneeName : null, r.clientName, ...marks].filter(Boolean).join(" · "),
+    id: t.id, title: t.title, clientId: directorOnly()?null:t.clientId, recurring: !!t.recurrence, status: t.status, flow,
+    sub: [withAssignee && !t.isPrivate ? r.assigneeName : null, directorOnly()?null:r.clientName, ...marks].filter(Boolean).join(" · "),
     due: dueLabel(t.dueAt, t.dueHasTime, today),
     priority: t.priority as Importance, personal: t.isPrivate,
     canPersonal: t.createdBy === meId && t.assigneeId === meId,

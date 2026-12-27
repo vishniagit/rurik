@@ -1,0 +1,14 @@
+.dh .dh-tg p { font-size:14px; font-weight:420; }
+.dh .dh-tg small { display:block; margin-top:7px; }
+.dh .dh-tg button, .dh .dh-tg a { font-size:13px; }
+.dh .dh-tg p a { min-height:24px; padding:0; gap:0; font-size:inherit; }
+.dh .dh-tg .dh-primary { background:var(--dm-accent); color:var(--dm-on-accent); }
+.dh .dh-tg .dh-tg-remove { background:var(--dm-danger-soft); color:var(--dm-danger); }
+.dh .dh-tg form { margin-bottom:0; }
+.dh .dh-tg input[name="botToken"] { font-size:16px; }
+.dh .dh-tg-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+.dh .dh-tg summary { width:100%; min-height:36px; font-size:13px; }
+.dh .dh-tg dl { margin:8px 0; font-size:13px; }
+.dh .dh-tg dt { font-weight:580; margin-top:8px; }
+.dh .dh-tg dd { margin:2px 0; color:var(--dm-muted); }
+.dh .dh-tg-success { display:flex; gap:6px; margin-top:10px; align-items:flex-start; color:var(--dm-success); }

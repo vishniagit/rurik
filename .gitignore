@@ -50,6 +50,8 @@ next-env.d.ts
 .next-a/
 .next-b/
 .next-preview/
+.next-portals/
+.preview/
 .next-check/
 test-results/
 playwright-report/

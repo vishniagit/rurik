@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { buildSystemPrompt, sanitize } from "@/server/ai/analyze";
 vi.mock("server-only", () => ({}));
 vi.mock("@/db", () => ({ db: {} }));
 
 describe("AI suggestion sanitising", () => {
-  it("drops invented client ids, clamps confidence and bad dates", async () => {
-    const { sanitize } = await import("@/server/ai/analyze");
+  it("drops invented client ids, clamps confidence and bad dates", () => {
     const s = sanitize(
       {
         summary: "x", category: "request", urgency: "normal",
@@ -26,8 +26,7 @@ describe("AI suggestion sanitising", () => {
     expect(s.actions[1]).toMatchObject({ date: "2026-12-01", time: "15:00" });
   });
 
-  it("system prompt carries company context", async () => {
-    const { buildSystemPrompt } = await import("@/server/ai/analyze");
+  it("system prompt carries company context", () => {
     expect(buildSystemPrompt("Мы продаём сыры")).toContain("Контекст компании от администратора:\nМы продаём сыры");
     expect(buildSystemPrompt("")).not.toContain("Контекст компании");
   });

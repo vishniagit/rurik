@@ -1,0 +1,430 @@
+import { operationId } from "@/lib/director/id";
+import { parseTaskText } from "@/lib/ru-date";
+import { type Card, type Context, type Kind, type Project, writable, shortDate, labels } from "./types";
+const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/[^a-zа-я0-9]+/g, " ")
+    .trim();
+const stem = (w: string) =>
+  w.length > 4 ? w.replace(/(?:иями|ого|ому|ами|ого|ия|ую|ой|ый|ые|ов|ей|ом|ам|ах|у|е|ы|а|и|я|ю)$/, "") : w;
+const words = (s: string) =>
+  norm(s)
+    .split(" ")
+    .map(stem)
+    .filter((s) => s.length >= 3);
+const tidy = (s: string) =>
+  s
+    .replace(/^[,.:–—\s-]+|[,.!;\s]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const numbers = [
+  "первую",
+  "вторую",
+  "третью",
+  "четвертую",
+  "пятую",
+  "шестую",
+  "седьмую",
+  "восьмую",
+  "девятую",
+  "десятую",
+];
+export function selectedNumbers(s: string, items: Card[]) {
+  const terms = norm(s).split(" ");
+  return items.filter((i) => terms.includes(numbers[i.n - 1]) || terms.includes(String(i.n))).map((i) => i.id);
+}
+function when(s: string, now: Date) {
+  const clean = s.replace(/на (сегодня|завтра|послезавтра)/gi, "$1").replace(
+    /(к|до|в) (девяти|десяти|десять|одиннадцати|двенадцати|пяти|шести|семи|восьми)(?![а-я])/gi,
+    (_, a, b) =>
+      a +
+      " " +
+      (
+        {
+          девяти: 9,
+          десяти: 10,
+          десять: 10,
+          одиннадцати: 11,
+          двенадцати: 12,
+          пяти: 5,
+          шести: 6,
+          семи: 7,
+          восьми: 8,
+        } as Record<string, number>
+      )[b.toLowerCase()] +
+      ":00",
+  );
+  const p = parseTaskText(clean, now);
+  return {
+    date:
+      p.time &&
+      !/сегодня|завтра|через|понедель|вторник|сред[уеы]|четверг|пятниц|суббот|воскресен|\d{1,2}[. ](?:\d\d|[а-я]{3,})/i.test(
+        clean,
+      )
+        ? ""
+        : p.date || "",
+    time: p.time || "",
+    title: tidy(p.title),
+  };
+}
+export function persons(text: string, c: Context) {
+  const s = norm(text).split(" ");
+  const list = c.people.filter((p) =>
+    p.name
+      .split(" ")
+      .some((w) =>
+        s.some(
+          (t) =>
+            t.length >= 3 &&
+            (stem(t) === stem(norm(w)) || t === norm(w) + "у" || t === norm(w) + "а" || t === norm(w) + "е"),
+        ),
+      ),
+  );
+  const full = list.filter(
+    (p) =>
+      p.name.includes(" ") &&
+      p.name.split(" ").every((w) => s.some((t) => t === norm(w) || t === norm(w) + "у" || stem(t) === stem(norm(w)))),
+  );
+  return full.length ? full : list;
+}
+export function namedProjects(q: string, projects: Project[]) {
+  const clean = " " + norm(q) + " ",
+    s = words(q);
+  const scores = projects.map((p) => ({
+    p,
+    n: Math.max(
+      ...[p.name, ...p.aliases].map((a) => {
+        const keys = words(a);
+        if (clean.includes(" " + norm(a) + " ")) return 20 + keys.length;
+        if (keys.length && keys.every((k) => s.includes(k))) return 10 + keys.length;
+        return keys.length > 1 && s.includes(keys[keys.length - 1]) ? 1 : 0;
+      }),
+    ),
+  }));
+  const best = Math.max(1, ...scores.map((x) => x.n));
+  return scores.filter((x) => x.n === best).map((x) => x.p);
+}
+function route(q: string, c: Context, kind: Kind, person: string | null, topic: string | null) {
+  const s = norm(q);
+  const personal = /(?:^| )(?:в личное|это личное|личная задача|лично мне)/.test(s);
+  const result = (projectId: string | null, reason: string, missing: string[] = []) => ({
+    projectId,
+    reason,
+    personal,
+    missing,
+  });
+  if (personal || /(?:^| )в общие/.test(s)) return result(null, personal ? "Личная запись" : "Указаны общие");
+  const projects = c.projects.filter((p) => !p.archived);
+  const named = namedProjects(q, projects);
+  const ambiguous = (ps: Project[]) => result(null, "Куда отнести? " + ps.map((p) => p.name).join(" или "), ["Проект"]);
+  if (named.length > 1) return ambiguous(named);
+  if (named[0] && c.document && c.document.projectId !== named[0].id)
+    return result(named[0].id, "Документ в другом проекте. Подтвердите назначение", ["Проект"]);
+  if (named[0]) return result(named[0].id, "Название в реплике");
+  if (c.document) return result(c.document.projectId, "Выбран материал «" + c.document.title + "»");
+  if (/туда же|по нему|по ней|к нему/.test(s) && topic) return result(topic, "Последняя тема");
+  if (/по договору клиента|по клиенту/.test(s)) {
+    const options = projects.filter((p) => p.clientId);
+    if (options.length > 1) return ambiguous(options);
+  }
+  if (/(?:еще мысль|общая идея)/.test(s)) return result(null, "Отдельная мысль");
+  if (topic && kind !== "idea") return result(topic, "Продолжение темы");
+  if (c.projectId) return result(c.projectId, "Открытый проект");
+  const keys = words(q).filter((w) => w.length >= 4 && !/задач|постав|провер|созда|завтр/.test(w));
+  const related = projects.filter((p) => {
+    const data = words(
+      [
+        p.goal,
+        ...c.records.filter((r) => r.projectId === p.id && r.status === "confirmed").map((r) => r.title),
+        ...c.tasks.filter((t) => t.projectId === p.id).map((t) => t.title),
+      ].join(" "),
+    );
+    return keys.some((k) => data.includes(k)) || (person && person !== c.me && Object.hasOwn(p.members, person));
+  });
+  if (related.length > 1) return ambiguous(related);
+  if (related.length) return result(related[0].id, "Связь с целью, участниками или материалами");
+  if (/по проекту|к проекту/.test(s)) return ambiguous(projects);
+  return result(null, "Без привязки к проекту");
+}
+export function validate(i: Card, c: Context): Card {
+  const missing: string[] = i.missing.filter((m) => m === "Проект" || m === "Предмет" || m === "Уточните действие");
+  if (!i.title.trim() || i.title.length > (i.kind === "task" ? 300 : 12000)) missing.push("Формулировка");
+  if (i.projectId && !c.projects.some((p) => p.id === i.projectId && writable(p, c.me)))
+    missing.push("Нет права записи");
+  if (i.personal && i.projectId) missing.push("Личная запись без проекта");
+  let similar: string | undefined;
+  if (i.kind === "task") {
+    if (!c.people.some((p) => p.id === i.assignee) || (i.personal && i.assignee !== c.me)) missing.push("Исполнитель");
+    if (!i.date && (i.assignee !== c.me || i.time)) missing.push("Срок");
+    const a = words(i.title);
+    const duplicate = c.tasks.find(
+      (t) =>
+        t.status === "open" &&
+        t.projectId === i.projectId &&
+        t.personal === i.personal &&
+        t.assignee === i.assignee &&
+        (norm(t.title) === norm(i.title) ||
+          (a.length >= 2 &&
+            a.filter((k) => words(t.title).includes(k)).length / Math.max(a.length, words(t.title).length) >= 0.75)),
+    );
+    similar = duplicate?.id;
+    if (similar && !i.choice) missing.push("Похожая задача");
+  }
+  return { ...i, missing, similar };
+}
+export function amend(i: Card, patch: Partial<Card>, c: Context) {
+  const next = {
+    ...i,
+    ...patch,
+    manual: true,
+    direct: false,
+    missing: i.missing.filter((m) =>
+      m === "Проект" ? patch.projectId === undefined : m === "Предмет" && !patch.title,
+    ),
+  };
+  if (patch.projectId !== undefined) next.reason = "Выбрано вручную";
+  if (next.personal) {
+    next.projectId = null;
+    next.assignee = c.me;
+  }
+  if (!patch.choice && (patch.title || patch.assignee || patch.projectId !== undefined)) delete next.choice;
+  return validate(next, c);
+}
+export const eligible = (i: Card, c: Context) =>
+  i.kind === "task" &&
+  i.direct &&
+  !i.manual &&
+  i.assignee === c.me &&
+  !i.missing.length &&
+  !i.similar &&
+  !i.personal &&
+  (!c.projectId || i.projectId === c.projectId) &&
+  !i.target;
+export function parse(text: string, c: Context, original: Card[], count: number, source: string, now: Date) {
+  let items = original.map((i) => ({ ...i })),
+    topic = c.topic || c.projectId;
+  const questions: string[] = [],
+    changes: string[] = [];
+  let previous = "",
+    lastAction = "";
+  // Keep quoted speech in one fragment, even when it contains a full stop or several commands.
+  const quoted: string[] = [];
+  const input = text.replace(/[«“„"][\s\S]*?[»”"]/g, (fragment) => "«" + (quoted.push(fragment) - 1) + "»");
+  for (const raw of input
+    .replace(/(^|[.!?]\s+)если ([^.!?]+)/gi, (_, a, b) => a + "если " + b.replace(/,\s+/g, " "))
+    .split(
+      /(?<=[.!?])\s+|\n+|;\s*|,\s*(?:а\s+)?(?=(?:по\s+|в общие|в личное|поставь|поручи|пусть|затем |ещё |еще ))/i,
+    )) {
+    const quote = raw.trim().replace(/«(\d+)»/g, (original, i) => quoted[Number(i)] ?? original);
+    if (!quote) continue;
+    if (items.length > 200) break;
+    let q = tidy(quote);
+    const s = norm(q);
+    if (/^(остальное оставь|пока просто запиши эту идею|остальное без изменений|подтверждаю|рюрик подтверждаю)/.test(s))
+      continue;
+    if (/^(?:создай|сохрани) только /.test(s)) {
+      changes.push("Выберите номера и подтвердите сохранение.");
+      continue;
+    }
+    const names = persons(s, c);
+    // Keep an explicit number even if that card was removed. Never fall back to another card.
+    const address = s.replace(/^(?:(?:теперь|перенеси|измени|поставь|исправь|в) )+/, "");
+    const ordinal = numbers.indexOf(address.split(" ")[0]);
+    const numbered = address.match(/^пункт(?:е)? (\d+)(?: |$)/);
+    const number = numbered ? Number(numbered[1]) : ordinal >= 0 ? ordinal + 1 : undefined;
+    const corrected = when(q, now);
+    const recipient = s.match(/^([а-яa-z-]+(?: [а-яa-z-]+){0,2}) срок /)?.[1];
+    const deadline = s.startsWith("срок ") || recipient?.split(" ").every((word) => persons(word, c).length > 0);
+    if (
+      number !== undefined ||
+      /^(?:последнюю|это к|это в)(?: |$)/.test(address) ||
+      (items.length && !q.endsWith("?") && (deadline || /^(?:нет |лучше |точнее )/.test(s)) && !!corrected.date)
+    ) {
+      const who = names.length ? items.filter((i) => names.some((p) => p.id === i.assignee)) : null;
+      const target = number !== undefined
+        ? items.find((i) => i.n === number)
+        : who
+          ? who.length === 1
+            ? who[0]
+            : null
+          : items.at(-1);
+      if (!target) {
+        changes.push("Уточните номер пункта.");
+        continue;
+      }
+      if (/убери|исключи/.test(s)) {
+        items = items.filter((i) => i !== target);
+        changes.push("Убрал из разбора № " + target.n);
+        continue;
+      }
+      const patch: Partial<Card> = {};
+      if (corrected.date) patch.date = corrected.date;
+      if (corrected.time) patch.time = corrected.time;
+      const named = namedProjects(q, c.projects);
+      if (named.length === 1) {
+        patch.projectId = named[0].id;
+        patch.personal = false;
+      }
+      if (/в общие|в личное/.test(s)) {
+        patch.personal = s.includes("личное");
+        patch.projectId = null;
+      }
+      if (!Object.keys(patch).length) {
+        changes.push("Уточните, что изменить в № " + target.n);
+        continue;
+      }
+      items[items.indexOf(target)] = amend(target, patch, c);
+      changes.push(
+        "Исправил черновик № " +
+          target.n +
+          (patch.date ? " · " + shortDate(patch.date) : "") +
+          ". Остальные пункты без изменений.",
+      );
+      continue;
+    }
+    if (
+      /^(?:план на|встречи|мой день|какие |почему|что ты запомнил|где мы|с чего|что (?:у меня|дальше|решили)|когда|сколько|како|кто |покажи|найди|сравни(?!ть)|подготовь|напиши|составь|отредактируй|сократи|добавь в (?:письмо|текст)|сохрани (?:сравнение|ответ|результат)|прочитай|продолжи|итоги дня)/.test(
+        s,
+      ) ||
+      /^(?:мои задачи|мои поручения|задачи (?:на|по|без|у)|просроченные задачи|что (?:просрочено|на проверке|на контроле)|кому (?:я )?поручил)(?: |$)/.test(s) ||
+      q.endsWith("?")
+    ) {
+      questions.push(q);
+      continue;
+    }
+    if (
+      /не ставь|не создавай|не поручай|ничего не ставь|не надо ставить|отмени задачу/.test(s) &&
+      !/запомни|просто запиши/.test(s)
+    )
+      continue;
+    let kind: Kind = "note";
+    const delegate = /(?:^| )(?:поручи|пусть|назначь|делегируй) /.test(s);
+    const direct = /^(?:(?:по|для) [а-яa-z0-9]+ )?(?:поставь|создай|запланируй|добавь|напомни) (?:задачу )?мне /.test(
+      s,
+    );
+    if (
+      /сказал|говорил|по словам|цитат|«|“|["”]|^если |^при условии|не ставь|только запиши|просто запомни|просто запиши|не надо |уже (?:все )?сделал/.test(
+        q.toLowerCase(),
+      )
+    )
+      kind = "note";
+    else if (/может|иде[яю]|мысль|надо бы|можно бы|хорошо бы|неплохо бы/.test(s)) kind = "idea";
+    else if (/решили|утвердили|отменили|приняли решение/.test(s)) kind = "decision";
+    else if (/договорились/.test(s)) kind = "agreement";
+    else if (/ограничение|нельзя/.test(s)) kind = "constraint";
+    else if (/прислал|получили|завершил|уже |факт /.test(s)) kind = "fact";
+    else if (/открытый вопрос/.test(s)) kind = "question";
+    else if (
+      delegate ||
+      direct ||
+      /^(?:в личное |в общие |по \S+ )?(?:мне |надо |нужно |затем |поставь |добавь |создай |напомни |\S+ть(?: |$)|\S+ти |проверь |сделай )/.test(
+        s,
+      ) ||
+      (/^по /.test(s) && previous === "task")
+    )
+      kind = "task";
+    if (!/[«“„"]|сказал|цитат|по словам/i.test(quote) && /^(?:исправь|забудь)(?: |$)|отменили.*утвердили/.test(s))
+      kind = s.startsWith("забудь") ? "forget" : "replace";
+    const assignee = kind === "task" && delegate ? (names.length === 1 ? names[0].id : null) : c.me;
+    const r = route(q, c, kind, assignee, topic);
+    if (r.projectId && !r.missing.length) topic = r.projectId;
+    if (r.personal || /в общие/.test(s)) topic = null;
+    const p = c.projects.find((p) => p.id === r.projectId);
+    if (p && namedProjects(q, [p]).length)
+      q = q.replace(/(?:^|\s)(по|к|для)\s+(?:проекту\s+)?([^,–—\s]+)(?:\s+([^,–—\s]+))?/i, (m, a, b, d) =>
+        d && norm(p.name) === norm(b + " " + d)
+          ? " "
+          : namedProjects(b, [p]).length
+            ? " " + (d || "")
+            : d && namedProjects(b + " " + d, [p]).length
+              ? " "
+              : m,
+      );
+    q = tidy(q.replace(/^(?:в личное|это личное|в общие|и ещ[её] мысль|мысль|идея|решили|запомни)\s*/i, ""));
+    let date = "",
+      time = "",
+      target: string | undefined;
+    if (kind === "task") {
+      if (delegate && names.length)
+        q = q.replace(/(пусть|поручи|назначь|делегируй)\s+([^ ,]+)(?:\s+([^ ,]+))?/i, (_, a, b, d) =>
+          d && persons(d, c).some((x) => x.id === assignee) ? "" : " " + (d || ""),
+        );
+      const task = when(
+        tidy(q).replace(
+          /^(?:(?:поставь|поручи|создай|задачу|задачи|пусть|мне|надо|нужно|затем|напомни|добавь|запланируй)[\s,:–—-]+)+/i,
+          "",
+        ),
+        now,
+      );
+      date = task.date;
+      time = task.time;
+      q = task.title
+        .replace(/^пришл[её]т/i, "Прислать")
+        .replace(/^отправит /i, "Отправить ")
+        .replace(/^подготовит /i, "Подготовить ");
+      if (/—|–/.test(quote) && lastAction && !/\S+ть /.test(q)) q = lastAction + " " + q.toLowerCase();
+      lastAction = q.split(" ")[0];
+    }
+    if (kind === "replace" || kind === "forget") {
+      const candidates = c.records.filter(
+        (m) =>
+          m.projectId === r.projectId && m.status === "confirmed" && Object.hasOwn(labels, m.kind) && m.kind !== "work",
+      );
+      // Only the old wording identifies the record. A replacement can mention another record.
+      const subject = norm(q).replace(/^(?:исправь|забудь|отменили) (?:запись )?(?:про )?/, "");
+      const keys = words(kind === "replace" ? subject.split(/ утвердили | на /)[0] : subject);
+      const matches = candidates.filter((m) => keys.some((w) => words(m.title).includes(w)));
+      target = !r.missing.length && matches.length === 1 ? matches[0].id : undefined;
+      if (!target) {
+        changes.push("Уточните запись на вкладке «Память».");
+        continue;
+      }
+      const old = candidates.find((m) => m.id === target)!;
+      q = kind === "forget" ? old.title : tidy(q.replace(/^.*(?:утвердили | на |исправь: )/i, ""));
+      if (kind === "replace" && q.split(" ").length === 1 && /вариант/i.test(quote)) q += " вариант";
+    }
+    const item: Card = {
+      ...r,
+      id: source === "preview" ? "preview-" + (count + 1) : operationId(),
+      source,
+      quote,
+      n: ++count,
+      kind,
+      title: cap(tidy(q) || tidy(quote)),
+      date,
+      time,
+      assignee,
+      target,
+      direct:
+        direct &&
+        !delegate &&
+        kind === "task" &&
+        r.reason !== "Связь с целью, участниками или материалами" &&
+        !/(?:^|\s)не |если|или |только|без задачи|потом|исправ|вместо|, нет/i.test(quote),
+    };
+    if (!items.some((i) => norm(i.quote) === norm(quote))) items.push(validate(item, c));
+    else count--;
+    previous = kind;
+  }
+  return { items, counter: count, questions, changes, topic };
+}
+export function counts(items: Card[]) {
+  const tasks = items.filter((i) => i.kind === "task").length,
+    ideas = items.filter((i) => i.kind === "idea").length,
+    other = items.length - tasks - ideas;
+  const label = (n: number, s: string[]) =>
+    n + " " + s[n % 100 >= 11 && n % 100 <= 14 ? 2 : n % 10 === 1 ? 0 : n % 10 >= 2 && n % 10 <= 4 ? 1 : 2];
+  return [
+    tasks && label(tasks, ["задача", "задачи", "задач"]),
+    other &&
+      (other === 1
+        ? labels[items.find((i) => i.kind !== "task" && i.kind !== "idea")!.kind].toLowerCase().replace(/^/, "1 ")
+        : label(other, ["запись", "записи", "записей"])),
+    ideas && label(ideas, ["идея", "идеи", "идей"]),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}

@@ -28,7 +28,7 @@ export type MTask = {
 };
 
 /** A task in the leader app: the circle finishes it (with «Вернуть»), the title opens importance, «личная» and moves. */
-export function TaskRow({ t, canEdit }: { t: MTask; canEdit: boolean }) {
+export function TaskRow({ t, canEdit, source, materials }: { t: MTask; canEdit: boolean; source?:string;materials?:string[] }) {
   const router = useRouter();
   const [, start] = useTransition();
   const touch = useRef<{x:number;y:number}|null>(null);
@@ -65,7 +65,7 @@ export function TaskRow({ t, canEdit }: { t: MTask; canEdit: boolean }) {
   const today = dayKey(new Date());
 
   return (
-    <li className="dm-row" onTouchStart={e=>{
+    <li id={"task-"+t.id} className="dm-row" onTouchStart={e=>{
       const p=e.touches[0];
       touch.current=!open && e.touches.length===1 ? {x:p.clientX,y:p.clientY}:null;
     }} onTouchEnd={e=>{
@@ -108,6 +108,8 @@ export function TaskRow({ t, canEdit }: { t: MTask; canEdit: boolean }) {
         ) : (
           <>
             <p className="dm-hint" style={{ margin: 0 }}>{[t.personal ? "Личная — видите только вы" : null, t.sub, t.due.text].filter(Boolean).join(" · ")}</p>
+            {source&&<Link className="dm-button" href={"/m?source="+source}>Открыть исходную реплику</Link>}
+            {materials?.map((id,n)=><Link key={id} className="dm-button" href={"/m?record="+id}>Связанный материал · {n+1}</Link>)}
             {t.flow.result && t.status !== "open" ? <p className="dm-note"><b>Итог:</b> {t.flow.result}</p> : null}
             {t.flow.reviewNote && t.status === "open" ? <p className="dm-note" style={{ color: "var(--dm-danger)" }}>Возвращена: {t.flow.reviewNote}</p> : null}
             {t.flow.lastReason ? <p className="dm-hint" style={{ margin: 0 }}>Последний перенос: {t.flow.lastReason}</p> : null}

@@ -27,7 +27,7 @@ const TABS = [
 ];
 
 /** Bottom bar with the four sections and the «+» button (task, meeting, note) — on every screen of the app. */
-export function Shell({ meId, users, clients, canEdit }: { meId: string; users: Opt[]; clients: Opt[]; canEdit: boolean }) {
+export function Shell({ meId, users, clients, canEdit, separate }: { separate?: boolean; meId: string; users: Opt[]; clients: Opt[]; canEdit: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const search = useSearchParams();
@@ -60,10 +60,11 @@ export function Shell({ meId, users, clients, canEdit }: { meId: string; users: 
         <div className="dm-nav-in" data-focus={LEADER_FOCUS}>
           {TABS.filter(t=>!LEADER_FOCUS || t.href==="/m" || t.href==="/m/tasks").map((t) => (
             <Link key={t.href} href={t.href} aria-current={active(t.href) ? "page" : undefined}>
-              <t.icon />{t.label}
+              <t.icon />{separate ? (t.href==="/m"?"Диалоги":"Все задачи") : t.label}
             </Link>
           ))}
         </div>
+        <div id="director-sidebar" />
         {!LEADER_FOCUS && <div className="dm-nav-foot"><Link href="/dashboard">Полная версия Рюрика <ArrowUpRight aria-hidden /></Link></div>}
       </nav>
       <Sheet open={open} title={LEADER_FOCUS ? "Новая задача" : "Добавить"} onClose={close}>
@@ -152,7 +153,7 @@ function TaskForm({ meId, users, clients, clientHere, onDone }: { meId: string; 
       const assignee = personal ? meId : String(fd.get("assigneeId") ?? meId);
       const clientId = String(fd.get("clientId") ?? "");
       // Plain phrase for myself: the server also finds the client named in it («позвонить Ромашке завтра»).
-      if (when === "text" && assignee === meId && !clientId && !personal && priority === "normal") return run(() => quickTask(text), "Задача создана");
+      if (!LEADER_FOCUS && when === "text" && assignee === meId && !clientId && !personal && priority === "normal") return run(() => quickTask(text), "Задача создана");
       const parsed = when === "text" ? parseTaskText(text) : { title: text, date: when === "today" ? today : when === "tomorrow" ? addDays(today, 1) : null, time: null };
       const out = new FormData();
       out.set("title", parsed.title || text);
@@ -187,7 +188,7 @@ function TaskForm({ meId, users, clients, clientHere, onDone }: { meId: string; 
           </select>
         </label>
       )}
-      <ClientSelect clients={clients} value={clientHere} />
+      {clients.length>0 && <ClientSelect clients={clients} value={clientHere} />}
       {error ? <p className="dm-error" role="alert">{error}</p> : null}
       <button type="submit" className="dm-button" data-primary disabled={pending}>{pending ? "Сохраняю…" : "Создать задачу"}</button>
     </form>

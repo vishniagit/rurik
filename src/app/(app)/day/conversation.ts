@@ -1,6 +1,7 @@
 /** The mic is scoped to one visible page and one explicit conversation. */
 export type VoicePhase="starting"|"listening"|"talking"|"recognizing"|"thinking"|"speaking"|"off";
 type Events={
+  dictation?:boolean;
   phase:(phase:VoicePhase)=>void;
   heard:(text:string)=>Promise<void>;
   notice:(message:string)=>void;
@@ -38,6 +39,12 @@ export class Conversation {
   private timer?:ReturnType<typeof setInterval>;
   private closed=false;
   private utterance?:SpeechSynthesisUtterance;
+  private audio?:HTMLAudioElement;
+  private echo='';
+  private interrupted=false;
+  private pending=Promise.resolve();
+  private backlog=0;
+  private finishing=false;
   constructor(private events:Events) {}
 
   private phase(next:VoicePhase) {
@@ -90,7 +97,16 @@ export class Conversation {
   resumeIfWaiting() {
     if(!this.closed && this.mode==="thinking")this.listen(220);
   }
+  playAudio(audio:HTMLAudioElement,text:string) {
+    if(this.closed)return;
+    this.audio=audio;this.echo=text;this.buffer=[];this.speech=0;this.quietUntil=Date.now()+300;
+    this.phase("speaking");
+    const resume=()=>{if(this.audio===audio){this.audio=undefined;this.listen(300)}};
+    audio.onended=resume;audio.onerror=resume;
+    void audio.play().catch(()=>{this.events.notice("Браузер заблокировал звук.");resume()});
+  }
   say(line:SpeechSynthesisUtterance) {
+    this.echo=line.text;
     if(this.closed) return;
     this.utterance=line;
     this.buffer=[];this.speech=0;
@@ -104,6 +120,7 @@ export class Conversation {
   interrupt() {
     if(this.mode!=="speaking") return;
     this.utterance=undefined;
+    this.audio?.pause();this.audio=undefined;
     window.speechSynthesis?.cancel();
     this.listen(160);
   }
@@ -120,7 +137,7 @@ export class Conversation {
       this.speech=voiced?this.speech+1:Math.max(0,this.speech-2);
       if(this.buffer.length>13)this.buffer.shift();
       if(this.speech<(speaking?8:3))return;
-      if(speaking){this.utterance=undefined;window.speechSynthesis?.cancel();}
+      if(speaking){this.interrupted=true;this.audio?.pause();this.audio=undefined;this.utterance=undefined;window.speechSynthesis?.cancel();}
       this.phase("talking"); this.silence=0;
       return;
     }
@@ -128,11 +145,37 @@ export class Conversation {
     if(this.silence<30 && this.buffer.length<1300)return;
     if(this.speech<7){this.listen();return;}
     const blob=wav(this.buffer,this.ctx?.sampleRate??48000);
+    if(this.events.dictation){
+      // Capture the next phrase while Whisper handles this one. Overlap only a forced boundary.
+      const tail=this.silence<30?this.buffer.slice(-18):[];
+      this.schedule(blob);this.listen();
+      if(tail.length){this.buffer=tail;this.phase("talking");this.speech=tail.length}
+      if(this.backlog>=12){this.events.notice("Очередь распознавания заполнена. Заканчиваю текущую диктовку.");this.finishDictation()}
+      return;
+    }
     this.buffer=[];
     void this.transcribe(blob);
   }
-  private async transcribe(blob:Blob) {
+  private schedule(blob:Blob) {
+    this.backlog++;
+    this.pending=this.pending.then(async()=>{
+      if(!this.closed)await this.transcribe(blob);
+      this.backlog--;
+      if(!this.closed&&!this.backlog&&!this.finishing)this.events.phase(this.mode);
+    });
+  }
+  finishDictation(){
+    if(!this.events.dictation||this.closed){this.stop();return}
+    if(this.finishing)return;
+    this.finishing=true;
+    if(this.mode==="talking"&&this.speech>=3)this.schedule(wav(this.buffer,this.ctx?.sampleRate??48000));
     this.phase("recognizing");
+    this.stream?.getAudioTracks().forEach(t=>{t.removeEventListener("ended",this.end);t.stop()});
+    void this.pending.finally(()=>this.stop());
+  }
+  private async transcribe(blob:Blob) {
+    if(!this.events.dictation)this.phase("recognizing");
+    else this.events.phase("recognizing");
     const controller=this.request=new AbortController();
     try {
       const r=await fetch("/api/inbox/voice",{method:"POST",body:blob,headers:{"content-type":"audio/wav"},signal:AbortSignal.any([controller.signal,AbortSignal.timeout(120000)])});
@@ -141,13 +184,16 @@ export class Conversation {
       if(this.closed)return;
       if(!r.ok) {
         this.events.notice(j.error || "Речь не распознана.");
-        if(r.status===422)this.listen();else this.stop();
+        if(r.status===422){if(!this.events.dictation)this.listen()}else this.stop();
         return;
       }
       const text=String(j.text||"").trim();
-      if(!text){this.listen();return;}
-      if(/^(?:рюрик[,\s]+)?(?:закончи разговор|останови разговор|стоп разговор|выключи микрофон)[.!]?$/i.test(text)){this.stop();return;}
-      this.thinking();
+      const normalize=(s:string)=>s.toLowerCase().replace(/ё/g,"е").replace(/[^а-яa-z0-9]/g,"");
+      const wasInterrupted=this.interrupted; this.interrupted=false;
+      if(!text&&this.events.dictation)return;
+      if(!text||(normalize(text).length>=6&&normalize(this.echo).includes(normalize(text)))||(wasInterrupted&&/подтверждаю/i.test(text))){this.listen();return;}
+      if(/^(?:рюрик[,\s]+)?(?:заверши разговор|закончи разговор|останови разговор|стоп разговор|выключи микрофон)[.!]?$/i.test(text)){this.stop();return;}
+      if(!this.events.dictation)this.thinking();
       await this.events.heard(text);
       this.resumeIfWaiting();
     } catch {
@@ -159,6 +205,7 @@ export class Conversation {
     this.closed=true;
     clearInterval(this.timer);
     this.utterance=undefined;
+    this.audio?.pause();this.audio=undefined;
     this.request?.abort();
     window.speechSynthesis?.cancel();
     this.stream?.getTracks().forEach(t=>t.stop());

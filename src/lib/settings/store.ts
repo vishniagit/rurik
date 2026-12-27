@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
+import { db, type Db } from "@/db";
 import { appSetting } from "@/db/schema";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 
@@ -16,6 +16,13 @@ export type SettingsMap = {
   };
   network: { value: { mode: "any" | "local" | "list"; allow: string[] }; secret: Record<string, never> };
   netstate: { value: { addresses: string[] }; secret: Record<string, never> };
+  directorBot: {
+    value: {
+      enabled: boolean; ownerId?: string; telegramId?: string; botUsername?: string; botId?: string;
+      linkedAt?: string; pairingExpiresAt?: string; revision?: string;
+    };
+    secret: { token?: string; pairingCode?: string };
+  };
   telegram: {
     value: {
       botUsername?: string; botName?: string; proxyUrl?: string; lastCheck?: CheckStatus;
@@ -128,6 +135,7 @@ export type SettingsMap = {
 export type SettingKey = keyof SettingsMap;
 
 const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
+  directorBot: { enabled: false },
   ai: { model: "claude-opus-5-5", enabled: true, autoApply: false, autoApplyConfidence: 0.9, instructions: "", analyzeEmails: true, monthlyBudgetUsd: 0, maskPii: false, assistantEnabled: true },
   telegram: { intakeEnabled: true, intakeGroupIds: [], manualGroupIds: [], groupReaders: {}, groupVoice: false, transcribeVoice: true, voiceCommands: true, webLogin: true, whisperModel: "small", whisperDevice: "cpu" },
   domain: { targetIp: "10.77.0.14" },
@@ -179,11 +187,32 @@ const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
 
 export async function getSetting<K extends SettingKey>(
   key: K,
+  source: Pick<Db, "select"> = db,
 ): Promise<{ value: SettingsMap[K]["value"]; secret: SettingsMap[K]["secret"]; updatedAt: Date | null }> {
-  const [row] = await db.select().from(appSetting).where(eq(appSetting.key, key));
+  const [row] = await source.select().from(appSetting).where(eq(appSetting.key, key));
   const value = { ...DEFAULTS[key], ...((row?.value ?? {}) as SettingsMap[K]["value"]) };
   const secret = row?.secret ? (JSON.parse(decryptSecret(row.secret)) as SettingsMap[K]["secret"]) : {};
   return { value, secret, updatedAt: row?.updatedAt ?? null };
+}
+
+type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export class BotTokenConflict extends Error {
+  constructor() { super("Этот бот уже используется в другом подключении. Создайте отдельного бота в @BotFather."); }
+}
+
+// Serialize setup with initial /start and changes from the other two integration forms.
+// Compare the stable bot ID as BotFather can issue a replacement token for the same bot.
+export async function lockBotSettings(tx: Transaction) {
+  await tx.insert(appSetting).values({ key: "directorBot", value: {enabled:false} }).onConflictDoNothing();
+  await tx.select({key:appSetting.key}).from(appSetting).where(eq(appSetting.key,"directorBot")).for("update");
+}
+export async function checkBotIdentity(tx: Transaction, surface: "telegram" | "clientBot" | "directorBot", token: string) {
+  const botId = token.split(":")[0];
+  for (const key of ["telegram", "clientBot", "directorBot"] as const) {
+    if (key === surface) continue;
+    const saved = await getSetting(key,tx);
+    if (saved.secret.token?.split(":")[0] === botId) throw new BotTokenConflict();
+  }
 }
 
 /**
@@ -196,7 +225,25 @@ export async function setSetting<K extends SettingKey>(
   secretPatch: Partial<Record<keyof SettingsMap[K]["secret"], string | undefined>>,
   userId: string | null,
 ) {
-  const current = await getSetting(key);
+  if (key === "telegram" || key === "clientBot") {
+    return db.transaction(async tx => {
+      await lockBotSettings(tx);
+      const token = (secretPatch as {token?: string}).token;
+      if (token) await checkBotIdentity(tx, key, token);
+      return writeSetting(tx, key, valuePatch, secretPatch, userId);
+    });
+  }
+  return writeSetting(db, key, valuePatch, secretPatch, userId);
+}
+
+async function writeSetting<K extends SettingKey>(
+  source: Pick<Db, "select" | "insert">,
+  key: K,
+  valuePatch: Partial<SettingsMap[K]["value"]>,
+  secretPatch: Partial<Record<keyof SettingsMap[K]["secret"], string | undefined>>,
+  userId: string | null,
+) {
+  const current = await getSetting(key, source);
   const value = { ...current.value, ...valuePatch };
   const secret: Record<string, string> = { ...(current.secret as Record<string, string>) };
   for (const [k, v] of Object.entries(secretPatch) as [string, string | undefined][]) {
@@ -205,7 +252,7 @@ export async function setSetting<K extends SettingKey>(
     else secret[k] = v;
   }
   const encrypted = Object.keys(secret).length ? encryptSecret(JSON.stringify(secret)) : null;
-  await db
+  await source
     .insert(appSetting)
     .values({ key, value, secret: encrypted, updatedBy: userId, updatedAt: new Date() })
     .onConflictDoUpdate({ target: appSetting.key, set: { value, secret: encrypted, updatedBy: userId, updatedAt: new Date() } });

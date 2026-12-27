@@ -1,3 +1,4 @@
+import { directorCookie, directorOnly, portalPath } from "@/lib/portal.mjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
 
@@ -7,6 +8,8 @@ const APP_URL = process.env.APP_URL ? new URL(process.env.APP_URL) : null;
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  if(!portalPath(pathname))return new NextResponse(null,{status:404});
+  if(directorOnly() && pathname==="/")return NextResponse.redirect(new URL("/m",request.url));
   // Once Рюрик runs on its HTTPS domain, old http://10.77.0.14:3000 links move there (secure cookies need it).
   const host = request.headers.get("host");
   if (APP_URL?.protocol === "https:" && host && host !== APP_URL.host) {
@@ -16,7 +19,7 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
   // Optimistic check only: real validation happens in requireUser() on the server.
-  if (!getSessionCookie(request)) {
+  if (!getSessionCookie(request, directorOnly() ? {cookiePrefix:directorCookie} : undefined)) {
     const url = new URL("/login", request.url);
     if (pathname !== "/") url.searchParams.set("next", pathname);
     return NextResponse.redirect(url);

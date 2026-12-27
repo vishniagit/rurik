@@ -1,4 +1,5 @@
 // Рюрик web server: Next.js behind a small gate that knows the visitor's real address and applies «Сеть и доступ».
+import { createPortalGate } from "./src/server/director/portal-gate.mjs";
 import { createServer } from "node:http";
 import { createReadStream, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -19,7 +20,7 @@ if (process.env.RYURIK_E2E !== "1") {
   process.env.RURIK_LOCAL_LLM ??= "1";
 }
 
-const sql = postgres(process.env.DATABASE_URL, { max: 1, idle_timeout: 30, connect_timeout: 5 });
+const sql = globalThis.pg ?? postgres(process.env.DATABASE_URL, { max: 1, idle_timeout: 30, connect_timeout: 5 });
 /** Until the database has answered once, only local networks get in. */
 let policy = { mode: "local", allow: [] };
 let readAt = 0;
@@ -102,7 +103,9 @@ function previousStatic(req, res) {
   return true;
 }
 
+const permitRequest = createPortalGate(distDir);
 const server = createServer((req, res) => {
+  if (!permitRequest(req,res)) return;
   const client = visitor(req);
   logRequest(req, res, client);
   currentPolicy()

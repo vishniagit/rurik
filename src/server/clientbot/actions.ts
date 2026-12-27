@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { client, clientChat, user } from "@/db/schema";
 import { requireRole, requireUser, requireWriter } from "@/lib/auth/session";
-import { checkStatus, getSetting, setSetting } from "@/lib/settings/store";
+import { BotTokenConflict, checkStatus, getSetting, setSetting } from "@/lib/settings/store";
 import { checkTelegram } from "@/lib/integrations/telegram";
 import { audit } from "@/server/activity";
 import { clientInScope, ownerScope } from "@/server/scope";
@@ -91,7 +91,12 @@ export async function saveClientBot(_: unknown, form: FormData): Promise<R> {
     status = checkStatus(r.ok, r.message);
     if (r.ok) names = { botUsername: r.username, botName: r.name };
   }
-  await setSetting("clientBot", { ...value, ...names, lastCheck: status }, { token }, me.id);
+  try {
+    await setSetting("clientBot", { ...value, ...names, lastCheck: status }, { token }, me.id);
+  } catch (e) {
+    if (e instanceof BotTokenConflict) return { ok:false, fieldErrors:{token:e.message} };
+    throw e;
+  }
   await audit(me.id, "settings.clientBot", "app_setting", "clientBot", { enabled: value.enabled });
   revalidatePath("/settings/integrations");
   return { ok: status?.ok ?? true, status, message: "Сохранено" };

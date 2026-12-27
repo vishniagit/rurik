@@ -1,3 +1,6 @@
+import { directorCookie, directorOnly } from "@/lib/portal.mjs";
+import { createHmac } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
@@ -11,7 +14,16 @@ import { isOwnHost } from "@/server/network/addresses";
 export const auth = betterAuth({
   appName: "Рюрик",
   baseURL: process.env.APP_URL,
-  secret: process.env.BETTER_AUTH_SECRET,
+  secret: directorOnly() && process.env.BETTER_AUTH_SECRET
+    ? createHmac("sha256", process.env.BETTER_AUTH_SECRET).update("rurik/director/session/v1").digest("hex")
+    : process.env.BETTER_AUTH_SECRET,
+  databaseHooks: directorOnly() ? {
+    session: {create:{before: async (s) => {
+      const [u]=await db.select({role:schema.user.role,banned:schema.user.banned}).from(schema.user).where(eq(schema.user.id,s.userId));
+      if (!u || u.banned || u.role!=="admin") return false;
+      return {data:s};
+    }}}
+  } : undefined,
   // Besides APP_URL: the same computer opened by any of its addresses or its «.local» name. Names from public DNS
   // are not accepted, so another site cannot pose as Рюрик.
   trustedOrigins: (request) => {
@@ -53,6 +65,7 @@ export const auth = betterAuth({
     },
   },
   advanced: {
+    cookiePrefix: directorOnly() ? directorCookie : "better-auth",
     useSecureCookies: (process.env.APP_URL ?? "").startsWith("https://"),
     ipAddress: { ipAddressHeaders: ["x-forwarded-for", "x-real-ip"] },
   },

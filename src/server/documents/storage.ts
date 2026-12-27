@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync, readFileSync } from "node:fs";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
@@ -38,7 +38,7 @@ export function storageAvailable() {
 export function storagePath(key: string) {
   const root = filesDir();
   const p = resolve(/* turbopackIgnore: true */ root, key);
-  if (!p.startsWith(root + "/")) throw new Error("bad storage key");
+  if (!p.startsWith(root + sep)) throw new Error("bad storage key");
   return p;
 }
 export const derivedPath = (docId: string, kind: "thumb.webp" | "preview.pdf") => storagePath(`derived/${docId.slice(0, 2)}/${docId}.${kind}`);

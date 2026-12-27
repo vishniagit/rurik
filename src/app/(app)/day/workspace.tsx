@@ -1,3 +1,4 @@
+import { directorOnly } from "@/lib/portal.mjs";
 import { and, desc, eq, gte, lt } from "drizzle-orm";
 import { db } from "@/db";
 import { task } from "@/db/schema";
@@ -12,19 +13,27 @@ import { whisperStatus } from "@/server/telegram/transcribe";
 import { dayKey, dayStart, dayEnd, hm } from "@/app/m/dates";
 import { DayChat } from "./day-chat";
 import "./day.css";
+import { Director } from "@/app/m/director/director";
+import { enabled } from "@/server/director/access";
 
 
 export async function DayWorkspace({leader=false}:{leader?:boolean}) {
   const me = await requireUser();
   const today = dayKey(new Date());
+  if (leader && me.role === "admin" && enabled()) {
+    // The director loads its scoped tasks via /api/director. Do not serialize CRM day data into the page.
+    const {value} = await getSetting("telegram");
+    const voice = whisperStatus(value.whisperModel, value.whisperDevice);
+    return <Director plan={{today,tasks:[],meetings:[],finished:[]}} voiceReady={voice.binary && voice.model && voice.ffmpeg}/>;
+  }
   const from = dayStart(today), to = dayEnd(today);
   const [rows, calendar, closed, settings, clients, review] = await Promise.all([
     listTasks("today", "me", me.id, "mine"),
-    listCalendar(from, to, "me", me.id),
+    directorOnly()?{events:[]}:listCalendar(from, to, "me", me.id),
     db.select({ title:task.title }).from(task).where(and(eq(task.assigneeId, me.id), taskVisible(me.id),
       eq(task.status,"done"), gte(task.completedAt,from), lt(task.completedAt,to))).orderBy(desc(task.completedAt)),
     getSetting("telegram"),
-    localEnabled()?clientOptions():[],
+    localEnabled()&&!directorOnly()?clientOptions():[],
     leader ? listTasks("review", "me", me.id, "check") : [],
   ]);
   const voice = whisperStatus(settings.value.whisperModel, settings.value.whisperDevice);

@@ -13,6 +13,7 @@ import { redisConnection } from "@/lib/queue";
 type Handler = (data: never, job: Job) => Promise<unknown>;
 
 export const handlers: Partial<Record<JobName, Handler>> = {
+  "director.extract": (async (d: JobMap["director.extract"]) => (await import("@/server/director/files")).extract(d.id)) as Handler,
   "mail.sync": ((d: JobMap["mail.sync"]) => (d.accountId ? syncAccount(d.accountId) : syncAll())) as Handler,
   "inbox.analyze": ((d: JobMap["inbox.analyze"]) => analyzeInboxItem(d.itemId)) as Handler,
   "telegram.notify": ((d: JobMap["telegram.notify"]) => sendNotification(d.userId, d.text, d.url, d.buttons)) as Handler,

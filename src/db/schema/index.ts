@@ -12,3 +12,4 @@ export * from "./automation";
 export * from "./assistant";
 export * from "./consulting";
 export * from "./knowledge";
+export * from "./director";

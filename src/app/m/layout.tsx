@@ -1,3 +1,4 @@
+import {directorOnly} from "@/lib/portal.mjs";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
@@ -24,15 +25,15 @@ export const metadata: Metadata = {
 export default async function LeaderLayout({ children }: LayoutProps<"/m">) {
   const me = await requireUser();
   if (me.role !== "admin") redirect("/dashboard");
-  const [users, clients] = await Promise.all([activeUsers(), clientOptions()]);
+  const [users, clients] = await Promise.all([activeUsers(), directorOnly()?[]:clientOptions()]);
   return (
     <div className="dm-app">
       <CaptureProvider meId={me.id} users={users.map(({id,name})=>({id,name}))} clients={clients}>
         {children}
       </CaptureProvider>
-      <Shell meId={me.id} users={users.map((u) => ({ id: u.id, name: u.name }))} clients={clients} canEdit />
+      <Shell separate={directorOnly()} meId={me.id} users={users.map((u) => ({ id: u.id, name: u.name }))} clients={clients} canEdit />
       <VersionWatch build={buildId()} />
-      <TelegramBridge />
+      {!directorOnly() && <TelegramBridge />}
       <MPromptHost />
     </div>
   );

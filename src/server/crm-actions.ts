@@ -1,5 +1,6 @@
 "use server";
 
+import { directorOnly } from "@/lib/portal.mjs";
 import { revalidatePath } from "next/cache";
 import { and, asc, eq, inArray, isNull, max, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -291,6 +292,7 @@ export async function deleteDeal(id: string): Promise<CrmResult> {
 // ---------------- Tasks ----------------
 export async function saveTask(id: string | null, form: FormData): Promise<CrmResult> {
   const me = await requireWriter();
+  if(directorOnly() && (id || form.get("clientId") || form.get("dealId")))return {ok:false,error:"Здесь доступны только задачи без привязки к CRM."};
   const parsed = taskFormSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return fe(parsed.error);
   const d = parsed.data;

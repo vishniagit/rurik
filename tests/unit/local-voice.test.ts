@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { localChat, resolveLocal } from "@/server/assistant/local-model";
+import { localChat, resolveLocal, testLocalModel } from "@/server/assistant/local-model";
 import { wav } from "@/app/(app)/day/conversation";
 
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();});
@@ -28,6 +28,22 @@ it("does not use a cloud provider when the server is offline",async()=>{
   http.mockRejectedValue(new Error("offline"));
   await expect(resolveLocal(true)).rejects.toThrow("10.77.0.4");
   expect(http).toHaveBeenCalledTimes(1);
+});
+it("проверяет ответ ИИ на нейтральном примере, объединяет одновременные проверки",async()=>{
+  const http=setup();
+  http.mockResolvedValueOnce(Response.json({data:[{id:"test-instruct"}]}))
+    .mockResolvedValueOnce(Response.json({choices:[{message:{content:JSON.stringify({answer:"Карандаш.",items:[]})}}]}));
+  const [a,b]=await Promise.all([testLocalModel(),testLocalModel()]);
+  expect(a.model).toBe("test-instruct");
+  expect(a).toEqual(b);
+  expect(http).toHaveBeenCalledTimes(2);
+  expect(http.mock.calls[1][0]).toBe(base+"/chat/completions");
+});
+it("не принимает список моделей или некорректный ответ за успешное выполнение", async()=>{
+  const http=setup();
+  http.mockResolvedValueOnce(Response.json({data:[{id:"test-instruct"}]}))
+    .mockResolvedValueOnce(Response.json({choices:[{message:{content:'{"answer":"ok","items":[]}'}}]}));
+  await expect(testLocalModel()).rejects.toThrow("проверочный запрос");
 });
 it("creates a 16-bit mono WAV at the microphone sample rate",async()=>{
   const blob=wav([Float32Array.of(0,0.5,-1)],48000);

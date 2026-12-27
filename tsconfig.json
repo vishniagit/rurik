@@ -50,6 +50,7 @@
     ".next-preview",
     ".next-a",
     ".next-b",
+    ".next-portals",
     ".preview",
     "node_modules"
   ]

@@ -1,0 +1,140 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { db, type Db } from "@/db";
+import { appSetting, user } from "@/db/schema";
+import { encryptSecret } from "@/lib/secrets";
+import { checkBotIdentity, getSetting, lockBotSettings, type SettingsMap } from "@/lib/settings/store";
+import { httpFetch, networkErrorMessage } from "@/lib/integrations/http";
+
+type Settings = SettingsMap["directorBot"];
+type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
+const tokenSyntax = z.string().trim().regex(/^\d{6,16}:[A-Za-z0-9_-]{30,100}$/);
+const revision = z.uuid().nullable();
+export const botCommand = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("connect"), token: tokenSyntax, revision }),
+  z.strictObject({ op: z.literal("renew"), revision }),
+  z.strictObject({ op: z.literal("test"), revision }),
+  z.strictObject({ op: z.literal("disconnect"), revision }),
+]);
+type Command = z.infer<typeof botCommand>;
+const identity = z.object({
+  is_bot: z.literal(true), id: z.number().int().positive(),
+  username: z.string().regex(/^[A-Za-z0-9_]{3,32}$/),
+});
+
+export class BotSetupError extends Error {
+  constructor(message: string, readonly status = 409) { super(message); }
+}
+
+// No token, remote exception, webhook URL or raw Telegram response crosses this boundary.
+export async function inspectBot(token: string, proxyUrl?: string) {
+  if (!tokenSyntax.safeParse(token).success) throw new BotSetupError("Проверьте токен из @BotFather.", 400);
+  const call = async (method: "getMe" | "getWebhookInfo") => {
+    try {
+      const response = await httpFetch("https://api.telegram.org/bot" + token + "/" + method,
+        { method: "POST", redirect: "error", cache: "no-store" }, { proxyUrl, timeoutMs: 9000 });
+      if (response.status === 401 || response.status === 404)
+        throw new BotSetupError("Telegram отклонил токен. Скопируйте его из @BotFather заново.", 400);
+      if (response.status === 429) throw new BotSetupError("Telegram просит повторить проверку позже.", 429);
+      const data = z.object({ok:z.literal(true),result:z.unknown()}).safeParse(await response.json());
+      if (!response.ok || !data.success) throw new BotSetupError("Telegram не подтвердил данные бота.", 502);
+      return data.data.result;
+    } catch (e) {
+      if (e instanceof BotSetupError) throw e;
+      throw new BotSetupError(networkErrorMessage(e, "api.telegram.org"), 502);
+    }
+  };
+  const bot = identity.safeParse(await call("getMe"));
+  if (!bot.success || String(bot.data.id) !== token.split(":")[0])
+    throw new BotSetupError("Проверьте имя и токен бота в @BotFather.", 400);
+  const webhook = z.object({url:z.string()}).safeParse(await call("getWebhookInfo"));
+  if (!webhook.success) throw new BotSetupError("Не удалось проверить подключение бота.", 502);
+  if (webhook.data.url) throw new BotSetupError("Этот бот связан с другим сервисом через webhook. Создайте отдельного бота.");
+  return {botId:String(bot.data.id), botUsername:bot.data.username};
+}
+
+async function admin(me: string, tx?: Transaction) {
+  const query = (tx ?? db).select({role:user.role,banned:user.banned}).from(user).where(eq(user.id,me));
+  const [actor] = tx ? await query.for("share") : await query;
+  if (!actor || actor.banned || actor.role !== "admin") throw new BotSetupError("Нет доступа к настройке бота.", 403);
+}
+
+export function botState(me:string, settings: Settings["value"], heartbeat?:Record<string,unknown>, now = Date.now()) {
+  if (settings.enabled && settings.ownerId !== me)
+    return {state:"other" as const, revision:null};
+  const revision = settings.revision ?? null;
+  if (!settings.enabled) return {state:"off" as const, revision};
+  const fresh = !!revision && heartbeat?.revision === revision &&
+    typeof heartbeat.at === "string" && Date.parse(heartbeat.at) >= now-90_000;
+  const error = fresh && typeof heartbeat?.error === "string" && heartbeat.error
+    ? "Бот не получает обновления. Проверьте подключение и убедитесь, что этот бот запущен только в одном месте."
+    : undefined;
+  const waiting = !settings.telegramId;
+  return {
+    revision, botUsername: settings.botUsername, online: fresh && !error, error,
+    state: !waiting ? "linked" as const :
+      Date.parse(settings.pairingExpiresAt ?? "") > now ? "pending" as const : "expired" as const,
+    pairingExpiresAt: waiting ? settings.pairingExpiresAt : undefined,
+    linkedAt: !waiting ? settings.linkedAt : undefined,
+    accountSuffix: settings.telegramId?.slice(-4),
+  };
+}
+
+export async function readBotState(me: string) {
+  await admin(me);
+  const read = async (key: string) => {
+    const [row] = await db.select({value:appSetting.value}).from(appSetting).where(eq(appSetting.key,key));
+    return row?.value;
+  };
+  const [settings, heartbeat] = await Promise.all([read("directorBot"),read("directorBotRuntime")]);
+  return botState(me,{enabled:false,...settings},heartbeat);
+}
+
+export function authorizeCommand(me: string, current: Settings["value"], cmd: Command) {
+  if (current.enabled && current.ownerId !== me) throw new BotSetupError("Бот привязан к другому руководителю.", 403);
+  if ((current.revision ?? null) !== cmd.revision || (cmd.op === "connect") === current.enabled)
+    throw new BotSetupError("Настройки изменились. Обновите состояние бота.");
+  if (cmd.op === "renew" && current.telegramId)
+    throw new BotSetupError("Telegram уже привязан. Для смены аккаунта отключите бота.");
+}
+
+export function pairing(me: string, bot: {botId:string;botUsername:string}, now = Date.now()) {
+  return {
+    value: {
+      enabled:true, ownerId:me, ...bot,
+      revision:randomUUID(), pairingExpiresAt:new Date(now+600_000).toISOString(),
+    },
+    code:randomBytes(24).toString("hex"),
+  };
+}
+
+export async function configureBot(me:string, cmd:Command) {
+  await admin(me);
+  const current = await getSetting("directorBot");
+  authorizeCommand(me, current.value, cmd);
+  const token = cmd.op === "connect" ? cmd.token : current.secret.token;
+  // Never hold a database lock while waiting for Telegram. A disconnect works offline.
+  const bot = cmd.op === "disconnect" ? null : await inspectBot(token ?? "",(await getSetting("telegram")).value.proxyUrl);
+  return db.transaction(async tx => {
+    await admin(me,tx);
+    await lockBotSettings(tx);
+    const latest = await getSetting("directorBot",tx);
+    authorizeCommand(me,latest.value,cmd);
+    if (cmd.op === "test") return {verified:true};
+    const save = async (value:Settings["value"], secret:string|null) => {
+      await tx.update(appSetting).set({value,secret,updatedBy:me,updatedAt:new Date()}).where(eq(appSetting.key,"directorBot"));
+    };
+    if (cmd.op === "disconnect") {
+      const disabled = {enabled:false,revision:randomUUID()};
+      await save(disabled,null);
+      return {bot:botState(me,disabled)};
+    }
+    if (!bot || !token) throw new BotSetupError("Проверьте токен.");
+    await checkBotIdentity(tx,"directorBot",token);
+    const {value,code} = pairing(me,bot);
+    await save(value,encryptSecret(JSON.stringify({token,pairingCode:code})));
+    // Exactly one issuance. GET never returns an existing pairing code.
+    return {bot:botState(me,value),code};
+  });
+}
