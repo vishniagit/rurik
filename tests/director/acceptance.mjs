@@ -59,6 +59,19 @@ boot()
     assert.equal(v.items.length, 0);
     ephemeral.clear();
     await send({ op: "new", projectId: w, id: crypto.randomUUID() });
+    for (const text of ["Что у меня на завтра?", "План на завтра", "Что на послезавтра?"]) {
+      await send({op:"say",text});
+      const {answer,id}=v.turns.at(-1);
+      assert.match(answer,text.includes("послезавтра")?/25 декабря/:/24 декабря/);
+      if(text.includes("послезавтра")) assert.doesNotMatch(answer,/сравнить сметы/i);
+      else assert.match(answer,/10:00 — Сравнить сметы/);
+      assert.doesNotMatch(answer,/Прислать макет/);
+      assert.equal(v.items.length,0);
+      await assert.rejects(()=>send({op:"save",id}),/Личную сводку нельзя/);
+    }
+    await send({op:"say",text:"Какие мои задачи на завтра?"});
+    assert.match(v.turns.at(-1).answer,/Сравнить сметы/);
+    assert.equal(v.items.length,0);
     await send({
       op: "material",
       title: "Сметы",

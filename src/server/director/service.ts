@@ -2,7 +2,7 @@ import { directorOnly } from "@/lib/portal.mjs";
 import { and, desc, eq, inArray, isNull, lt, gte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { answer as dayAnswer } from "@/app/(app)/day/dialog";
-import { dayKey, dayStart, dayEnd, hm } from "@/app/m/dates";
+import { dayKey, dayStart, dayEnd, hm, dayTitle, addDays } from "@/app/m/dates";
 import { calendarEvent } from "@/db/schema";
 import {
   directorChat as chat,
@@ -31,6 +31,7 @@ import { batch, changeMemory, deliver, saveWork } from "./apply";
 import { model, refine, reply } from "./reply";
 import { queueExtract } from "./files";
 import { redis } from "@/lib/redis";
+import { agendaRequest } from "./brief";
 export const sessionKey = (me: string, id: string) => "director:voice:" + me + ":" + id;
 async function setup(tx: Tx, me: string, cmd: Extract<Command, { op: "project" | "new" | "auto" }>, id: string) {
   const projects = await allowed(tx, me);
@@ -165,8 +166,7 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
       .limit(1);
     const prev =
       last?.sources.every((s) => live(s, c)) &&
-      (!row.projectId ||
-        !/^(?:план на|встречи|мой день|какие встречи|что у меня сегодня|итоги дня|что дальше)/i.test(last.query))
+      (!row.projectId || !agendaRequest(last.query))
         ? last
         : undefined;
     const current = row.items
@@ -185,12 +185,11 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
       plan.changes.push("Уже сохранённые пункты пропустил.");
       plan.items = remaining;
     }
-    const dayQuery = !c.document && plan.questions.find((q) =>
-      /^(?:план на|встречи|мой день|какие встречи|что у меня сегодня|итоги дня|что дальше)/i.test(q),
-    );
+    const dayQuery = !c.document && plan.questions.find(agendaRequest);
     let daily = "";
     if (dayQuery) {
-      const today = dayKey(t.createdAt),
+      const offset = /послезавтра/i.test(dayQuery) ? 2 : /завтра/i.test(dayQuery) ? 1 : 0;
+      const today = addDays(dayKey(t.createdAt),offset),
         start = dayStart(today),
         end = dayEnd(today);
       const meetings = directorOnly() || c.projectId ? [] : await tx
@@ -204,7 +203,7 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
           ),
         )
         .orderBy(calendarEvent.startAt);
-      const finished = c.projectId ? [] : await tx
+      const finished = c.projectId || offset ? [] : await tx
         .select({ title: task.title })
         .from(task)
         .where(
@@ -216,13 +215,28 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
           ),
         );
       const tasks = c.tasks.filter(
-        (item) => (!c.projectId || item.projectId === c.projectId) && item.assignee === me && item.status === "open" && item.date && item.date <= today,
-      );
-      if ((directorOnly() || c.projectId) && /встречи/i.test(dayQuery))
+        (item) => (!c.projectId || item.projectId === c.projectId) && item.assignee === me && item.status === "open" &&
+          item.date && (offset ? item.date === today : item.date <= today),
+      ).sort((a,b)=>a.date.localeCompare(b.date) || (a.time||"24:00").localeCompare(b.time||"24:00"));
+      const meetingsOnly = /встречи/i.test(dayQuery);
+      if ((directorOnly() || c.projectId) && meetingsOnly)
         daily = "В этом чате доступны задачи. Встречи можно посмотреть в календаре CRM.";
+      else if (offset) {
+        const lines = [(offset === 1 ? "Завтра, " : "Послезавтра, ") + dayTitle(today,{day:"numeric",month:"long"})];
+        if (!meetingsOnly) {
+          lines.push(tasks.length ? "Мои задачи · " + tasks.length : "Открытых задач на этот день нет.");
+          for (const a of tasks.slice(0,12)) lines.push((a.time || "Без времени") + " — " + a.title);
+          if (tasks.length > 12) lines.push("Остальные задачи доступны в разделе «Задачи».");
+        }
+        if (meetings.length || meetingsOnly) {
+          lines.push(meetings.length ? "Встречи · " + meetings.length : "Встреч на этот день нет.");
+          for (const e of meetings.slice(0,12)) lines.push((e.allDay ? "Весь день" : hm(e.startAt)) + " — " + e.title);
+        }
+        daily = lines.join("\n");
+      }
       else if (c.projectId && /итоги дня/i.test(dayQuery))
         daily = "К концу дня в проекте осталось задач со сроком до конца сегодняшнего дня — " + tasks.length + ".";
-      else daily = dayAnswer(dayQuery, {
+      else daily = dayAnswer(/^какой план/i.test(dayQuery) ? "План на сегодня" : dayQuery, {
         today,
         tasks: tasks.map((a) => ({ ...a, high: false, delegated: !!a.reviewer })),
         finished: finished.map((t) => t.title),
@@ -275,7 +289,7 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
         });
       } else response = "Выберите задачу под нужным ответом и нажмите «В материалы».";
     } else if (plan.questions.length) {
-      const result = await reply(plan.questions.join(" "), initial, prev);
+      const result = await reply(plan.questions.join(" "), initial, prev, t.createdAt);
       response = result.answer;
       sources = result.sources;
     } else if (fresh.some((i) => i.kind === "note") && cmd.text.length < 5000) {
@@ -470,8 +484,7 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
           .where(and(eq(turn.id, cmd.id), eq(turn.chatId, row.id), isNull(turn.deletedAt)));
         check(old);
         check(
-          !projectId ||
-            !/^(?:план на|встречи|мой день|какие встречи|что у меня сегодня|итоги дня|что дальше)/i.test(old.query),
+          !projectId || !agendaRequest(old.query),
           "Личную сводку нельзя переносить в проект.",
         );
         await saveWork(tx, c, old.id, old.answer, old.sources, cmd.task);

@@ -179,7 +179,7 @@ export function refine(items: Card[], plan: Awaited<ReturnType<typeof model>>, c
     );
   });
 }
-export async function reply(q: string, c: Context, last: { answer: string; sources: Source[] } | undefined) {
+export async function reply(q: string, c: Context, last: { answer: string; sources: Source[] } | undefined, now = new Date()) {
   const explicit = namedProjects(q, c.projects);
   const mentioned = c.projects.filter((p) => namedProjects(q, [p]).length);
   const several = mentioned.length > 1 && / и |,|сравни/i.test(q);
@@ -215,7 +215,7 @@ export async function reply(q: string, c: Context, last: { answer: string; sourc
   for (const id of ids) {
     const title = c.projects.find((p) => p.id === id)?.name ?? "Общие";
     const allTasks = !id && !multi && !c.topic && !c.projectId && !mentioned.length && !/в общих|без проекта/i.test(q);
-    const brief = !c.document ? taskBrief(q,c,allTasks ? undefined : id) : null;
+    const brief = !c.document ? taskBrief(q,c,allTasks ? undefined : id, now) : null;
     if(brief){
       parts.push((allTasks ? "Все проекты" : title)+"\n"+brief.text);
       sources.push(...brief.sources);

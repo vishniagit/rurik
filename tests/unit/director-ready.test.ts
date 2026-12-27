@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { DeviceVoice, speechPack } from "@/app/m/director/device-voice";
 import { parse } from "@/lib/director/plan";
 import type { Context, Entry, WorkTask } from "@/lib/director/types";
-import { relevance, taskBrief } from "@/server/director/brief";
+import { agendaRequest, relevance, taskBrief } from "@/server/director/brief";
 import { reply } from "@/server/director/reply";
 
 const now = new Date("2026-12-26T21:05:00Z");
@@ -35,6 +35,21 @@ it("считает сроки по Москве, отбирает исполни
   expect(taskBrief("Что просрочено?",ctx,"p",now)?.sources.map(t=>t.id)).toEqual(["late"]);
   expect(taskBrief("Что на проверке?",ctx,null,now)?.sources).toHaveLength(0);
   expect(taskBrief("Напиши письмо о задачах",ctx,null,now)).toBeNull();
+});
+it("отличает личное расписание от вопросов по файлам и поручениям",()=>{
+  for(const q of ["Что у меня на завтра?", "Что на послезавтра", "Какой план на сегодня?", "План на завтра"]) {
+    expect(agendaRequest(q)).toBe(true);
+    const parsed=parse(q,ctx,[],0,"preview",now);
+    expect(parsed.items).toHaveLength(0);
+    expect(parsed.questions).toHaveLength(1);
+  }
+  for(const q of ["Что у меня на завтра в договоре?", "Какие задачи у Ивана на завтра?", "Напиши план на завтра"]) {
+    expect(agendaRequest(q)).toBe(false);
+  }
+});
+it("при запросе задач использует московскую дату сообщения",async()=>{
+  const result=await reply("Какие задачи у Ивана на завтра?",ctx,undefined,now);
+  expect(result.sources.map(t=>t.id)).toEqual(["review"]);
 });
 it("в общем чате видны открытые задачи, в проекте только задачи проекта",async()=>{
   const all=await reply("Покажи задачи",ctx,undefined);

@@ -4,6 +4,12 @@ import { dayKey, addDays } from "@/app/m/dates";
 import { persons } from "@/lib/director/plan";
 
 const normalize = (s:string)=>s.toLowerCase().replace(/ё/g,"е");
+// Use the same rule for routing and for excluding personal agendas from project materials.
+export function agendaRequest(query:string) {
+  const q = normalize(query).trim().replace(/[?!. ]+$/,"").replace(/\s+/g," ");
+  return /^(?:план на|встречи|мой день|какие встречи|что у меня сегодня|итоги дня|что дальше)(?: |$)/.test(q) ||
+    /^(?:что(?: у меня)?|какой план)(?: запланировано)? (?:на )?(?:сегодня|завтра|послезавтра)$/.test(q);
+}
 const tokens=(q:string)=>normalize(q).match(/[а-яa-z0-9]{3,}/g)??[];
 const ignored=new Set(["какие","какой","когда","где","кому","какая","покажи","найди","это","что","для","срок","было","есть","кто","при","проект","проекта","задачи","мне"]);
 export function relevance(query:string){
