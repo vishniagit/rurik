@@ -11,6 +11,8 @@ import { redis } from "@/lib/redis";
 import { serveFile } from "@/server/documents/serve";
 import { storagePath, guessMime } from "@/server/documents/storage";
 import { renderSpeech, speechReady } from "@/server/director/speech";
+import { topicQuery } from "@/lib/director/topics";
+import { searchTopics } from "@/server/director/topics";
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { "Cache-Control": "private, no-store" } });
 const params = z.object({
@@ -109,6 +111,11 @@ export async function POST(req: Request) {
     }
     check(type.startsWith("application/json") && Number(req.headers.get("content-length")) <= 500000);
     const raw = await req.json();
+    if (raw?.op === "topics") {
+      const request=topicQuery.safeParse(raw);
+      if (!request.success) return json({error:"Уточните тему и раздел поиска."},400);
+      return json(await searchTopics(actor.id,request.data));
+    }
     if (raw?.op === "test-model") {
       const { LocalError, testLocalModel } = await import("@/server/assistant/local-model");
       try { return json(await testLocalModel()); }

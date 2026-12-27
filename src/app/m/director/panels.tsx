@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   AudioLines,
+  Search,
   MicOff,
   Square,
   CircleHelp,
@@ -612,12 +613,16 @@ export function SourceBox({ entry, line, close }: { entry: Entry; line?: number;
 export function LibraryPane({
   h,
   materials,
+  transcribe,
+  topics,
   add,
   show,
   back,
 }: {
   h: Ready;
   materials: boolean;
+  transcribe: () => void;
+  topics: () => void;
   add: () => void;
   show: (entry: Entry) => void;
   back: () => void;
@@ -675,6 +680,10 @@ export function LibraryPane({
           </button>
         )}
       </header>
+      {materials && <div className="dh-material-actions">
+        <button className="dh-record-meeting" onClick={transcribe}><AudioLines/>Расшифровать встречу</button>
+        <button onClick={topics}><Search/>Поиск по темам</button>
+      </div>}
       <input
         type="search"
         aria-label="Поиск по записям"

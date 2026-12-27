@@ -32,6 +32,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!api/auth|api/calendar/feed|_next/static|_next/image|favicon.ico|rurik-legal\\.webp$|rurik-voice\\.js$|sw.js|manifest.webmanifest|leader.webmanifest|icons/|robots.txt).*)",
+    // The recording endpoint checks its own origin/session and streams the body with a hard limit.
+    "/((?!api/auth|api/director/transcript$|api/calendar/feed|_next/static|_next/image|favicon.ico|rurik-legal\\.webp$|rurik-voice\\.js$|sw.js|manifest.webmanifest|leader.webmanifest|icons/|robots.txt).*)",
   ],
 };

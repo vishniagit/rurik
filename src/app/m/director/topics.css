@@ -1,0 +1,31 @@
+.dh .dh-popup:has(.dh-topics) { max-width:min(620px,94vw); }
+.dh-topics, .dh-project-list { display:grid; gap:9px; }
+.dh-topics .dh-search-field { position:relative; }
+.dh-topics .dh-search-field svg { position:absolute; left:13px; top:50%; transform:translateY(-50%); color:var(--dm-muted); }
+.dh .dh-topics .dh-search-field input[type="search"] { margin:0; padding:12px 12px 12px 40px; font-size:16px; }
+.dh-search-controls { display:grid; gap:8px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.dh .dh-search-controls select { margin:0; padding:9px 7px; text-overflow:ellipsis; font-size:14px; }
+.dh-topic-tags, .dh-material-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.dh-material-actions { margin:12px 0; }
+.dh .dh-material-actions button { min-height:42px; flex:auto; }
+.dh .dh-topic-tags button { font-size:13px; min-height:34px; border-radius:20px; background:var(--dm-surface-muted); }
+.dh .dh-topic-tags button[aria-pressed="true"], .dh .dh-record-meeting { background:var(--dm-accent-soft); color:var(--dm-accent); }
+.dh .dh-record-meeting { min-height:42px; }
+.dh .dh-topics p { font-size:13px; margin:4px 0; }
+.dh .dh-project-list button { justify-content:flex-start; text-align:left; }
+.dh-topic-list { display:grid; gap:4px; }
+.dh .dh-topic-list > :is(button,a) {
+  display:grid; grid-template-columns:20px minmax(0,1fr) 16px; gap:10px;
+  align-items:center; text-align:left; width:100%; padding:11px 9px;
+  border:var(--hair); font-size:14px; line-height:1.45; color:inherit;
+}
+.dh-topic-list svg, .dh-topic-list small { color:var(--dm-muted); }
+.dh-topic-list > :is(a,button) > svg:first-child { color:var(--dm-accent); }
+.dh-topic-list > :is(a,button) > span { display:grid; gap:3px; }
+.dh-topic-list strong, .dh-topic-list span span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.dh-topic-list span span { font-size:13px; font-weight:420; -webkit-line-clamp:3; }
+.dh-turn[data-match] { outline:2px solid var(--dm-accent); outline-offset:3px; border-radius:10px; }
+@media (max-width:390px) {
+  .dh .dh-search-controls select { font-size:13px; }
+  .dh .dh-material-actions button { flex-basis:100%; }
+}

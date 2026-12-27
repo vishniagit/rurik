@@ -4,6 +4,7 @@ import { operationId } from "@/lib/director/id";
 import { useEffect, useRef, useState } from "react";
 import {
   Archive,
+  AudioLines,
   BookOpen,
   CalendarDays,
   ChevronDown,
@@ -24,6 +25,8 @@ import {
   VolumeX,
 } from "lucide-react";
 import { Daily, Overview, Sidebar, Services } from "./workspace";
+import { Topics } from "./topics";
+import { Transcript } from "./transcript";
 import { type Plan } from "@/app/(app)/day/dialog";
 import { dayKey } from "@/app/m/dates";
 import { type Entry, type View, type Source, type Turn, shortDate } from "@/lib/director/types";
@@ -105,85 +108,6 @@ function TaskPane({ v }: { v: View }) {
       ))}
       {!tasks.length && <p>{query?"По вашему запросу ничего не найдено.":v.projectId?"Добавьте задачу в чате этого проекта.":"Чтобы поручить задачу, напишите в чате имя сотрудника, действие и срок."}</p>}
     </section>
-  );
-}
-function SearchBox({ h, close, select }: { h: Ready; close: () => void; select: (entry: Entry) => void }) {
-  const [q, setQ] = useState("");
-  const v = h.view;
-  const match = (s: string) => s.toLowerCase().includes(q.toLowerCase());
-  return (
-    <Modal title="Поиск и проекты" close={close}>
-      <input
-        type="search"
-        aria-label="Найти"
-        placeholder="Проект, задача, материал или сообщение"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-      />
-      <button
-        onClick={() => {
-          void h.change({ op: "open", projectId: null });
-          close();
-        }}
-      >
-        <MessagesSquare />
-        Общий чат
-      </button>
-      {v.projects
-        .filter((p) => match(p.name + " " + p.aliases.join(" ")))
-        .map((p) => (
-          <button
-            key={p.id}
-            onClick={() => {
-              void h.change({ op: "open", projectId: p.id });
-              close();
-            }}
-          >
-            {p.archived ? <Archive /> : <BookOpen />}
-            {p.name}
-            {p.archived ? " · Архив" : ""}
-          </button>
-        ))}
-      {q && (
-        <>
-          {v.records
-            .filter((m) => m.status !== "replaced" && match(m.title + " " + m.body))
-            .slice(0, 30)
-            .map((m) => (
-              <button
-                key={m.id}
-                onClick={() => {
-                  select(m);
-                  close();
-                }}
-              >
-                {projectName(v, m.projectId)} · {m.title}
-              </button>
-            ))}
-          {v.tasks
-            .filter((t) => match(t.title))
-            .slice(0, 20)
-            .map((t) => (
-              <a key={t.id} href={taskLink(v, t)}>
-                {t.title}
-              </a>
-            ))}
-          {v.turns
-            .filter((t) => match(t.query + t.answer))
-            .map((t) => (
-              <button
-                key={t.id}
-                onClick={() => {
-                  close();
-                  document.getElementById("turn-" + t.id)?.scrollIntoView();
-                }}
-              >
-                {t.query.slice(0, 80) || t.answer.slice(0, 80)}
-              </button>
-            ))}
-        </>
-      )}
-    </Modal>
   );
 }
 function ReplyText({ text }: { text: string }) {
@@ -330,6 +254,7 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
     [popup, setPopup] = useState(""),
     [focus, setFocus] = useState<{ entry: Entry; line?: number }>();
   const bottom = useRef<HTMLDivElement>(null);
+  const [targetTurn,setTargetTurn]=useState<string>();
   useEffect(()=>{
     if(!v)return;
     const key=(e:KeyboardEvent)=>{
@@ -344,6 +269,14 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
     const q = new URLSearchParams(location.search);
     if (!q.has("source") && !q.has("task")) bottom.current?.scrollIntoView({ block: "nearest" });
   }, [v?.turns.length, v?.chatId, tab]);
+  useEffect(()=>{
+    if(!targetTurn || tab!==0 || !v?.turns.some(t=>t.id===targetTurn))return;
+    const el=document.getElementById("turn-"+targetTurn);
+    el?.scrollIntoView({block:"center"});
+    el?.setAttribute("data-match","true");
+    const timer=setTimeout(()=>{el?.removeAttribute("data-match");setTargetTurn(undefined)},3500);
+    return ()=>{clearTimeout(timer);el?.removeAttribute("data-match")};
+  },[targetTurn,tab,v?.turns]);
   useEffect(() => {
     if (!v) return;
     const q = new URLSearchParams(location.search);
@@ -372,6 +305,7 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
   const h: Ready = { ...controller, view: v };
   const p = v.projects.find((p) => p.id === v.projectId);
   const close = () => setPopup("");
+  const transcribe=()=>{h.stop();setPopup("transcript")};
   const show = (entry: Entry, line?: number) => setFocus({ entry, line });
   const project = (id: string | null) => {
     void h.change({ op: "open", projectId: id });
@@ -396,7 +330,7 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
   const day=plan.today===today?plan.today:today;
   return (
     <section className="dh dh-root" data-portable={h.services?.standalone}>
-      <Sidebar h={h} show={setPopup} select={project} chat={()=>setTab(0)}/>
+      <Sidebar h={h} show={setPopup} select={project} chat={()=>setTab(0)} transcribe={transcribe}/>
       <header className="dh-top">
         <button className="dh-project" onClick={() => setPopup("projects")}>
           <span>{p?.name || "Общий чат"}</span>
@@ -405,7 +339,7 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
         <button className="dh-status" aria-label={"ИИ и голос · "+modelState} data-on={!!h.services?.model} onClick={()=>setPopup("status")} title="Состояние ИИ и голоса">
           <Radio/><span>{modelState}</span>
         </button>
-        <button title="Поиск" aria-label="Поиск" onClick={() => setPopup("search")}>
+        <button title="Поиск по темам (Ctrl+K)" aria-label="Поиск" onClick={() => setPopup("search")}>
           <Search />
         </button>
         <button className="dh-new" aria-label="Новый проект" title="Новый проект" onClick={() => setPopup("new")}>
@@ -483,6 +417,8 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
               key={tab}
               h={h}
               materials={tab === 2}
+              transcribe={transcribe}
+              topics={()=>setPopup("search")}
               add={() => setPopup("material")}
               show={show}
               back={() => setTab(0)}
@@ -538,6 +474,8 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
       )}
       {popup === "history" && (
         <Modal title="Беседы и настройки" close={close}>
+          <button onClick={transcribe}><AudioLines/>Расшифровать встречу</button>
+          <button onClick={()=>setPopup("search")}><Search/>Поиск по темам</button>
           {v.tasksOnly && <button onClick={async()=>{h.stop();const result=await authClient.signOut();if(!result.error)window.location.replace("/login");else h.setError("Не удалось выйти. Попробуйте ещё раз.");}}>Выйти из кабинета</button>}
           <button
             onClick={() => {
@@ -584,7 +522,8 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
           </button>
         </Modal>
       )}
-      {popup === "search" && <SearchBox h={h} close={close} select={show} />}
+      {popup === "search" && <Topics h={h} close={close} select={show} transcribe={transcribe} chat={id=>{setSection(0);setTargetTurn(id)}}/>}
+      {popup === "transcript" && <Transcript h={h} close={close}/>}
       {popup === "status" && <Services h={h} close={close}/>}
       {["day","review","late"].includes(popup) && <Daily h={h} today={day} mode={popup} close={close}/>}
       {focus && <SourceBox entry={focus.entry} line={focus.line} close={() => setFocus(undefined)} />}

@@ -1,0 +1,27 @@
+.dh .dh-transcript { overflow-wrap: anywhere; }
+.dh .dh-transcript .dh-tr-destination { font-size: 13px; color: var(--dm-muted); margin: 0 0 14px; }
+.dh .dh-tr-source {
+  padding: 12px;
+  background: var(--dm-canvas);
+  border: var(--hair);
+  border-radius: 14px;
+}
+.dh .dh-tr-row, .dh .dh-tr-source b { display: flex; align-items: center; gap: 8px; }
+.dh .dh-tr-row { flex-wrap: wrap; }
+.dh .dh-tr-row + .dh-tr-row { margin-top: 10px; }
+.dh .dh-tr-source .dh-tr-row button { min-height: 40px; font-size: 13px; flex: 1 1 auto; }
+.dh .dh-tr-source button:not(.dh-primary) { background: var(--dm-surface); border: var(--hair); }
+.dh .dh-tr-source button:not(.dh-primary):hover { background: var(--dm-accent-soft); }
+.dh .dh-tr-source svg { color: var(--dm-accent); }
+.dh .dh-tr-source .dh-primary svg { color: inherit; }
+.dh .dh-tr-source time { font-size: 15px; color: inherit; font-variant-numeric: tabular-nums; }
+.dh .dh-tr-source small { display: block; margin-top: 8px; }
+.dh .dh-tr-source audio { display: block; width: 100%; margin: 10px 0; height: 40px; }
+.dh .dh-transcript [role="alert"] { color: var(--dm-danger); font-size: 13px; margin: 8px 0; }
+.dh .dh-transcript [role="status"] { font-size: 13px; }
+.dh .dh-transcript textarea { min-height: 110px; max-height: 40dvh; resize: vertical; }
+.dh .dh-tr-submit { justify-content: space-between; }
+@media (max-width: 560px) {
+  .dh .dh-transcript :is(input,textarea) { font-size: 16px; }
+  .dh .dh-tr-submit button { width: 100%; }
+}

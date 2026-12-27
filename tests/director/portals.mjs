@@ -23,6 +23,11 @@ export async function verify(crm, director, email, password) {
     assert.equal(jump.headers().location,director + "/m/tasks");
     assert.equal((await get(crm + "/api/director")).status(),404);
     assert.equal((await get(crm + "/api/director/telegram")).status(),404);
+    const audio = (base,origin=base) => ctx.request.post(base+"/api/director/transcript",{
+      headers:{"Content-Type":"audio/ogg",Origin:origin},data:Buffer.alloc(0),maxRedirects:0,
+    });
+    assert.equal((await audio(crm)).status(),404);
+    assert.equal((await audio(director)).status(),403);
     const anon=await get(director+"/api/director/telegram");
     assert.ok([403,307].includes(anon.status()));
     if(anon.status()===307)assert.equal(new URL(anon.headers().location,director).pathname,"/login");
@@ -42,6 +47,8 @@ export async function verify(crm, director, email, password) {
     assert.equal(info.standalone,true);
     assert.equal(info.enabled,false);
     assert.equal(info.model,null);
+    assert.equal((await audio(director,crm)).status(),403);
+    assert.equal((await audio(director)).status(),400);
     if (info.tts) {
       const audio=await ctx.request.post(director+"/api/director",{
         headers:{Origin:director},data:{op:"tts",text:"Задача на сегодня. Сверить смету в десять утра."}
@@ -161,6 +168,59 @@ export async function verify(crm, director, email, password) {
     assert.equal(v.items[0].assignee,"staff");
     v = await command({op:"confirm",ids:[v.items[0].id]},v);
     assert.ok(v.tasks.some(t=>t.assignee==="staff" && t.title==="Прислать макет"));
+    const find = async (query,section,extra={})=>{
+      const r=await ctx.request.post(director+"/api/director",{
+        headers:{Origin:director},data:{op:"topics",query,section,...extra},
+      });
+      assert.equal(r.status(),200);
+      return r.json();
+    };
+    const transcript="#бюджет #склад\n"+"Материалы встречи. ".repeat(380)+"\nУтвердили расчёт логистики";
+    v=await command({op:"material",title:"Встреча в пятницу",folder:"Расшифровки",body:transcript},v);
+    const found=await find("расчет логистики","transcript",{projectId:v.projectId});
+    assert.equal(found.total,1);
+    assert.equal(found.hits[0].line,3);
+    assert.match(found.hits[0].excerpt,/расчёт/);
+    assert.equal((await find("#Бюджет","transcript",{projectId:null})).total,0);
+    assert.equal((await find("#Бюджет","transcript")).total,1);
+    assert.equal((await find("#Бюджет","transcript",{offset:1})).hits.length,0);
+    assert.equal((await find("макет","task")).total,1);
+    assert.ok((await find("макет","message")).hits.some(hit=>hit.projectId===v.projectId));
+    await page.setViewportSize({width:360,height:800});
+    await page.goto(director+"/m");
+    await page.getByRole("button",{name:"Материалы",exact:true}).click();
+    const actions=page.locator(".dh-material-actions");
+    await actions.getByText("Расшифровать встречу").click();
+    const form=page.locator(".dh-transcript");
+    await form.getByLabel("Название",{exact:true}).fill("Подготовка склада");
+    await form.getByLabel("Темы",{exact:true}).fill("перевозка #склад");
+    await form.getByLabel("Текст встречи",{exact:true}).fill("Черновик отредактирован перед сохранением.");
+    assert.equal((await find("#перевозка","transcript")).total,0);
+    if(process.env.RURIK_QA_SHOTS)await page.screenshot({path:".preview/director-transcript-phone.png"});
+    await form.getByText("Сохранить в материалы").click();
+    await form.waitFor({state:"detached"});
+    assert.equal((await find("#перевозка","transcript")).total,1);
+    await actions.getByText("Поиск по темам").click();
+    const field=page.getByRole("searchbox",{name:"Найти",exact:true});
+    await field.fill("расчет логистики");
+    await page.locator(".dh-topic-list").getByText("Встреча в пятницу").waitFor();
+    await field.fill("расчет логистики ");
+    const hit=page.locator(".dh-topic-list").getByText("Встреча в пятницу");
+    await hit.waitFor();
+    assert.ok(await page.locator(".dh-topics").evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+    if(process.env.RURIK_QA_SHOTS)await page.screenshot({path:".preview/director-topics-phone.png"});
+    await hit.click();
+    await page.locator("#dh-match").filter({hasText:"Утвердили расчёт логистики"}).waitFor();
+    await page.getByRole("button",{name:"Закрыть",exact:true}).click();
+    await page.keyboard.press("Control+k");
+    await page.getByLabel("Раздел поиска").selectOption("message");
+    const original=v.turns.find(t=>t.query.includes("пришлёт макет"));
+    assert.ok(original);
+    await field.fill("пришлет макет");
+    const result=page.locator(".dh-topic-list button").filter({hasText:"пришлёт макет"});
+    await result.click();
+    await page.locator('#turn-'+original.id+'[data-match="true"]').filter({hasText:"Иван Петров"}).waitFor();
+    console.log("Meeting API isolation, topic filters, long transcript and mobile result navigation OK");
     const staff = await browser.newContext({serviceWorkers:"block"});
     try {
       const auth = await staff.request.post(crm + "/api/auth/sign-in/email",{

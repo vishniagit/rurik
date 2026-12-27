@@ -9,8 +9,8 @@ import {operationId} from "@/lib/director/id";
 import {TelegramSettings} from "./telegram-settings";
 import {MicTest,ModelTest} from "./diagnostics";
 
-type Actions={h:Ready;show:(modal:string)=>void;select:(id:string|null)=>void;chat:()=>void};
-export function Sidebar({h,show,select,chat}:Actions) {
+type Actions={h:Ready;show:(modal:string)=>void;select:(id:string|null)=>void;chat:()=>void;transcribe:()=>void};
+export function Sidebar({h,show,select,chat,transcribe}:Actions) {
   const [el,setEl]=useState<HTMLElement|null>(null);
   useEffect(()=>{
     const id=requestAnimationFrame(()=>setEl(document.getElementById("director-sidebar")));
@@ -23,6 +23,7 @@ export function Sidebar({h,show,select,chat}:Actions) {
   return createPortal(<div className="dh dh-rail">
     <button className="dh-primary" onClick={()=>{chat();void h.change({op:"new",projectId:v.projectId,id:operationId()})}}><Plus/>Новый чат</button>
     <div className="dh-rail-content">
+      <button onClick={transcribe}><AudioLines/><span>Расшифровать встречу</span></button>
       <header><h2>Проекты</h2><button aria-label="Создать проект" title="Создать проект" onClick={()=>show("new")}><FolderPlus/></button></header>
       <button aria-pressed={!v.projectId} onClick={()=>select(null)}><Inbox/><span>Общий чат</span></button>
       {projects.slice(0,7).map((pr,i)=><button key={pr.id} title={pr.name} aria-pressed={pr.id===v.projectId} onClick={()=>select(pr.id)}>
