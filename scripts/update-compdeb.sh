@@ -23,9 +23,18 @@ if [[ -f .data/initial-update-sha && $(cat .data/initial-update-sha) != "$target
   exit 1
 fi
 git merge-base --is-ancestor HEAD "$target" || { echo "Ветки разошлись, требуется проверка" >&2; exit 1; }
+# With an https APP_URL the app redirects every other Host, so local probes must name the configured one.
+app_host() {
+  local url
+  url=$(sed -n 's/^APP_URL=//p' "$@" 2>/dev/null | tail -n 1 | tr -d "\"'\r")
+  url=${url#*://}
+  echo "${url%%/*}"
+}
 healthy() {
+  local host
+  host=$(app_host .env .env.production.local)
   systemctl --user is-active --quiet ryurik-app && systemctl --user is-active --quiet ryurik-worker &&
-    [[ $(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/login) == 200 ]]
+    [[ $(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' -H "Host: ${host:-127.0.0.1:3000}" http://127.0.0.1:3000/login) == 200 ]]
 }
 if [[ $(cat .data/released-sha 2>/dev/null || true) == "$target" && $(git rev-parse HEAD) == "$target" ]]; then
   healthy || { echo "Текущая версия не отвечает. Проверьте службы и журнал, повторная установка не запущена." >&2; exit 1; }

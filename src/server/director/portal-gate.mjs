@@ -9,7 +9,7 @@ export function createPortalGate(distDir) {
   if (directorOnly()) {
     const {node} = JSON.parse(readFileSync(join(distDir, "server/server-reference-manifest.json"), "utf8"));
     for (const [id, info] of Object.entries(node)) {
-      if (taskMethods.has(info.exportedName) && /[/\\]server[/\\]crm-actions\.ts$/.test(info.filename || "")) actions.add(id);
+      if (taskMethods.has(info.exportedName) && /(?:^|[/\\])server[/\\]crm-actions\.ts$/.test(info.filename || "")) actions.add(id);
     }
     if (actions.size !== taskMethods.size) throw new Error("Список действий задач не совпадает со сборкой. Соберите через Webpack.");
   }

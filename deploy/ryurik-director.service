@@ -13,6 +13,8 @@ Environment=APP_URL=http://127.0.0.1:3082
 Environment=RURIK_SURFACE=director
 Environment=RURIK_DIRECTOR=1
 Environment=RURIK_DIRECTOR_BOT_POLLING=0
+# Optional public address of this installation (APP_URL=https://…), overrides the value above.
+EnvironmentFile=-%h/ryurik/.data/director.env
 ExecStart=/usr/bin/node server.mjs
 Restart=on-failure
 RestartSec=5

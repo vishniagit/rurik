@@ -29,6 +29,13 @@ switched=0
 restarting=0
 previous=.data/dist.env.before-release
 fail() { echo "✗ $*" >&2; exit 1; }
+# With an https APP_URL the app redirects every other Host, so local probes must name the configured one.
+app_host() {
+  local url
+  url=$(sed -n 's/^APP_URL=//p' "$@" 2>/dev/null | tail -n 1 | tr -d "\"'\r")
+  url=${url#*://}
+  echo "${url%%/*}"
+}
 if [[ . -ef "$HOME/ryurik" ]]; then
   # Never take ownership of an existing local service, drop-in or occupied port.
   systemctl --user show-environment >/dev/null
@@ -110,8 +117,10 @@ if [[ -f .data/dist.env ]]; then cp .data/dist.env "$previous"; fi
 mv .data/dist.env.new .data/dist.env
 switched=1
 director_ready() {
+  local host
+  host=$(app_host .data/director.env)
   systemctl --user is-active --quiet "$unit" &&
-    curl --noproxy '*' -fsS --max-time 4 http://127.0.0.1:3082/login 2>/dev/null | grep -F 'Кабинет руководителя' >/dev/null &&
+    curl --noproxy '*' -fsS --max-time 4 -H "Host: ${host:-127.0.0.1:3082}" http://127.0.0.1:3082/login 2>/dev/null | grep -F 'Кабинет руководителя' >/dev/null &&
     [[ $(curl --noproxy '*' -s --max-time 4 -o /dev/null -w '%{http_code}' http://127.0.0.1:3082/clients) == 404 ]]
 }
 if [[ $director == 1 ]]; then
@@ -126,9 +135,10 @@ if [[ $director == 1 ]]; then
 fi
 echo "→ перезапуск"
 restarting=1
+crm_host=$(app_host .env .env.production.local)
 systemctl --user restart ryurik-app ryurik-worker
 for i in $(seq 1 30); do
-  code=$(curl --noproxy '*' -s --max-time 4 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/login || true)
+  code=$(curl --noproxy '*' -s --max-time 4 -o /dev/null -w '%{http_code}' -H "Host: ${crm_host:-127.0.0.1:3000}" http://127.0.0.1:3000/login || true)
   if [[ "$code" == 200 ]] && systemctl --user is-active --quiet ryurik-app &&
       systemctl --user is-active --quiet ryurik-worker; then
     if [[ $director == 1 ]]; then
