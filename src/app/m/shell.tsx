@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useId, useRef, useState, useTransition } from "react";
 import { Magic } from "./magic";
 import { LEADER_FOCUS } from "./mode";
-import { ArrowUpRight, Plus, Sparkles } from "lucide-react";
+import { ArrowUpRight, Hourglass, Plus, Sparkles } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
 import { toast } from "sonner";
 import { IconCalendar, IconClients, IconDashboard, IconTasks } from "@/components/icons/ryurik-icons";
@@ -25,6 +25,17 @@ const TABS = [
   { href: "/m/calendar", label: "Календарь", icon: IconCalendar },
   { href: "/m/clients", label: "Клиенты", icon: IconClients },
 ];
+
+function SectionLabel({ icon: Icon, label }: { icon: typeof IconDashboard; label: string }) {
+  const { pending } = useLinkStatus();
+  return (
+    <>
+      {pending ? <Hourglass className="dm-nav-pending" aria-hidden /> : <Icon />}
+      {label}
+      <span className="sr-only" role="status">{pending ? `Открываю раздел «${label}»` : ""}</span>
+    </>
+  );
+}
 
 /** Bottom bar with the four sections and the «+» button (task, meeting, note) — on every screen of the app. */
 export function Shell({ meId, users, clients, canEdit, separate }: { separate?: boolean; meId: string; users: Opt[]; clients: Opt[]; canEdit: boolean }) {
@@ -60,7 +71,7 @@ export function Shell({ meId, users, clients, canEdit, separate }: { separate?: 
         <div className="dm-nav-in" data-focus={LEADER_FOCUS}>
           {TABS.filter(t=>!LEADER_FOCUS || t.href==="/m" || t.href==="/m/tasks").map((t) => (
             <Link key={t.href} href={t.href} aria-current={active(t.href) ? "page" : undefined}>
-              <t.icon />{separate ? (t.href==="/m"?"Диалоги":"Все задачи") : t.label}
+              <SectionLabel icon={t.icon} label={separate ? (t.href === "/m" ? "Диалоги" : "Все задачи") : t.label} />
             </Link>
           ))}
         </div>

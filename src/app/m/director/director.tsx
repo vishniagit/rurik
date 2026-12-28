@@ -1,7 +1,8 @@
 "use client";
 import { authClient } from "@/lib/auth/client";
 import { operationId } from "@/lib/director/id";
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   Archive,
   AudioLines,
@@ -25,8 +26,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { Daily, Overview, Sidebar, Services } from "./workspace";
-import { Topics } from "./topics";
-import { Transcript } from "./transcript";
+import { Activity } from "./activity";
 import { type Plan } from "@/app/(app)/day/dialog";
 import { dayKey } from "@/app/m/dates";
 import { type Entry, type View, type Source, type Turn, shortDate } from "@/lib/director/types";
@@ -45,6 +45,12 @@ import {
 } from "./panels";
 import { useChat } from "./use-chat";
 import "./director.css";
+const Topics = dynamic(() => import("./topics").then((m) => m.Topics), {
+  loading: () => <div className="dh-activity" role="status">Открываю поиск…</div>,
+});
+const Transcript = dynamic(() => import("./transcript").then((m) => m.Transcript), {
+  loading: () => <div className="dh-activity" role="status">Открываю расшифровку…</div>,
+});
 const tabs = [
   ["Чат", MessageSquare],
   ["Задачи", ListChecks],
@@ -143,7 +149,8 @@ function ReplyText({ text }: { text: string }) {
     </>
   );
 }
-function Bubble({ h, t, show }: { h: Ready; t: Turn; show: (entry: Entry, line?: number) => void }) {
+type HistoryActions = Pick<Ready, "view" | "write" | "change" | "canSpeak" | "playing" | "phase" | "stopSound" | "speak" | "busy">;
+function Bubble({ h, t, show }: { h: HistoryActions; t: Turn; show: (entry: Entry, line?: number) => void }) {
   const v = h.view;
   const results = v.results.filter((r) => r.turnId === t.id);
   const [save, setSave] = useState(false);
@@ -202,10 +209,11 @@ function Bubble({ h, t, show }: { h: Ready; t: Turn; show: (entry: Entry, line?:
               )}
               {r.notice !== "none" && <span>{notices[r.notice]}</span>}
               {["failed", "queued"].includes(r.notice) && (
-                <button onClick={() => h.change({ op: "retry", id: r.id })}>Повторить уведомление</button>
+                <button disabled={h.busy} onClick={() => h.change({ op: "retry", id: r.id })}>Повторить уведомление</button>
               )}
               {r.automatic && (
                 <button
+                  disabled={h.busy}
                   onClick={() =>
                     confirm("Удалить автоматически созданную задачу?") && h.change({ op: "undo", id: r.id })
                   }
@@ -240,13 +248,21 @@ function Bubble({ h, t, show }: { h: Ready; t: Turn; show: (entry: Entry, line?:
                   </option>
                 ))}
             </select>
-            <button className="dh-primary">Сохранить в «{projectName(v, v.projectId)}»</button>
+            <button disabled={h.busy} className="dh-primary">Сохранить в «{projectName(v, v.projectId)}»</button>
           </form>
         )}
       </div>
     </div>
   );
 }
+// Typing in the composer should not rebuild every past message and source list.
+const Messages = memo(function Messages({ h, show }: {
+  h: HistoryActions;
+  show: (entry: Entry, line?: number) => void;
+}) {
+  return h.view.turns.map((t) => <Bubble h={h} t={t} key={t.id} show={show} />);
+});
+
 export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean }) {
   const controller = useChat(false,voiceReady),
     v = controller.view;
@@ -255,6 +271,18 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
     [focus, setFocus] = useState<{ entry: Entry; line?: number }>();
   const bottom = useRef<HTMLDivElement>(null);
   const [targetTurn,setTargetTurn]=useState<string>();
+  const show = useCallback((entry: Entry, line?: number) => setFocus({ entry, line }), []);
+  const { write, change, canSpeak, playing, phase, stopSound, speak, busy } = controller;
+  const history = useMemo(() => v && ({
+    view: v, write, change, canSpeak, playing, phase, stopSound, speak, busy,
+  }), [v, write, change, canSpeak, playing, phase, stopSound, speak, busy]);
+  const deferred = useDeferredValue(controller.text);
+  const preview = useMemo(() =>
+    v && deferred.trim() && deferred.length <= 80000
+      ? parse(deferred, v, v.items, v.counter, "preview", new Date())
+          .items.filter((i) => i.source === "preview")
+          .slice(0, 200)
+      : [], [deferred, v]);
   useEffect(()=>{
     if(!v)return;
     const key=(e:KeyboardEvent)=>{
@@ -290,34 +318,27 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
       return () => clearTimeout(timer);
     }
   }, [v]);
-  if (!v)
+  if (!v || !history)
     return (
-      <section className="dh dh-loading" role="status">
-        {controller.error || "Открываю беседу…"}
-        {controller.error && (
-          <>
+      <section className="dh dh-loading">
+        {controller.error ? (
+          <div className="dh-error" role="alert">
+            <p>{controller.error}</p>
             <button onClick={controller.retry}>Повторить</button>
             <a href="/m">Общий чат</a>
-          </>
-        )}
+          </div>
+        ) : <Activity pending="open" />}
       </section>
     );
   const h: Ready = { ...controller, view: v };
   const p = v.projects.find((p) => p.id === v.projectId);
   const close = () => setPopup("");
   const transcribe=()=>{h.stop();setPopup("transcript")};
-  const show = (entry: Entry, line?: number) => setFocus({ entry, line });
   const project = (id: string | null) => {
     void h.change({ op: "open", projectId: id });
     setTab(0);
     close();
   };
-  const preview =
-    h.text.trim() && h.text.length <= 80000
-      ? parse(h.text, v, v.items, v.counter, "preview", new Date())
-          .items.filter((i) => i.source === "preview")
-          .slice(0, 200)
-      : [];
   const prompt = (text: string) => {
     setTab(0);
     if (text) void h.change({ op: "say", text, voice: true });
@@ -349,8 +370,8 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
         <button title="История и настройки" aria-label="История и настройки" onClick={() => setPopup("history")}>
           <History />
         </button>
-        <button aria-label="Обновить состояние" title="Обновить состояние" onClick={refresh}>
-          <RefreshCw />
+        <button aria-label="Обновить состояние" title="Обновить состояние" disabled={busy} onClick={refresh}>
+          <RefreshCw className={h.pending === "open" ? "dh-spin" : undefined} />
         </button>
       </header>
       <div className="dh-tabs">
@@ -365,13 +386,14 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
           <span>План дня</span>
         </button>
       </div>
-      {!h.online&&<div className="dh-error" role="status">Нет сети. Локальные команды могут работать на этом компьютере.</div>}
+      {!h.online&&<div className="dh-error" role="status">Нет сети. Проверьте соединение перед отправкой.</div>}
+      {!h.error && <Activity pending={h.pending} saved={h.saved} savingDraft={h.savingDraft} />}
       {h.error && (
         <div className="dh-error" role="alert">
-          {h.error}
-          <button onClick={h.retry}>Повторить</button>
-          <button onClick={refresh}>Обновить</button>
-          <button onClick={() => h.setError("")}>Закрыть</button>
+          <span>{h.error}</span>
+          {h.canRetry && <button disabled={busy} onClick={h.retry}>Повторить</button>}
+          <button disabled={busy} onClick={refresh}>Обновить</button>
+          <button onClick={h.dismissError}>Закрыть</button>
         </div>
       )}
       <div className="dh-main" data-tab={tab} data-review={v.items.length>0 || preview.length>0}>
@@ -385,15 +407,13 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
                     {v.chats.find((x) => x.id === v.chatId)?.name.replace(/^(.{30}).+/, "$1…")}
                     <ChevronDown />
                   </button>
-                  <button onClick={() => h.change({ op: "new", id: operationId(), projectId: v.projectId })}>
+                  <button disabled={busy} onClick={() => h.change({ op: "new", id: operationId(), projectId: v.projectId })}>
                     <Plus />
                     Новый чат
                   </button>
                 </header>
                 {!v.turns.length && <Overview h={h} today={day} show={setPopup} ask={prompt} openTasks={()=>setSection(1)}/>}
-                {v.turns.map((t) => (
-                  <Bubble h={h} t={t} key={t.id} show={show} />
-                ))}
+                <Messages h={history} show={show} />
                 <div ref={bottom} />
               </div>
               <div className="dh-bottom">
@@ -425,7 +445,7 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
             />
           )}
         </div>
-        {tab === 0 && <Review h={h} preview={preview} />}
+        {tab === 0 && <Review h={h} preview={h.text ? preview : []} />}
       </div>
       {popup === "projects" && (
         <Modal title="Проекты" close={close}>

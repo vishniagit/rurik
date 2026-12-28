@@ -108,7 +108,40 @@ async function locked(tx: Tx, me: string, input: RequestData) {
     check(row.revision === input.revision, "Версия изменилась на другом устройстве. Обновите разбор.");
   return { row, projects, prior };
 }
-export async function handle(actor: Actor, input: RequestData): Promise<View> {
+type DraftAck = Pick<View, "chatId" | "revision" | "input"> & { draft: true };
+
+// Drafts change only the input. Save the operation and its revision atomically,
+// without loading every task, conversation and document between keystrokes.
+async function saveDraft(me: string, input: RequestData, text: string, compact: boolean): Promise<DraftAck> {
+  return db.transaction<DraftAck>(async (tx) => {
+    const { row, projects, prior } = await locked(tx, me, input);
+    if (prior) check(prior.query === text);
+    if (prior?.finished) {
+      // A compact acknowledgement must never advance a stale client's revision
+      // past an intervening operation whose results it hasn't seen.
+      if (compact) check(row.revision === prior.revision + 1, "Версия изменилась на другом устройстве. Обновите разбор.");
+      return { draft: true, chatId: row.id, revision: row.revision, input: row.input };
+    }
+    check(row.items.length <= 200, "Сначала сохраните часть разбора.");
+    if (prior) {
+      // Resume an unfinished operation created before atomic draft saves.
+      await tx.update(turn).set({ finished: true }).where(eq(turn.id, prior.id));
+    } else {
+      await tx.insert(turn).values({
+        createdBy: me, chatId: row.id, requestId: input.requestId, op: "draft",
+        query: text, revision: row.revision, finished: true,
+      });
+    }
+    const revision = row.revision + 1;
+    const topic = projects.some((p) => p.id === row.topic) ? row.topic : null;
+    await tx.update(chat).set({ input: text, revision, topic }).where(eq(chat.id, row.id));
+    return { draft: true, chatId: row.id, revision, input: text };
+  });
+}
+
+export function handle(actor: Actor, input: RequestData): Promise<View>;
+export function handle(actor: Actor, input: RequestData, compactDraft: boolean): Promise<View | DraftAck>;
+export async function handle(actor: Actor, input: RequestData, compactDraft = false): Promise<View | DraftAck> {
   const me = actor.id,
     { cmd, requestId } = input;
   if (cmd.op === "open") return state(me, cmd);
@@ -120,6 +153,10 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
     return state(me, cmd.op === "auto" ? { chatId: input.chatId } : target);
   }
   check(input.chatId);
+  if (cmd.op === "draft") {
+    const saved = await saveDraft(me, input, cmd.text, compactDraft);
+    return compactDraft ? saved : state(me, { chatId: saved.chatId });
+  }
   if (cmd.op === "confirm" && cmd.voice) {
     check(
       cmd.session &&
@@ -134,7 +171,7 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
     const { row, projects, prior } = await locked(tx, me, input);
     if (prior?.finished) return null;
     const query =
-      cmd.op === "say" || cmd.op === "draft"
+      cmd.op === "say"
         ? cmd.text
         : cmd.op === "confirm"
           ? cmd.phrase || "Подтверждаю выбранные пункты"
@@ -338,9 +375,6 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
         (items.length ? "В разборе осталось " + items.length + "." : "");
     };
     switch (cmd.op) {
-      case "draft":
-        draft = cmd.text;
-        break;
       case "say": {
         check(plan);
         check(
@@ -545,7 +579,7 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
         spoken: spoken || response.split("\nПозиция · ")[0].slice(0, 220),
         sources,
         snapshot:
-          cmd.op === "draft" ? [] : cmd.op === "say" && plan ? plan.items : cmd.op === "confirm" ? row.items : items,
+          cmd.op === "say" && plan ? plan.items : cmd.op === "confirm" ? row.items : items,
         selected,
         finished: true,
       })

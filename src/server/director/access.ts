@@ -1,5 +1,5 @@
 import { directorOnly, crmOnly } from "@/lib/portal.mjs";
-import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db, type Db } from "@/db";
 import {
   directorProject as project,
@@ -215,10 +215,12 @@ export async function state(
         createdAt: turn.createdAt,
       })
       .from(turn)
-      .where(and(eq(turn.chatId, target), eq(turn.createdBy, me), eq(turn.finished, true), isNull(turn.deletedAt)))
+      // Draft snapshots have no reply. Avoid loading their full text on every chat read.
+      .where(and(eq(turn.chatId, target), eq(turn.createdBy, me), eq(turn.finished, true),
+        ne(turn.answer, ""), isNull(turn.deletedAt)))
       .orderBy(turn.createdAt);
     const turns = rows
-      .filter((t) => t.answer && !hidden.has(t.id))
+      .filter((t) => !hidden.has(t.id))
       .map((t) => ({
         ...t,
         createdAt: t.createdAt.toISOString(),

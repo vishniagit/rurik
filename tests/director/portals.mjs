@@ -242,6 +242,10 @@ export async function verify(crm, director, email, password) {
       assert.doesNotMatch(html,/DIRECTOR-PRIVATE-TEST|Закрытый проект|Внутренняя записка/);
     } finally { await staff.close(); }
     console.log("Employee received the task without the private project or material OK");
+    if (process.env.RURIK_QA_RESPONSIVENESS === "1") {
+      const { verifyResponsiveness } = await import("./responsiveness.mjs");
+      await verifyResponsiveness(ctx, director);
+    }
     const signOut = await ctx.request.post(director + "/api/auth/sign-out", {headers:{Origin:director},data:{}});
     assert.ok(signOut.ok());
     assert.equal((await get(director + "/m")).status(),307);

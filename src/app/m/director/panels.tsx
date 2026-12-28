@@ -16,6 +16,7 @@ import {
   Layers3,
   Lightbulb,
   ListChecks,
+  LoaderCircle,
   Mic,
   Paperclip,
   Pencil,
@@ -158,7 +159,7 @@ export function ProjectForm({ h, p, close }: { h: Ready; p?: Project; close: () 
           </label>
         )}
         <button className="dh-primary" disabled={h.busy}>
-          {p ? "Сохранить изменения" : "Создать проект"}
+          {h.pending === "project" ? "Сохраняю проект…" : p ? "Сохранить изменения" : "Создать проект"}
         </button>
         {h.error && <p role="alert">{h.error}</p>}
       </form>
@@ -267,7 +268,7 @@ function Editor({ i, h, close }: { i: Card; h: Ready; close: () => void }) {
           </>
         )}
         <button className="dh-primary" disabled={h.busy}>
-          Сохранить черновик
+          {h.busy ? "Сохраняю…" : "Сохранить черновик"}
         </button>
         {["task", "idea", "note"].includes(i.kind) && (
           <button type="button" onClick={() => setSplit(!split)}>
@@ -430,8 +431,8 @@ export function Review({ h, preview }: { h: Ready; preview: Card[] }) {
               disabled={!h.selected.length || h.busy || approving}
               onClick={confirmSelection}
             >
-              <Check />
-              Подтвердить · {h.selected.length}
+              {approving ? <><LoaderCircle aria-hidden className="dh-spin" />Сохраняю…</>
+                : <><Check />Подтвердить · {h.selected.length}</>}
             </button>
           )}
           {preview.length > 0 && <small>Отправьте текст, чтобы править и сохранять пункты.</small>}
@@ -557,7 +558,7 @@ export function MaterialForm({ h, close }: { h: Ready; close: () => void }) {
         </datalist>
         <button className="dh-primary" disabled={saving || h.busy}>
           <Paperclip />
-          {saving ? "Сохраняю…" : "Добавить"}
+          {saving ? (type === "file" ? "Загружаю файл…" : "Сохраняю…") : "Добавить"}
         </button>
         {h.error && <p role="alert">{h.error}</p>}
       </form>
@@ -822,11 +823,12 @@ export function Composer({
         placeholder={h.canListen?"Напишите или скажите, что нужно сделать":"Напишите задачу, идею или вопрос…"}
         aria-label="Напишите или скажите, что нужно сделать"
         value={h.text}
+        readOnly={h.pending === "new" || h.pending === "open" || h.pending === "project" || h.pending === "clear"}
         onChange={(e) => h.write(e.target.value)}
         onKeyDown={(e) => {
-          if (!compact && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !h.busy) {
+          if (!compact && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
-            h.submit();
+            if (!h.busy) void h.submit();
           }
         }}
       />
@@ -845,7 +847,8 @@ export function Composer({
           </button>}
         </>:settings&&<button className="dh-muted-mic" onClick={settings} title="Настройки распознавания"><MicOff/>Настроить диктовку</button>}
         <span role="status" className="dh-capture-state" data-active={h.phase!=="off"}>
-          {h.status || (h.busy ? "Готовлю ответ" : h.text && h.text === h.view.input ? "Черновик сохранён" : "")}
+          {h.status || (!h.busy && !h.error && (h.savingDraft ? "Сохраняю черновик…" :
+            h.text && h.text === h.view.input ? "Черновик сохранён" : ""))}
         </span>
         {h.phase === "speaking" && <button onClick={h.stopSound}>Перебить</button>}
         {compact ? (
@@ -868,7 +871,7 @@ export function Composer({
             disabled={!h.text.trim() || h.busy}
             onClick={() => h.submit()}
           >
-            <svg
+            {h.pending === "say" ? <LoaderCircle aria-hidden className="dh-spin" /> : <svg
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -877,7 +880,7 @@ export function Composer({
               strokeLinejoin="round"
             >
               <path d="M12 20V4m-7 7 7-7 7 7" />
-            </svg>
+            </svg>}
           </button>
         )}
       </div>

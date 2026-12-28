@@ -7,15 +7,36 @@ import { selectedNumbers } from "@/lib/director/plan";
 import { DeviceVoice, installSpeechPack, speechPack } from "./device-voice";
 type Status = {model:string|null; enabled:boolean; speech:boolean; tts:boolean; standalone:boolean};
 export const endpoint = "/api/director";
-async function request(data: unknown) {
+type DraftAck = Pick<View, "chatId" | "revision" | "input"> & { draft: true };
+type SpeechRequest = { op: "voice"; chat: string; session: string; stop: boolean } | { op: "tts"; text: string };
+async function request(data: RequestData | SpeechRequest, signal?: AbortSignal) {
+  const op = "cmd" in data ? data.cmd.op : data.op;
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (op === "draft") headers["X-Rurik-Draft"] = "compact";
   const r = await fetch(endpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(data),
     cache: "no-store",
+    signal: signal ?? AbortSignal.timeout(op === "say" ? 120000 : op === "draft" ? 10000 : 25000),
   });
-  if (!r.ok) throw new Error((await r.json()).error || "Ошибка сервера.");
+  if (r.redirected || r.status === 401 || r.status === 403)
+    throw new Error("Проверьте доступ к кабинету. Возможно, нужно войти снова.");
+  if (!r.ok) {
+    const body = await r.json().catch(() => null);
+    throw new Error(body?.error || "Сервер не подтвердил операцию. Обновите данные или повторите запрос.");
+  }
   return r;
+}
+function failureMessage(e: unknown, op: Command["op"]) {
+  if (e instanceof DOMException && (e.name === "TimeoutError" || e.name === "AbortError"))
+    return op === "open" ? "Сервер долго не отвечает. Попробуйте открыть беседу ещё раз."
+      : "Время ожидания истекло. Результат неизвестен. Обновите данные или повторите запрос.";
+  if (e instanceof TypeError || e instanceof SyntaxError)
+    return op === "draft" ? "Не удалось сохранить черновик. Текст остался в поле."
+      : op === "open" ? "Не удалось загрузить беседу. Проверьте соединение."
+      : "Связь прервалась. Сервер не подтвердил результат.";
+  return e instanceof Error ? e.message : "Не удалось выполнить запрос.";
 }
 const labels: Record<VoicePhase, string> = {
   off: "",
@@ -68,17 +89,22 @@ export function useChat(compact = false, initialSpeech=false) {
   const canListen=secure && (serverSpeech || pack==="available");
   const canSpeak=voiceOutput||!!services?.tts;
   const [playing,setPlaying]=useState(false);
-  const submitting = useRef(false);
+  const foreground = useRef(false);
+  const background = useRef<AbortController | null>(null);
   const [installing,setInstalling]=useState(false);
   const [view, setView] = useState<View>(),
     [text, setText] = useState(""),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false),
+    [pending, setPending] = useState<Command["op"]>(),
+    [saved, setSaved] = useState<Command["op"]>(),
+    [savingDraft, setSavingDraft] = useState(false),
+    [canRetry, setCanRetry] = useState(false),
     [phase, setPhase] = useState<VoicePhase>("off"),
     [talk, setTalk] = useState(false),
     [audio, setAudio] = useState(false),
     [selected, setSelected] = useState<string[]>([]),
     [doc, setDoc] = useState<string>();
+  const busy = !!pending;
   const data = useRef<View | undefined>(undefined),
     field = useRef(""),
     active = useRef<Conversation | DeviceVoice | null>(null),
@@ -159,24 +185,32 @@ export function useChat(compact = false, initialSpeech=false) {
     },
     [stopSound],
   );
-  const send = useCallback(
-    (cmd: Command, repeat?: RequestData) => {
-      const run = async () => {
+  const execute = useCallback(
+      async (cmd: Command, repeat?: RequestData) => {
         const v = data.current;
         const msg = repeat ?? { cmd, chatId: v?.chatId, revision: v?.revision, requestId: operationId() };
         if (repeat && repeat.chatId && repeat.chatId!==v?.chatId) return;
-        if (cmd.op === "draft" && (!v || cmd.text === v.input || cmd.text !== field.current)) return;
-        if (cmd.op !== "draft") {
-          setBusy(true);
-          setError("");
+        if (cmd.op === "draft") {
+          if (!v || (!repeat && cmd.text !== field.current)) return;
+          if (cmd.text === v.input) return v;
+          setSavingDraft(true);
         }
         try {
           const result = await request(msg);
-          const next: View = await result.json();
+          const response: View | DraftAck = await result.json();
+          let next: View;
+          if ("draft" in response) {
+            if (!v || cmd.op !== "draft" || response.chatId !== v.chatId ||
+                response.revision !== v.revision + 1 || response.input !== cmd.text)
+              throw Error("Версия черновика изменилась. Обновите данные.");
+            next = { ...v, input: response.input, revision: response.revision };
+          } else next = response;
           const changed = next.chatId !== v?.chatId;
           data.current = next;
           setView(next);
           failed.current = undefined;
+          setCanRetry(false);
+          if (cmd.op === "draft" && !changed) return next;
           if (changed || cmd.op === "clear") {
             stop();
             write(next.input);
@@ -188,7 +222,7 @@ export function useChat(compact = false, initialSpeech=false) {
           else if (cmd.op === "open" && field.current === v?.input) write(next.input);
           const ids = next.items.filter((i) => !i.missing.length).map((i) => i.id);
           if (cmd.op === "say" && /^создай только/i.test(cmd.text)) choose(selectedNumbers(cmd.text, next.items));
-          else if (changed || cmd.op !== "draft")
+          else
             choose(
               ids.filter(
                 (id) => changed || !v?.items.some((i) => i.id === id && !i.missing.length) || chosen.current.includes(id),
@@ -196,8 +230,11 @@ export function useChat(compact = false, initialSpeech=false) {
             );
           if (cmd.op === "say" || cmd.op === "confirm") {
             const last = next.turns.at(-1);
-            if (sound.current && last?.answer && (!cmd.voice || active.current))
-              await speak(last.spoken || last.answer.slice(0, 250), true);
+            if (sound.current && last?.answer && (!cmd.voice || active.current)) {
+              const playback = speak(last.spoken || last.answer.slice(0, 250), true);
+              // Only a live voice conversation needs to wait before listening again.
+              if (active.current) await playback;
+            }
           }
           return next;
         } catch (e) {
@@ -211,16 +248,51 @@ export function useChat(compact = false, initialSpeech=false) {
               if (field.current === v.input) write(current.input);
               choose([]);
               failed.current = undefined;
+              setCanRetry(false);
               setError("Разбор изменился в другом сеансе. Показаны актуальные записи. Проверьте оставшиеся пункты.");
               return;
             } catch {
               // Keep the original operation ID for a safe retry if the refresh also failed.
             }
           }
-          setError(e instanceof TypeError ? "Связь прервалась. Черновик остался в поле." : (e as Error).message);
-          if (cmd.op === "say" && cmd.voice) write(joinSpeech(field.current, cmd.text));
+          setCanRetry(true);
+          setError(failureMessage(e, cmd.op));
+          if (!repeat && cmd.op === "say" && cmd.voice) write(joinSpeech(field.current, cmd.text));
         } finally {
-          if (cmd.op !== "draft") setBusy(false);
+          if (cmd.op === "draft") setSavingDraft(false);
+        }
+    },
+    [choose, speak, stop, write],
+  );
+  const send = useCallback(
+    (cmd: Command, repeat?: RequestData) => {
+      // Announce the click now, including time spent waiting for a draft revision.
+      if (foreground.current) return Promise.resolve(undefined);
+      background.current?.abort();
+      const visible = cmd.op !== "draft" || !!repeat;
+      if (visible) {
+        foreground.current = true;
+        setPending(cmd.op);
+        setSaved(undefined);
+        setError("");
+      }
+      const run = async () => {
+        try {
+          const v = data.current;
+          const refresh = cmd.op === "open" && cmd.chatId === v?.chatId;
+          if (v && !repeat && !refresh && field.current !== v.input &&
+              cmd.op !== "say" && cmd.op !== "draft" && cmd.op !== "clear") {
+            if (!await execute({ op: "draft", text: field.current })) return;
+          }
+          if (visible) setError("");
+          const next = await execute(cmd, repeat);
+          if (next && v && visible) setSaved(cmd.op);
+          return next;
+        } finally {
+          if (visible) {
+            foreground.current = false;
+            setPending(undefined);
+          }
         }
       };
       const queued = serial.current.then(run);
@@ -230,8 +302,13 @@ export function useChat(compact = false, initialSpeech=false) {
       );
       return queued;
     },
-    [choose, speak, stop, write],
+    [execute],
   );
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(undefined), 2200);
+    return () => clearTimeout(timer);
+  }, [saved]);
   useEffect(() => {
     const query = new URLSearchParams(location.search);
     const id = (key: string) => query.get(key) || undefined;
@@ -264,26 +341,26 @@ export function useChat(compact = false, initialSpeech=false) {
     const timer = setTimeout(() => void send({ op: "draft", text }), 550);
     return () => clearTimeout(timer);
   }, [view, text, send, busy, error]);
-  const change = async (cmd: Command) => {
+  const change = useCallback((cmd: Command) => {
     const leaving=cmd.op==="open" || cmd.op==="new" || cmd.op==="project";
-    if(leaving)stop();
-    if(data.current && field.current!==data.current.input && !["say","clear","draft"].includes(cmd.op)){
-      await send({op:"draft",text:field.current});
-      if(failed.current)return;
-    }
+    if(leaving && !foreground.current)stop();
     return send(cmd);
-  };
+  }, [send, stop]);
   useEffect(()=>{
     const refresh=()=>{
       const v=data.current;
-      if(!v || compact || document.hidden || failed.current || active.current || busy ||
+      if(!v || compact || document.hidden || failed.current || active.current || foreground.current || background.current ||
         v.input!==field.current || document.querySelector("dialog[open]"))return;
+      // A slow read must never hold up a write or replace a more recent response.
+      const controller = new AbortController();
+      background.current = controller;
+      const timer = setTimeout(() => controller.abort(), 10000);
       const sync=async()=>{
-        if(v!==data.current || failed.current || v.input!==field.current || active.current)return;
         try{
-          const reply=await request({cmd:{op:"open",chatId:v.chatId},requestId:operationId()});
+          const reply=await request({cmd:{op:"open",chatId:v.chatId},requestId:operationId()}, controller.signal);
           const next:View=await reply.json();
-          if(v!==data.current || field.current!==v.input || active.current || document.hidden || document.querySelector("dialog[open]"))return;
+          if(controller.signal.aborted || v!==data.current || field.current!==v.input || active.current ||
+              document.hidden || document.querySelector("dialog[open]"))return;
           if(next.revision!==v.revision)return;
           if(JSON.stringify(next.tasks)!==JSON.stringify(v.tasks) || JSON.stringify(next.results)!==JSON.stringify(v.results) ||
             JSON.stringify(next.records)!==JSON.stringify(v.records)){
@@ -291,13 +368,17 @@ export function useChat(compact = false, initialSpeech=false) {
             setView(next);
           }
         }catch{/* Keep the draft and retry on the next focus. */}
+        finally {
+          clearTimeout(timer);
+          if (background.current === controller) background.current = null;
+        }
       };
-      serial.current=serial.current.then(sync);
+      void sync();
     };
     const timer=setInterval(refresh,30000);
     window.addEventListener("focus",refresh);
-    return ()=>{clearInterval(timer);window.removeEventListener("focus",refresh)};
-  },[busy,compact]);
+    return ()=>{clearInterval(timer);window.removeEventListener("focus",refresh);background.current?.abort()};
+  },[compact]);
   const toggle = async (converse: boolean) => {
     if (active.current) {
       if (!talk) active.current.finishDictation();
@@ -373,6 +454,10 @@ export function useChat(compact = false, initialSpeech=false) {
     error,
     setError,
     busy,
+    pending,
+    saved,
+    savingDraft,
+    canRetry,
     change,
     choose,
     selected,
@@ -399,11 +484,17 @@ export function useChat(compact = false, initialSpeech=false) {
       if (msg) void send(msg.cmd, msg);
       else setError("");
     },
+    dismissError: () => {
+      failed.current = undefined;
+      setCanRetry(false);
+      setError("");
+    },
     submit: async () => {
-      if (busy || submitting.current || !field.current.trim()) return;
-      submitting.current = true;
-      try { return await send({ op: "say", text: field.current, document: source.current }); }
-      finally { submitting.current = false; }
+      if (busy || !field.current.trim()) return;
+      const msg = failed.current;
+      if (msg?.cmd.op === "say" && !msg.cmd.voice && msg.cmd.text === field.current && msg.cmd.document === source.current)
+        return send(msg.cmd, msg);
+      return send({ op: "say", text: field.current, document: source.current });
     },
   };
 }

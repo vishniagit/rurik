@@ -159,7 +159,8 @@ export async function POST(req: Request) {
       });
     }
     const data = envelope.parse(raw);
-    return json(await handle({ id: actor.id, name: actor.name }, data));
+    const compactDraft = data.cmd.op === "draft" && req.headers.get("X-Rurik-Draft") === "compact";
+    return json(await handle({ id: actor.id, name: actor.name }, data, compactDraft));
   } catch (e) {
     if (e instanceof z.ZodError) return json({ error: "Проверьте поля и размер текста. Максимум 80 000 знаков." }, 400);
     if (e instanceof DirectorError) return json({ error: e.message }, 409);

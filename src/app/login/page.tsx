@@ -8,7 +8,7 @@ import { getCurrentUser, mustEnroll2fa } from "@/lib/auth/session";
 import { telegramLoginBot } from "@/server/telegram/login";
 import { LoginForm } from "./login-form";
 
-export const metadata: Metadata = { title: "Вход" };
+export const metadata: Metadata = { title: directorOnly() ? "Вход в кабинет руководителя" : "Вход" };
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const separate=directorOnly();

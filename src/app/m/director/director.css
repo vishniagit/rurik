@@ -655,7 +655,39 @@
   margin-left: auto;
 }
 .dh-loading {
-  padding: 32px;
+  padding: 32px var(--edge);
+}
+.dh-loading .dh-activity {
+  border-radius: var(--dm-radius-lg, 14px);
+  min-height: 52px;
+}
+.dh-activity {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 12px;
+  color: var(--dm-accent);
+  background: var(--dm-accent-soft);
+  font-size: 13px;
+  font-weight: 560;
+  line-height: 1.4;
+}
+.dh .dh-activity svg { width: 16px; height: 16px; flex: none; }
+.dh-activity span { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dh-activity[data-state="done"] {
+  color: color-mix(in srgb, var(--dm-success) 70%, var(--dm-foreground));
+  background: var(--dm-success-soft);
+}
+.dh-error > span { display: block; padding-block: 4px; }
+.dh-root .dh-error { flex: none; max-height: 32%; overflow: auto; }
+.dh .dh-error > button:first-of-type { background: var(--dm-surface); }
+@keyframes dh-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: no-preference) {
+  .dh-spin { animation: dh-spin .9s linear infinite; }
+  .dh :is(button,a):active:not(:disabled) { transform: scale(.97); }
 }
 .dm-row:target {
   outline: 2px solid var(--dm-accent);

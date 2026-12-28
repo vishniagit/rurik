@@ -21,18 +21,18 @@ export function Sidebar({h,show,select,chat,transcribe}:Actions) {
   const projects=v.projects.filter(x=>!x.archived);
   const recent=v.chats.filter(c=>c.projectId===v.projectId&&c.name!=="Новая беседа").slice(0,7);
   return createPortal(<div className="dh dh-rail">
-    <button className="dh-primary" onClick={()=>{chat();void h.change({op:"new",projectId:v.projectId,id:operationId()})}}><Plus/>Новый чат</button>
+    <button className="dh-primary" disabled={h.busy} onClick={()=>{chat();void h.change({op:"new",projectId:v.projectId,id:operationId()})}}><Plus/>Новый чат</button>
     <div className="dh-rail-content">
       <button onClick={transcribe}><AudioLines/><span>Расшифровать встречу</span></button>
       <header><h2>Проекты</h2><button aria-label="Создать проект" title="Создать проект" onClick={()=>show("new")}><FolderPlus/></button></header>
-      <button aria-pressed={!v.projectId} onClick={()=>select(null)}><Inbox/><span>Общий чат</span></button>
-      {projects.slice(0,7).map((pr,i)=><button key={pr.id} title={pr.name} aria-pressed={pr.id===v.projectId} onClick={()=>select(pr.id)}>
+      <button disabled={h.busy} aria-pressed={!v.projectId} onClick={()=>select(null)}><Inbox/><span>Общий чат</span></button>
+      {projects.slice(0,7).map((pr,i)=><button disabled={h.busy} key={pr.id} title={pr.name} aria-pressed={pr.id===v.projectId} onClick={()=>select(pr.id)}>
         <Folder data-tone={i%3}/><span>{pr.name}</span><small>{v.tasks.filter(t=>t.projectId===pr.id).length||""}</small>
       </button>)}
       {!projects.length&&<button onClick={()=>show("new")}><Plus/>Добавить проект</button>}
       {projects.length>7&&<button onClick={()=>show("projects")}>Все проекты<ChevronRight/></button>}
       {recent.length>0&&<><header><h2>Недавние беседы</h2><button aria-label="История бесед" onClick={()=>show("history")}><History/></button></header>
-      {recent.map(c=><button key={c.id} title={c.name} aria-current={c.id===v.chatId?"true":undefined} onClick={()=>{chat();void h.change({op:"open",chatId:c.id})}}><MessageSquare/><span>{c.name}</span></button>)}</>}
+      {recent.map(c=><button disabled={h.busy} key={c.id} title={c.name} aria-current={c.id===v.chatId?"true":undefined} onClick={()=>{chat();void h.change({op:"open",chatId:c.id})}}><MessageSquare/><span>{c.name}</span></button>)}</>}
     </div>
     <button className="dh-rail-bottom" onClick={()=>show("history")}><Settings2/>Настройки кабинета</button>
   </div>,el);
