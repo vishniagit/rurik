@@ -23,6 +23,14 @@ export async function verify(crm, director, email, password) {
     assert.equal(jump.headers().location,director + "/m/tasks");
     assert.equal((await get(crm + "/api/director")).status(),404);
     assert.equal((await get(crm + "/api/director/telegram")).status(),404);
+    const old = await get(director + "/dashboard");
+    assert.equal(old.status(),307);
+    assert.equal(old.headers().location,"/m");
+    for (const file of ["/manifest.webmanifest","/leader.webmanifest"]) {
+      const m = await (await get(director + file)).json();
+      assert.deepEqual([m.id,m.start_url,m.scope],["/","/m","/"]);
+    }
+    assert.equal((await (await get(crm + "/manifest.webmanifest")).json()).start_url,"/dashboard");
     const audio = (base,origin=base) => ctx.request.post(base+"/api/director/transcript",{
       headers:{"Content-Type":"audio/ogg",Origin:origin},data:Buffer.alloc(0),maxRedirects:0,
     });
@@ -87,7 +95,7 @@ export async function verify(crm, director, email, password) {
     console.log("Telegram form, mobile layout and separate session OK");
     await page.getByRole("button",{name:"Закрыть",exact:true}).click();
     assert.equal(await page.locator('a[href="/day"]').count(),0);
-    for (const route of ["/dashboard","/clients","/deals","/calendar","/documents","/m/clients","/m/calendar","/settings","/api/documents"])
+    for (const route of ["/clients","/deals","/calendar","/documents","/m/clients","/m/calendar","/settings","/api/documents"])
       assert.equal((await get(director + route)).status(),404,route);
     const state = await ctx.request.post(director + "/api/director", {
       headers: {Origin: director}, data: {cmd:{op:"open"}, requestId:randomUUID()},
