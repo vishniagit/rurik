@@ -7,6 +7,11 @@
 .dh .dh-tg form { margin-bottom:0; }
 .dh .dh-tg input[name="botToken"] { font-size:16px; }
 .dh .dh-tg-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+.dh .dh-tg-accounts { list-style:none; margin:10px 0; padding:0; }
+.dh .dh-tg-accounts li { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; justify-content:space-between; padding:8px 0; border-top:1px solid var(--dm-border); font-size:14px; }
+.dh .dh-tg-accounts span { min-width:0; overflow-wrap:anywhere; }
+.dh .dh-tg-accounts li p { width:100%; margin:0; }
+.dh .dh-tg-accounts li .dh-tg-actions { margin-top:0; }
 .dh .dh-tg summary { width:100%; min-height:36px; font-size:13px; }
 .dh .dh-tg dl { margin:8px 0; font-size:13px; }
 .dh .dh-tg dt { font-weight:580; margin-top:8px; }

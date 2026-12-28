@@ -4,7 +4,7 @@ import { proxyAgent } from "@/lib/integrations/http";
 
 const root = "https://api.telegram.org";
 const numberId = z.number().int().positive();
-const sender = z.object({ id: numberId, is_bot: z.literal(false) });
+const sender = z.object({ id: numberId, is_bot: z.literal(false), first_name: z.string().optional(), username: z.string().optional() });
 const privateChat = z.object({ id: numberId, type: z.literal("private") });
 const doc = z.object({ file_id: z.string().min(1), file_name: z.string().max(512).optional(), file_size: numberId.optional() });
 const message = z.object({
@@ -19,7 +19,7 @@ const callback = z.object({
 });
 
 export type Event = {
-  userId: string; at: number; text?: string; document?: z.infer<typeof doc>;
+  userId: string; name?: string; at: number; text?: string; document?: z.infer<typeof doc>;
   voice?: z.infer<typeof message>["voice"]; callback?: string; callbackId?: string;
 };
 export function privateEvent(value: unknown, botId: string): Event | null {
@@ -33,7 +33,8 @@ export function privateEvent(value: unknown, botId: string): Event | null {
   const { data: m } = message.safeParse(update.data.message);
   if (!m || m.chat.id !== m.from.id || m.forward_origin || m.via_bot || m.sender_chat ||
       m.is_automatic_forward || m.business_connection_id) return null;
-  return {userId:String(m.from.id), at:m.date, text:m.text, voice:m.voice, document:m.document};
+  const name = [m.from.first_name, m.from.username && "@"+m.from.username].filter(Boolean).join(" · ").slice(0,100) || undefined;
+  return {userId:String(m.from.id), name, at:m.date, text:m.text, voice:m.voice, document:m.document};
 }
 
 export type Button = {text:string; callback_data:string};

@@ -18,8 +18,12 @@ export type SettingsMap = {
   netstate: { value: { addresses: string[] }; secret: Record<string, never> };
   directorBot: {
     value: {
-      enabled: boolean; ownerId?: string; telegramId?: string; botUsername?: string; botId?: string;
-      linkedAt?: string; pairingExpiresAt?: string; revision?: string;
+      enabled: boolean; ownerId?: string; botUsername?: string; botId?: string;
+      pairingExpiresAt?: string; revision?: string;
+      /** Telegram accounts admitted to the owner's cabinet. `key` is the public handle, the Telegram ID stays on the server. */
+      accounts?: { key: string; telegramId: string; linkedAt: string; name?: string }[];
+      /** One account of an installation linked before `accounts` existed. Read through linkedAccounts(). */
+      telegramId?: string; linkedAt?: string;
     };
     secret: { token?: string; pairingCode?: string };
   };
@@ -133,6 +137,12 @@ export type SettingsMap = {
   };
 };
 export type SettingKey = keyof SettingsMap;
+export type BotAccount = NonNullable<SettingsMap["directorBot"]["value"]["accounts"]>[number];
+export const MAX_BOT_ACCOUNTS = 10;
+export function linkedAccounts(v: SettingsMap["directorBot"]["value"]): BotAccount[] {
+  if (v.accounts) return v.accounts;
+  return v.telegramId ? [{ key: "first", telegramId: v.telegramId, linkedAt: v.linkedAt ?? "" }] : [];
+}
 
 const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
   directorBot: { enabled: false },

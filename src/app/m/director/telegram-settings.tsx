@@ -7,19 +7,20 @@ import "./telegram-settings.css";
 
 type Status = ReturnType<typeof botState>;
 type Result = {bot?: Status; code?:string; verified?:boolean; error?:string};
-type Action = "connect" | "renew" | "test" | "disconnect";
+type Action = "connect" | "renew" | "test" | "unlink" | "disconnect";
 
 export function TelegramSettings() {
   const [status,setStatus] = useState<Status>();
-  const [link,setLink] = useState<{revision:string; url:string}>();
+  const [link,setLink] = useState<{expires:string; url:string}>();
   const [busy,setBusy] = useState<Action>();
   const [notice,setNotice] = useState("");
   const [error,setError] = useState("");
   const [editing,setEditing] = useState(false);
   const [confirm,setConfirm] = useState(false);
+  const [leaving,setLeaving] = useState<string>();
   const sequence = useRef(0);
   const revision = status?.revision ?? null;
-  const load = useCallback(async (op?:Action, token?:string) => {
+  const load = useCallback(async (op?:Action, detail?:{token?:string; account?:string}) => {
     const request = ++sequence.current;
     if (op) {
       setBusy(op);
@@ -30,7 +31,7 @@ export function TelegramSettings() {
       const response = await fetch("/api/director/telegram", {
         method: op ? "POST" : "GET",
         headers: op ? {"Content-Type":"application/json"} : undefined,
-        body: op ? JSON.stringify({op,token,revision}) : undefined,
+        body: op ? JSON.stringify({op,...detail,revision}) : undefined,
         redirect:"error", cache:"no-store", signal:AbortSignal.timeout(24000),
       });
       const result:Result = await response.json();
@@ -44,13 +45,14 @@ export function TelegramSettings() {
       const bot = result.bot;
       if (!bot) return;
       setStatus(bot);
-      if (bot.state==="pending" && bot.revision && bot.botUsername && result.code) {
-        setLink({revision:bot.revision,url:"https://t.me/"+bot.botUsername+"?start="+result.code});
-      } else if (bot.state!=="pending") setLink(undefined);
+      if (bot.state!=="off" && bot.state!=="other" && bot.pairingExpiresAt && bot.botUsername && result.code)
+        setLink({expires:bot.pairingExpiresAt,url:"https://t.me/"+bot.botUsername+"?start="+result.code});
       if (op) {
         setEditing(false);
         setConfirm(false);
-        if (op==="disconnect") setNotice("Бот отключён. Токен и привязка удалены из этой установки.");
+        setLeaving(undefined);
+        if (op==="unlink") setNotice("Аккаунт отключён. Остальные аккаунты работают как прежде.");
+        if (op==="disconnect") setNotice("Бот отключён. Токен и все привязки удалены из этой установки.");
       }
     } catch {
       if (sequence.current === request) setError("Нет ответа от кабинета. Проверьте соединение и обновите состояние.");
@@ -60,21 +62,24 @@ export function TelegramSettings() {
   },[revision]);
 
   const mode=status?.state;
+  const mine = status && status.state!=="off" && status.state!=="other" ? status : undefined;
+  // The code is shown once, to the page that asked for it. Another page or a used link has a different expiry.
+  const invite = link && mine?.pairingExpiresAt===link.expires ? link : undefined;
+  const waiting = !!mine?.pairingExpiresAt;
   useEffect(()=>{
     if (busy) return;
     const refresh=()=>{if (!document.hidden) void load();};
     const start = !mode ? setTimeout(refresh,0) : undefined;
-    const timer = mode==="pending" || mode==="linked" ? setInterval(refresh,mode==="pending"?5000:30000) : undefined;
+    const timer = mode==="pending" || mode==="linked" ? setInterval(refresh,waiting?5000:30000) : undefined;
     document.addEventListener("visibilitychange",refresh);
     return ()=>{
       clearTimeout(start);
       clearInterval(timer);
       document.removeEventListener("visibilitychange",refresh);
     };
-  },[busy,mode,load]);
+  },[busy,mode,waiting,load]);
 
   const connect = mode==="off";
-  const mine = status && status.state!=="off" && status.state!=="other";
   return <section className="dh-service dh-tg" aria-label="Telegram руководителя">
     <Send/>
     <div>
@@ -87,7 +92,7 @@ export function TelegramSettings() {
         e.preventDefault();
         const token=String(new FormData(e.currentTarget).get("botToken") ?? "").trim();
         e.currentTarget.reset();
-        void load("connect", token);
+        void load("connect", {token});
       }}>
         <p>Создайте отдельного бота командой /newbot у <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather<ArrowUpRight/></a>. Не используйте бота сотрудников или клиентов.</p>
         <label>Токен бота из @BotFather
@@ -101,27 +106,43 @@ export function TelegramSettings() {
         </div>
       </form>}
       {mine && <>
-        <p><strong>@{status.botUsername}</strong> · {status.state==="linked"?"Привязан аккаунт ••••"+status.accountSuffix:
-          status.state==="pending"?"Ожидает привязки":"Ссылка истекла"}</p>
-        {status.state==="pending" && link?.revision===status.revision && link && <>
-          <p>Откройте ссылку в своём аккаунте и нажмите «Запустить». Ссылка одноразовая, не пересылайте её.</p>
-          <a className="dh-primary" target="_blank" rel="noreferrer" href={link.url}>Открыть в Telegram<ArrowUpRight/></a>
-          <small>До {new Date(status.pairingExpiresAt!).toLocaleTimeString("ru-RU",{timeZone:"Europe/Moscow",hour:"2-digit",minute:"2-digit"})} по Москве</small>
+        <p><strong>@{mine.botUsername}</strong> · {mine.state==="linked"?"Подключено аккаунтов: "+mine.accounts.length:
+          mine.state==="pending"?"Ожидает привязки":"Нет подключённых аккаунтов"}</p>
+        {mine.accounts.length>0 && <ul className="dh-tg-accounts" aria-label="Подключённые аккаунты Telegram">
+          {mine.accounts.map(a=>{
+            const title=(a.name?a.name+" · ":"")+"ID ••••"+a.suffix;
+            return <li key={a.key}>
+              <span>{title}</span>
+              {leaving===a.key ? <>
+                <p>Отключить этот аккаунт? Он потеряет доступ к кабинету через Telegram.</p>
+                <div className="dh-tg-actions">
+                  <button disabled={!!busy} className="dh-tg-remove" onClick={()=>void load("unlink",{account:a.key})}>Да, отключить аккаунт</button>
+                  <button disabled={!!busy} onClick={()=>setLeaving(undefined)}>Оставить</button>
+                </div>
+              </> : <button disabled={!!busy} className="dh-tg-remove" aria-label={"Отключить аккаунт "+title} onClick={()=>setLeaving(a.key)}>Отключить</button>}
+            </li>;
+          })}
+        </ul>}
+        {invite && <>
+          <p>Откройте ссылку в нужном аккаунте Telegram и нажмите «Запустить». Она сработает один раз. Тот, кто её откроет, увидит ваши проекты и задачи.</p>
+          <a className="dh-primary" target="_blank" rel="noreferrer" href={invite.url}>Открыть в Telegram<ArrowUpRight/></a>
+          <button type="button" onClick={()=>void navigator.clipboard.writeText(invite.url).then(()=>setNotice("Ссылка скопирована."),()=>setError("Не удалось скопировать ссылку."))}>Скопировать ссылку</button>
+          <small>До {new Date(invite.expires).toLocaleTimeString("ru-RU",{timeZone:"Europe/Moscow",hour:"2-digit",minute:"2-digit"})} по Москве</small>
         </>}
-        {status.state!=="linked" && link?.revision!==status.revision &&
-          <button disabled={!!busy} onClick={()=>void load("renew")}>Новая ссылка на 10 минут</button>}
-        {status.state==="linked" &&
-          <a target="_blank" rel="noreferrer" href={"https://t.me/"+status.botUsername}>Открыть чат<ArrowUpRight/></a>}
-        <small role="status">{status.error || (status.online ? "Бот получает обновления." : "Жду подтверждения запуска бота.")}</small>
+        {!invite && !mine.full &&
+          <button disabled={!!busy} onClick={()=>void load("renew")}>{mine.state==="linked"?"Добавить аккаунт":"Новая ссылка на 10 минут"}</button>}
+        {mine.state==="linked" &&
+          <a target="_blank" rel="noreferrer" href={"https://t.me/"+mine.botUsername}>Открыть чат<ArrowUpRight/></a>}
+        <small role="status">{mine.error || (mine.online ? "Бот получает обновления." : "Жду подтверждения запуска бота.")}</small>
         {confirm ? <>
-          <p>Удалить токен и привязку? Доступ к кабинету через Telegram прекратится. Проекты и задачи останутся.</p>
+          <p>Удалить токен и привязки всех аккаунтов? Доступ к кабинету через Telegram прекратится. Проекты и задачи останутся.</p>
           <div className="dh-tg-actions">
             <button disabled={!!busy} className="dh-tg-remove" onClick={()=>void load("disconnect")}>Да, отключить</button>
             <button disabled={!!busy} onClick={()=>setConfirm(false)}>Отмена</button>
           </div>
         </> : <div className="dh-tg-actions">
           <button disabled={!!busy} onClick={()=>void load("test")}>{busy?"Проверяю…":"Проверить токен"}</button>
-          <button disabled={!!busy} className="dh-tg-remove" onClick={()=>setConfirm(true)}>Отключить</button>
+          <button disabled={!!busy} className="dh-tg-remove" onClick={()=>setConfirm(true)}>Отключить бота</button>
         </div>}
       </>}
       {notice && <p role="status" className="dh-tg-success"><Check/>{notice}</p>}

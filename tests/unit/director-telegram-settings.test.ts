@@ -46,17 +46,22 @@ it("одноразовая ссылка действует 10 минут, акк
   expect(botState(owner,value,undefined,now+599999).state).toBe("pending");
   expect(botState(owner,value,undefined,now+600000).state).toBe("expired");
   expect(botState("someone",value)).toEqual({state:"other",revision:null});
-  const current={...value,telegramId:"987654321"};
+  const current={...value,pairingExpiresAt:undefined,telegramId:"987654321"};
   const dto=botState(owner,current,{revision:value.revision,at:new Date(now).toISOString(),error:fake},now);
-  expect(dto).toMatchObject({state:"linked",accountSuffix:"4321",online:false});
+  expect(dto).toMatchObject({state:"linked",accounts:[{key:"first",suffix:"4321"}],online:false});
   for(const secret of [fake,code,"987654321",owner])expect(JSON.stringify(dto)).not.toContain(secret);
 });
-it("не принимает операции из чужого кабинета, устаревшие правки и повторную выдачу ссылки после привязки",()=>{
+it("не принимает операции из чужого кабинета, устаревшие правки, лишние аккаунты и отключение неизвестного",()=>{
   const {value}=pairing(owner,bot,now);
   const command={op:"renew" as const, revision:value.revision};
   expect(()=>authorizeCommand("other",value,command)).toThrow("другому");
   expect(()=>authorizeCommand(owner,value,{...command,revision:null})).toThrow("изменились");
-  expect(()=>authorizeCommand(owner,{...value,telegramId:"12"},command)).toThrow("уже привязан");
+  const accounts=Array.from({length:10},(_,i)=>({key:"k"+i,telegramId:String(100+i),linkedAt:""}));
+  expect(()=>authorizeCommand(owner,{...value,accounts:accounts.slice(1)},command)).not.toThrow();
+  expect(()=>authorizeCommand(owner,{...value,accounts},command)).toThrow("Подключено 10");
+  const unlink={op:"unlink" as const,revision:value.revision,account:"k3"};
+  expect(()=>authorizeCommand(owner,{...value,accounts},unlink)).not.toThrow();
+  expect(()=>authorizeCommand(owner,value,unlink)).toThrow("уже отключён");
   expect(()=>authorizeCommand(owner,value,command)).not.toThrow();
 });
 it("доверяет только актуальному состоянию процесса бота",()=>{

@@ -53,13 +53,14 @@ try{
   await handle(actor,{cmd:{op:"auto",enabled:true},requestId:randomUUID()});
   let counter=0;
   const messages=[];
+  let recipient="1024";
   const from={id:1024,is_bot:false};
   const chat={type:"private",id:1024};
   const controller=new AbortController();
   const api={
     ack:async()=>{},
     download:async()=>Buffer.from("Поставка в четверг"),
-    send:async(id,r)=>{assert.equal(id,"1024");messages.push(r);},
+    send:async(id,r)=>{assert.equal(id,recipient);messages.push(r);},
   };
   const emit=async(value,conf,repeat=false)=>{
     const update_id=repeat?counter:++counter;
@@ -138,7 +139,37 @@ try{
   assert.equal(await count(),2);
   assert.match((await say(undefined,{voice:{file_id:"mock",duration:184,file_size:100}})).text,/до 3 минут/);
   const c=await connect();
-  assert.ok((await readCursor(c)).chatId);
+  const spot=async i=>{const v=await readCursor(c);return v.positions?.[(await accounts())[i].key];};
+  const accounts=async()=>(await pg.query("select value from app_setting where key='directorBot'")).rows[0].value.accounts;
+  const firstChat=(await spot(0)).chatId;
+  assert.ok(firstChat);
+  // A second account: same cabinet, its own chat. The first one keeps its place.
+  const secondCode=randomBytes(24).toString("hex");
+  await setSetting("directorBot",{pairingExpiresAt:new Date(Date.now()+600000).toISOString()},{pairingCode:secondCode},"me");
+  const second={from:{id:2048,is_bot:false,first_name:"Анна",username:"anna"},chat:{...chat,id:2048}};
+  assert.equal(await say("/tasks",second),null);
+  recipient="2048";
+  assert.match((await say("/start "+secondCode,second)).text,/кабинет/);
+  assert.equal((await accounts())[1].name,"Анна · @anna");
+  const secondChat=(await spot(1)).chatId;
+  assert.notEqual(secondChat,firstChat);
+  assert.match((await say("/history",second)).text,/Пока нет записей/);
+  assert.match((await say("Поставь мне заказать кабель",second)).text,/кабель/);
+  recipient="1024";
+  assert.doesNotMatch((await say("/draft")).text,/кабель/);
+  assert.equal((await spot(0)).chatId,firstChat);
+  assert.equal((await spot(1)).chatId,secondChat);
+  // Unlinking one account stops it at once and leaves the other working.
+  const [kept]=await accounts();
+  await setSetting("directorBot",{accounts:[kept]},{},"me");
+  assert.equal(await say("/tasks",second),null);
+  assert.ok((await say("/tasks")).text);
+  assert.deepEqual(Object.keys((await readCursor(c)).positions),[kept.key]);
+  // An installation linked before this version continues in the same chat without a new link.
+  await setSetting("directorBot",{accounts:undefined,telegramId:"1024",linkedAt:kept.linkedAt},{},"me");
+  await pg.query("update app_setting set value=(value-'positions')||jsonb_build_object('chatId',$1::text) where key='directorBotRuntime'",[firstChat]);
+  assert.ok((await say("/menu")).text);
+  assert.equal((await readCursor(c)).positions.first.chatId,firstChat);
   await pg.exec('update "user" set role=\'manager\' where id=\'me\'');
   assert.equal(await connect(),null);
   assert.equal(await emit({message:{chat,from,text:"/tasks",date:date()}},c),null);

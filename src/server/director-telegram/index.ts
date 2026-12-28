@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { DirectorError } from "@/lib/director/types";
-import { authorize,begin,connect,finish,heartbeat,linkBot,readCursor,type Connection } from "./session";
+import type { BotAccount } from "@/lib/settings/store";
+import { handle } from "@/server/director/service";
+import { authorize,begin,connect,finish,heartbeat,linkBot,positionOf,readCursor,type Connection,type Position } from "./session";
 import { BotUnavailable,privateEvent,telegram,type Telegram,type Reply } from "./transport";
 import { dialog, welcome } from "./dialog";
 
@@ -16,7 +18,7 @@ export async function pollOnce(c:Connection,api:Telegram,signal:AbortSignal){
     const event=privateEvent(update,c.botId);
     const current=await begin(c,update.update_id);
     if(!current?.pending)continue;
-    const position={chatId:current.chatId,document:current.document,action:current.action};
+    let changed:{account:BotAccount;position:Position}|null=null;
     const requestId=current.pending.requestId;
     let reply:Reply|undefined;
     let error:string|undefined;
@@ -24,14 +26,20 @@ export async function pollOnce(c:Connection,api:Telegram,signal:AbortSignal){
       if(!event)continue;
       const code=event.text?.trim().match(/^\/start\s+([A-Za-z0-9_-]{20,64})$/)?.[1];
       if(code){
-        if(!await linkBot(c,code,event.userId))continue;
-        c.telegramId=event.userId;
-        c.linkedAt=new Date().toISOString();
+        if(!await linkBot(c,code,event.userId,event.name))continue;
+        const account=await authorize(c,event.userId);
+        if(!account)continue;
+        changed={account,position:{}};
+        // A chat of its own: accounts share projects and tasks, but not the open conversation and its drafts.
+        const own=await handle(c.actor,{cmd:{op:"new",id:requestId,projectId:null},requestId});
+        changed.position.chatId=own.chatId;
         reply=welcome("С этим личным чатом связан кабинет руководителя.");
       } else {
-        if(event.userId!==c.telegramId || !(event.at>=Math.floor(Date.parse(c.linkedAt||"")/1000)))continue;
-        const authorized=async()=>!signal.aborted && await authorize(c,event.userId);
-        if(!await authorized())continue;
+        const account=await authorize(c,event.userId);
+        if(signal.aborted || !account || !(event.at>=Math.floor(Date.parse(account.linkedAt)/1000)))continue;
+        const authorized=async()=>!signal.aborted && (await authorize(c,event.userId))?.key===account.key;
+        const position=positionOf(current,account);
+        changed={account,position};
         if(event.callbackId)await api.ack(event.callbackId);
         try{
           reply=await dialog(c.actor,position,event,requestId,api,authorized);
@@ -49,7 +57,7 @@ export async function pollOnce(c:Connection,api:Telegram,signal:AbortSignal){
       error=e instanceof BotUnavailable ? e.message : "Не удалось обработать сообщение. Проверьте привязку и состояние кабинета.";
       if (e instanceof BotUnavailable) throw e;
     } finally {
-      await finish(c,update.update_id,position,error);
+      await finish(c,update.update_id,changed,error);
     }
   }
 }
