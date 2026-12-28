@@ -18,7 +18,7 @@ export function ModelTest({refresh}:{refresh:()=>Promise<void>}) {
       const info=await r.json();
       setMessage(r.ok ? "Контрольная задача решена за "+(info.ms/1000).toLocaleString("ru-RU",{maximumFractionDigits:1})+" с." : info.error);
       if(r.ok)void refresh();
-    }catch{ setMessage("Сервер не ответил. Проверьте подключение к локальной сети."); }
+    }catch{ setMessage("Сервер не ответил. Проверьте подключение."); }
     finally{setBusy(false)}
   };
   return <>

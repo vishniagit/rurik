@@ -45,8 +45,10 @@ export async function GET(req: Request) {
       const { whisperStatus } = await import("@/server/telegram/transcribe");
       const { value } = await getSetting("telegram");
       const st = whisperStatus(value.whisperModel, value.whisperDevice);
-      const enabled = localEnabled();
-      const model = enabled ? await resolveLocal(true, AbortSignal.timeout(3500)).catch(()=>null) : null;
+      const { codexEnabled } = await import("@/server/assistant/codex-model");
+      const codex = codexEnabled();
+      const enabled = codex || localEnabled();
+      const model = codex ? { model: "Codex · запросы уходят в OpenAI" } : enabled ? await resolveLocal(true, AbortSignal.timeout(3500)).catch(()=>null) : null;
       const port = Number(process.env.RURIK_TTS_PORT);
       return json({model: model?.model || null, enabled, speech: st.binary && st.model && st.ffmpeg,
         tts: speechReady() || (Number.isInteger(port) && port > 1023 && port <= 65535),
@@ -118,8 +120,9 @@ export async function POST(req: Request) {
     }
     if (raw?.op === "test-model") {
       const { LocalError, testLocalModel } = await import("@/server/assistant/local-model");
-      try { return json(await testLocalModel()); }
-      catch (e) { return json({error:e instanceof LocalError ? e.message : "Не удалось проверить модель."},503); }
+      const { codexEnabled, CodexError, testCodex } = await import("@/server/assistant/codex-model");
+      try { return json(await (codexEnabled() ? testCodex() : testLocalModel())); }
+      catch (e) { return json({error:e instanceof LocalError || e instanceof CodexError ? e.message : "Не удалось проверить модель."},503); }
     }
     if (raw?.op === "voice") {
       const { chat, session, stop } = z.object({ chat: z.uuid(), session: z.uuid(), stop: z.boolean() }).parse(raw);
