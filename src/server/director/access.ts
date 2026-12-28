@@ -1,5 +1,5 @@
 import { directorOnly, crmOnly } from "@/lib/portal.mjs";
-import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db, type Db } from "@/db";
 import {
   directorProject as project,
@@ -162,7 +162,19 @@ export async function state(
     const projects = await allowed(tx, me, true);
     const visible = (id: string | null) => !id || projects.some((p) => p.id === id);
     let target = opts.chatId,
-      source = opts.source;
+      source = opts.source,
+      projectId = opts.projectId ?? null;
+    if (target) {
+      // An open page or the Telegram bot may still point at a deleted chat. Continue in the same project.
+      const [gone] = await tx
+        .select({ projectId: chat.projectId })
+        .from(chat)
+        .where(and(eq(chat.id, target), eq(chat.createdBy, me), isNotNull(chat.deletedAt)));
+      if (gone) {
+        target = undefined;
+        projectId = visible(gone.projectId) ? gone.projectId : null;
+      }
+    }
     if (opts.task) {
       const [r] = await tx
         .select({ source: receipt.sourceId, p: receipt.projectId })
@@ -190,7 +202,6 @@ export async function state(
         .orderBy(desc(chat.updatedAt))
     ).filter((x) => visible(x.projectId));
     if (target) check(list.some((x) => x.id === target));
-    const projectId = opts.projectId ?? null;
     check(visible(projectId));
     target = target ?? list.find((x) => x.projectId === projectId)?.id;
     if (!target) {

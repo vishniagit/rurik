@@ -179,7 +179,9 @@ export function useChat(compact = false, initialSpeech=false) {
           failed.current = undefined;
           if (changed || cmd.op === "clear") {
             stop();
-            write(next.input);
+            // The open chat was deleted elsewhere. Carry the unsent text over to the chat that replaced it.
+            const kept = cmd.op === "open" && v && cmd.chatId === v.chatId ? field.current.trim() : "";
+            write([next.input, kept].filter(Boolean).join("\n"));
             source.current = undefined;
             setDoc(undefined);
             if (v && changed && location.pathname === "/m")
@@ -266,8 +268,12 @@ export function useChat(compact = false, initialSpeech=false) {
   }, [view, text, send, busy, error]);
   const change = async (cmd: Command) => {
     const leaving=cmd.op==="open" || cmd.op==="new" || cmd.op==="project";
-    if(leaving)stop();
-    if(data.current && field.current!==data.current.input && !["say","clear","draft"].includes(cmd.op)){
+    const current=data.current?.chatId;
+    const removing=cmd.op==="delete" && cmd.id===current;
+    if(leaving || removing)stop();
+    // Reloading the open chat keeps the field as it is, and a deleted chat needs no draft.
+    const same=cmd.op==="open" && !!current && cmd.chatId===current;
+    if(!same && !removing && data.current && field.current!==data.current.input && !["say","clear","draft"].includes(cmd.op)){
       await send({op:"draft",text:field.current});
       if(failed.current)return;
     }
@@ -284,7 +290,7 @@ export function useChat(compact = false, initialSpeech=false) {
           const reply=await request({cmd:{op:"open",chatId:v.chatId},requestId:operationId()});
           const next:View=await reply.json();
           if(v!==data.current || field.current!==v.input || active.current || document.hidden || document.querySelector("dialog[open]"))return;
-          if(next.revision!==v.revision)return;
+          if(next.chatId!==v.chatId || next.revision!==v.revision)return;
           if(JSON.stringify(next.tasks)!==JSON.stringify(v.tasks) || JSON.stringify(next.results)!==JSON.stringify(v.results) ||
             JSON.stringify(next.records)!==JSON.stringify(v.records)){
             data.current=next;

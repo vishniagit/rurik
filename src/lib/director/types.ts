@@ -160,6 +160,7 @@ export const command = z.discriminatedUnion("op", [
   }),
   z.object({ op: z.literal("project"), value: projectInput }),
   z.object({ op: z.literal("new"), projectId: dest, id }),
+  z.object({ op: z.literal("delete"), id }),
   z.object({ op: z.literal("auto"), enabled: z.boolean() }),
   z.object({ op: z.literal("draft"), text }),
   z.object({

@@ -119,6 +119,20 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
     });
     return state(me, cmd.op === "auto" ? { chatId: input.chatId } : target);
   }
+  if (cmd.op === "delete") {
+    // Only the conversation is hidden. Its tasks, records and materials keep their source link.
+    await db.transaction(async (tx) => {
+      await admin(tx, me, true);
+      const [row] = await tx
+        .select({ deletedAt: chat.deletedAt })
+        .from(chat)
+        .where(and(eq(chat.id, cmd.id), eq(chat.createdBy, me)))
+        .for("update");
+      check(row);
+      if (!row.deletedAt) await tx.update(chat).set({ deletedAt: new Date() }).where(eq(chat.id, cmd.id));
+    });
+    return state(me, { chatId: input.chatId });
+  }
   check(input.chatId);
   if (cmd.op === "confirm" && cmd.voice) {
     check(

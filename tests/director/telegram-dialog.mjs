@@ -138,7 +138,13 @@ try{
   assert.equal(await count(),2);
   assert.match((await say(undefined,{voice:{file_id:"mock",duration:184,file_size:100}})).text,/до 3 минут/);
   const c=await connect();
-  assert.ok((await readCursor(c)).chatId);
+  const linked=(await readCursor(c)).chatId;
+  assert.ok(linked);
+  // Deleting the bot's current chat in the cabinet keeps the link, and the next message is not lost.
+  await handle(actor,{cmd:{op:"delete",id:linked},requestId:randomUUID()});
+  assert.match((await say("Поставь мне проверить связь")).text,/разбор/i);
+  const next=(await readCursor(c)).chatId;
+  assert.ok(next && next!==linked);
   await pg.exec('update "user" set role=\'manager\' where id=\'me\'');
   assert.equal(await connect(),null);
   assert.equal(await emit({message:{chat,from,text:"/tasks",date:date()}},c),null);

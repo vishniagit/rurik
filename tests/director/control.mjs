@@ -103,4 +103,35 @@ export async function control(page, pg) {
       .n,
     1,
   );
+  await phoneChats(page, pg, send, shot, checkAxe);
+}
+// Create and delete chats from a phone, where the side column is not available.
+async function phoneChats(page, pg, send, shot, checkAxe) {
+  const alive = async () =>
+    (await pg.query("select count(*)::int as n from director_chat where deleted_at is null")).rows[0].n;
+  const history = page.getByRole("button", { name: "История и настройки" });
+  await page.setViewportSize({ width: 360, height: 800 });
+  const start = await alive();
+  await page.getByRole("button", { name: "Новый чат", exact: true }).click();
+  await page.getByRole("heading", { name: "Что сделаем по проекту?" }).waitFor();
+  assert.equal(await alive(), start + 1);
+  await send("Где мы остановились?");
+  await history.click();
+  const remove = page.getByRole("button", { name: "Удалить беседу Где мы остановились?" });
+  const box = await remove.boundingBox();
+  assert(box.width >= 44 && box.height >= 44 && box.x + box.width <= 360, "Delete button must be reachable by touch");
+  await shot("chats-phone");
+  await checkAxe();
+  page.once("dialog", (d) => d.dismiss());
+  await remove.click();
+  await page.waitForTimeout(300);
+  assert.equal(await alive(), start + 1);
+  page.once("dialog", (d) => d.accept());
+  await remove.click();
+  await remove.waitFor({ state: "detached" });
+  assert.equal(await alive(), start);
+  await page.locator("dialog").getByRole("button", { name: "Закрыть" }).click();
+  assert(await page.evaluate(() => document.body.scrollWidth <= 360));
+  await page.setViewportSize({ width: 1400, height: 900 });
+  console.log("Phone chats PASS");
 }

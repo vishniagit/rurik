@@ -248,9 +248,6 @@
   font-size: 13px;
   color: var(--dm-muted);
 }
-.dh-feed > header button:last-child {
-  flex-shrink: 0;
-}
 .dh-welcome {
   max-width: 430px;
   margin: clamp(20px, 8vh, 95px) auto 16px;
@@ -603,6 +600,29 @@
 .dh-popup .dh-actions button:first-child {
   margin-right: auto;
 }
+.dh-chats {
+  max-height: 38dvh;
+  overflow-y: auto;
+  margin: 8px 0;
+  border-block: var(--hair);
+}
+.dh-chats > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.dh .dh-chats button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.dh .dh-chats button:first-child {
+  flex: 1;
+  justify-content: flex-start;
+}
+.dh .dh-chats button:last-child {
+  flex-shrink: 0;
+  color: var(--dm-danger);
+}
 .dh-popup label,
 .dh-popup form,
 .dh-pane > label {
@@ -867,7 +887,6 @@
   .dh-root .dh-project { letter-spacing:-.03em; }
   .dh-root .dh-top .dh-status { margin-right:12px; }
   .dh-root .dh-new { display:none; }
-  .dh-main[data-review="false"] .dh-feed>header>button:last-child { display:none; }
   .dh-root .dh-feed>header { padding-bottom:6px; }
   .dh-root .dh-composer { padding:12px 16px 10px; }
   .dh-rail { min-width:0; width:100%; flex:1; display:flex; flex-direction:column; padding:16px 2px 0; gap:16px; }

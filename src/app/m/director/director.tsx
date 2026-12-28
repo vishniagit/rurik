@@ -13,6 +13,7 @@ import {
   Lightbulb,
   ListChecks,
   MessageSquare,
+  MessageSquarePlus,
   MessagesSquare,
   Plus,
   RefreshCw,
@@ -20,6 +21,7 @@ import {
   Settings2,
   Sparkles,
   Square,
+  Trash2,
   Radio,
   Volume2,
   VolumeX,
@@ -323,6 +325,15 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
     if (text) void h.change({ op: "say", text, voice: true });
     else document.getElementById("director-input")?.focus();
   };
+  const newChat = () => {
+    setTab(0);
+    close();
+    void h.change({ op: "new", id: operationId(), projectId: v.projectId });
+  };
+  const deleteChat = (id: string, name: string) => {
+    if (confirm("Удалить беседу «" + name + "»? Переписка и несохранённые черновики исчезнут. Задачи, материалы и память останутся."))
+      void h.change({ op: "delete", id });
+  };
   const refresh = () => h.change({ op: "open", chatId: v.chatId });
   const today=dayKey(new Date());
   const modelState=h.services?.model?"ИИ подключён":h.checking?"Проверка…":"Команды";
@@ -342,9 +353,9 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
         <button title="Поиск по темам (Ctrl+K)" aria-label="Поиск" onClick={() => setPopup("search")}>
           <Search />
         </button>
-        <button className="dh-new" aria-label="Новый проект" title="Новый проект" onClick={() => setPopup("new")}>
-          <Plus />
-          <span>Новый проект</span>
+        <button className="dh-new" aria-label="Новый чат" title="Новый чат" disabled={h.busy} onClick={newChat}>
+          <MessageSquarePlus />
+          <span>Новый чат</span>
         </button>
         <button title="История и настройки" aria-label="История и настройки" onClick={() => setPopup("history")}>
           <History />
@@ -384,10 +395,6 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
                     <MessagesSquare />
                     {v.chats.find((x) => x.id === v.chatId)?.name.replace(/^(.{30}).+/, "$1…")}
                     <ChevronDown />
-                  </button>
-                  <button onClick={() => h.change({ op: "new", id: operationId(), projectId: v.projectId })}>
-                    <Plus />
-                    Новый чат
                   </button>
                 </header>
                 {!v.turns.length && <Overview h={h} today={day} show={setPopup} ask={prompt} openTasks={()=>setSection(1)}/>}
@@ -474,6 +481,34 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
       )}
       {popup === "history" && (
         <Modal title="Беседы и настройки" close={close}>
+          {h.error && <p role="alert">{h.error}</p>}
+          <button className="dh-primary" disabled={h.busy} onClick={newChat}><MessageSquarePlus/>Начать новый чат</button>
+          <div className="dh-chats" role="group" aria-label="Беседы">
+            {v.chats
+              .filter((a) => a.projectId === v.projectId)
+              .map((a) => (
+                <div key={a.id}>
+                  <button
+                    aria-pressed={v.chatId === a.id}
+                    onClick={() => {
+                      close();
+                      setTab(0);
+                      void h.change({ op: "open", chatId: a.id });
+                    }}
+                  >
+                    {a.name}
+                  </button>
+                  <button
+                    aria-label={"Удалить беседу " + a.name}
+                    title="Удалить беседу"
+                    disabled={h.busy}
+                    onClick={() => deleteChat(a.id, a.name)}
+                  >
+                    <Trash2 />
+                  </button>
+                </div>
+              ))}
+          </div>
           <button onClick={transcribe}><AudioLines/>Расшифровать встречу</button>
           <button onClick={()=>setPopup("search")}><Search/>Поиск по темам</button>
           {v.tasksOnly && <button onClick={async()=>{h.stop();const result=await authClient.signOut();if(!result.error)window.location.replace("/login");else h.setError("Не удалось выйти. Попробуйте ещё раз.");}}>Выйти из кабинета</button>}
@@ -485,21 +520,6 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
           >
             Продолжить с последнего решения
           </button>
-          {v.chats
-            .filter((a) => a.projectId === v.projectId)
-            .map((a) => (
-              <button
-                key={a.id}
-                aria-pressed={v.chatId === a.id}
-                onClick={() => {
-                  close();
-                  setTab(0);
-                  void h.change({ op: "open", chatId: a.id });
-                }}
-              >
-                {a.name}
-              </button>
-            ))}
           <label>
             <input
               type="checkbox"
