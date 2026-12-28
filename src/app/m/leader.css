@@ -251,6 +251,9 @@ textarea.dm-input { min-height: 96px; resize: vertical; }
   .dm-sheet-handle { display: none; }
 }
 
+/* On phones the way in is «История и настройки»: the bottom bar has room for two sections and «+». */
+@media (max-width: 959px) { .dm-nav a.dm-nav-observe { display: none; } }
+
 /* Сводка дня */
 .dm-dashboard-counts { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); margin-bottom: 18px; padding: 8px 0; background: var(--dm-surface); border: 1px solid var(--dm-border); border-radius: var(--dm-radius-xl); box-shadow: var(--dm-lift); }
 .dm-dashboard-counts a { display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; align-items: center; gap: 2px; padding: 3px; color: var(--dm-muted); font-size: 12px; line-height: 16px; font-weight: var(--dm-weight-medium); }

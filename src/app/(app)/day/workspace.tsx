@@ -15,6 +15,7 @@ import { DayChat } from "./day-chat";
 import "./day.css";
 import { Director } from "@/app/m/director/director";
 import { enabled } from "@/server/director/access";
+import { observedOwners } from "@/server/director/observe";
 
 
 export async function DayWorkspace({leader=false}:{leader?:boolean}) {
@@ -24,7 +25,8 @@ export async function DayWorkspace({leader=false}:{leader?:boolean}) {
     // The director loads its scoped tasks via /api/director. Do not serialize CRM day data into the page.
     const {value} = await getSetting("telegram");
     const voice = whisperStatus(value.whisperModel, value.whisperDevice);
-    return <Director plan={{today,tasks:[],meetings:[],finished:[]}} voiceReady={voice.binary && voice.model && voice.ffmpeg}/>;
+    const observes = (await observedOwners(me.id)).map((o) => o.name);
+    return <Director observes={observes} plan={{today,tasks:[],meetings:[],finished:[]}} voiceReady={voice.binary && voice.model && voice.ffmpeg}/>;
   }
   const from = dayStart(today), to = dayEnd(today);
   const [rows, calendar, closed, settings, clients, review] = await Promise.all([

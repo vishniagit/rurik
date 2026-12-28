@@ -9,6 +9,7 @@ import {
   CalendarDays,
   ChevronDown,
   CircleCheck,
+  Eye,
   History,
   Lightbulb,
   ListChecks,
@@ -247,7 +248,7 @@ function Bubble({ h, t, show }: { h: Ready; t: Turn; show: (entry: Entry, line?:
     </div>
   );
 }
-export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean }) {
+export function Director({ plan, voiceReady, observes = [] }: { plan: Plan; voiceReady: boolean; observes?: string[] }) {
   const controller = useChat(false,voiceReady),
     v = controller.view;
   const [tab, setTab] = useState(0),
@@ -510,6 +511,7 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
           </label>
           <p>Только прямые поручения себе. Делегирование, уведомления и удаление требуют подтверждения.</p>
           <button onClick={()=>setPopup("status")}><Radio/>{v.tasksOnly?"ИИ, голос и Telegram":"ИИ и голос"} · {modelState}</button>
+          {observes.length > 0 && <a href="/m/observe"><Eye/>{observes.length === 1 ? "Посмотреть кабинет: " + observes[0] : "Посмотреть другие кабинеты"}</a>}
           <button
             onClick={() => {
               if (confirm("Очистить сообщения и черновики этой беседы? Память, задачи и материалы останутся.")) {

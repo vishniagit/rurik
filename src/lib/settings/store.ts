@@ -64,6 +64,8 @@ export type SettingsMap = {
     value: { enabled: boolean; botUsername?: string; botName?: string; lastCheck?: CheckStatus; greeting: string; offHoursReply: string; askPhone: boolean };
     secret: { token?: string };
   };
+  /** Who may view whose director cabinet, read-only: viewer id → owner ids. Set by hand in the database, no form. */
+  directorObservers: { value: { viewers: Record<string, string[]> }; secret: Record<string, never> };
   /** «Запуск системы» card on «Сводка»: hidden by an admin. */
   onboarding: { value: { dismissed: boolean }; secret: Record<string, never> };
   /** Demo data added from Настройки → Импорт и экспорт; the exact rows to remove later. */
@@ -173,6 +175,7 @@ const DEFAULTS: { [K in SettingKey]: SettingsMap[K]["value"] } = {
   },
   push: {},
   demo: { clients: [], events: [] },
+  directorObservers: { viewers: {} },
   onboarding: { dismissed: false },
   templates: { items: [
     { id: "kp", name: "Коммерческое предложение", subject: "Коммерческое предложение", body: "Добрый день, {контакт}!\n\nНаправляем коммерческое предложение для {клиент}: состав работ, сроки и стоимость.\nЕсли удобно, обсудим детали на короткой встрече — предложите время.\n\nС уважением," },

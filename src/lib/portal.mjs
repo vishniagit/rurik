@@ -8,6 +8,6 @@ const authPaths = ["/api/auth/sign-in/email", "/api/auth/sign-out", "/api/auth/g
 export function portalPath(path) {
   if (crmOnly()) return !isWorkspace(path) && !/^\/api\/(director|m)(\/|$)/.test(path);
   if (!directorOnly()) return true;
-  return ["/", "/m", "/m/tasks", "/api/director", "/api/director/telegram", "/api/director/transcript", "/api/version", "/api/m/voice", "/api/inbox/voice", ...publicFiles, ...authPaths].includes(path) ||
+  return ["/", "/m", "/m/tasks", "/m/observe", "/api/director", "/api/director/observe", "/api/director/telegram", "/api/director/transcript", "/api/version", "/api/m/voice", "/api/inbox/voice", ...publicFiles, ...authPaths].includes(path) ||
     path.startsWith("/_next/static/") || path.startsWith("/icons/");
 }

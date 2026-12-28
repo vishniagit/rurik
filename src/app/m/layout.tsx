@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
 import { buildId } from "@/lib/build-id";
 import { activeUsers, clientOptions } from "@/server/crm";
+import { observedOwners } from "@/server/director/observe";
 import { VersionWatch } from "@/components/app/version-watch";
 import { CaptureProvider } from "./capture";
 import { Shell } from "./shell";
@@ -25,13 +26,13 @@ export const metadata: Metadata = {
 export default async function LeaderLayout({ children }: LayoutProps<"/m">) {
   const me = await requireUser();
   if (me.role !== "admin") redirect("/dashboard");
-  const [users, clients] = await Promise.all([activeUsers(), directorOnly()?[]:clientOptions()]);
+  const [users, clients, observed] = await Promise.all([activeUsers(), directorOnly()?[]:clientOptions(), observedOwners(me.id)]);
   return (
     <div className="dm-app">
       <CaptureProvider meId={me.id} users={users.map(({id,name})=>({id,name}))} clients={clients}>
         {children}
       </CaptureProvider>
-      <Shell separate={directorOnly()} meId={me.id} users={users.map((u) => ({ id: u.id, name: u.name }))} clients={clients} canEdit />
+      <Shell observes={observed.map((o) => o.name)} separate={directorOnly()} meId={me.id} users={users.map((u) => ({ id: u.id, name: u.name }))} clients={clients} canEdit />
       <VersionWatch build={buildId()} />
       {!directorOnly() && <TelegramBridge />}
       <MPromptHost />

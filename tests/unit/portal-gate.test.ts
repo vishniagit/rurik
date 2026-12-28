@@ -44,3 +44,10 @@ it("уже установленный значок с адресом /dashboard 
   expect(visit("director", "/clients").status).toBe(404);
   expect(visit("crm", "/dashboard").passed).toBe(true);
 });
+
+it("просмотр чужого кабинета открыт только на чтение и только на адресе кабинета", () => {
+  expect(visit("director", "/m/observe").passed).toBe(true);
+  expect(visit("director", "/api/director/observe?owner=a").passed).toBe(true);
+  expect(visit("crm", "/api/director/observe").status).toBe(404);
+  expect(visit("director", "/m/observe", "POST").status).toBe(403);
+});

@@ -190,7 +190,7 @@ async function start(){
         await verifyDirectory(host(ports[0]),email,credentials.LOCAL_PASSWORD,db);
       }else{
         const {verify}=await import("../tests/director/portals.mjs");
-        await verify(host(ports[0]),host(ports[1]),email,credentials.LOCAL_PASSWORD);
+        await verify(host(ports[0]),host(ports[1]),email,credentials.LOCAL_PASSWORD,db);
       }
       console.log("PORTALS PASS");
       return stop();

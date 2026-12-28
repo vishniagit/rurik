@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useId, useRef, useState, useTransition } from "react";
 import { Magic } from "./magic";
 import { LEADER_FOCUS } from "./mode";
-import { ArrowUpRight, Plus, Sparkles } from "lucide-react";
+import { ArrowUpRight, Eye, Plus, Sparkles } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
 import { toast } from "sonner";
 import { IconCalendar, IconClients, IconDashboard, IconTasks } from "@/components/icons/ryurik-icons";
@@ -27,7 +27,7 @@ const TABS = [
 ];
 
 /** Bottom bar with the four sections and the «+» button (task, meeting, note) — on every screen of the app. */
-export function Shell({ meId, users, clients, canEdit, separate }: { separate?: boolean; meId: string; users: Opt[]; clients: Opt[]; canEdit: boolean }) {
+export function Shell({ meId, users, clients, canEdit, separate, observes = [] }: { separate?: boolean; observes?: string[]; meId: string; users: Opt[]; clients: Opt[]; canEdit: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const search = useSearchParams();
@@ -64,6 +64,7 @@ export function Shell({ meId, users, clients, canEdit, separate }: { separate?: 
             </Link>
           ))}
         </div>
+        {observes.length > 0 && <Link className="dm-nav-observe" href="/m/observe" aria-current={active("/m/observe") ? "page" : undefined}><Eye />{observes.length === 1 ? "Кабинет: " + observes[0] : "Другие кабинеты"}</Link>}
         <div id="director-sidebar" />
         {!LEADER_FOCUS && <div className="dm-nav-foot"><Link href="/dashboard">Полная версия Рюрика <ArrowUpRight aria-hidden /></Link></div>}
       </nav>

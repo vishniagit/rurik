@@ -155,11 +155,12 @@ export async function context(
 }
 export async function state(
   me: string,
-  opts: { chatId?: string; projectId?: string | null; source?: string; task?: string } = {},
+  opts: { chatId?: string; projectId?: string | null; source?: string; task?: string; readonly?: boolean } = {},
 ): Promise<View> {
   return db.transaction(async (tx) => {
-    await admin(tx, me, true);
-    const projects = await allowed(tx, me, true);
+    // A read-only transaction can take no row locks and must not start a chat.
+    await admin(tx, me, !opts.readonly);
+    const projects = await allowed(tx, me, !opts.readonly);
     const visible = (id: string | null) => !id || projects.some((p) => p.id === id);
     let target = opts.chatId,
       source = opts.source;
@@ -193,12 +194,14 @@ export async function state(
     const projectId = opts.projectId ?? null;
     check(visible(projectId));
     target = target ?? list.find((x) => x.projectId === projectId)?.id;
-    if (!target) {
+    if (!target && !opts.readonly) {
       const [row] = await tx.insert(chat).values({ projectId, createdBy: me, name: "Новая беседа" }).returning();
       target = row.id;
       list.unshift({ id: target, projectId, name: row.name });
     }
-    const [current] = await tx.select().from(chat).where(eq(chat.id, target));
+    const [found] = target ? await tx.select().from(chat).where(eq(chat.id, target)) : [];
+    const current = found ?? { id: crypto.randomUUID() as string, projectId, topic: null, revision: 0, input: "", items: [], counter: 0 };
+    target = current.id;
     const c = await context(tx, me, projects, current.projectId, current.topic);
     const unavailable = await tx
       .select({ turnId: receipt.turnId, sourceId: receipt.sourceId, p: receipt.projectId })
@@ -275,5 +278,5 @@ export async function state(
       ),
       counter: current.counter,
     };
-  });
+  }, opts.readonly ? { accessMode: "read only" } : undefined);
 }

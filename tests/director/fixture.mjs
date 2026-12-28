@@ -41,7 +41,7 @@ export async function boot() {
   await esbuild.build({
     stdin: {
       contents:
-        'export {ackTask,submitTask,returnTask,acceptTask} from "./src/server/task-flow";export {searchTopics} from "./src/server/director/topics";export {handle,sessionKey} from "./src/server/director/service";export {upload,extract} from "./src/server/director/files";export {envelope} from "./src/lib/director/types";',
+        'export {ackTask,submitTask,returnTask,acceptTask} from "./src/server/task-flow";export {searchTopics} from "./src/server/director/topics";export {observe,observedRecord,observedOwners} from "./src/server/director/observe";export {handle,sessionKey} from "./src/server/director/service";export {upload,extract} from "./src/server/director/files";export {envelope} from "./src/lib/director/types";',
       resolveDir: process.cwd(),
       loader: "ts",
     },
