@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CheckCircle2, LoaderCircle } from "lucide-react";
+import { CheckCircle2, LoaderCircle, Sparkles } from "lucide-react";
 import type { Command } from "@/lib/director/types";
 
 type Operation = Command["op"];
@@ -39,17 +39,20 @@ function Elapsed() {
   return seconds >= 3 ? <span aria-hidden="true">{seconds} с</span> : null;
 }
 
-export function Activity({ pending, saved, savingDraft }: {
+export function Activity({ pending, saved, savingDraft, projectCommand }: {
   pending?: Operation;
   saved?: Operation;
   savingDraft?: boolean;
+  projectCommand?: boolean;
 }) {
   if (!pending && !saved) return null;
+  const action = pending && savingDraft ? "draft" : pending;
+  const replying = action === "say";
   return (
-    <div className="dh-activity" data-state={pending ? "pending" : "done"} role="status">
-      {pending ? <>
-        <LoaderCircle aria-hidden className="dh-spin" />
-        {labels[savingDraft ? "draft" : pending][0]}…
+    <div className="dh-activity" data-state={pending ? "pending" : "done"} data-action={action ?? saved} role="status">
+      {action ? <>
+        {replying ? <Sparkles aria-hidden className="dh-thinking" /> : <LoaderCircle aria-hidden className="dh-spin" />}
+        {replying && projectCommand ? "Проверяю проект" : labels[action][0]}…
         <Elapsed key={pending} />
       </> : saved && <>
         <CheckCircle2 aria-hidden />

@@ -18,6 +18,7 @@ import {
   task,
 } from "@/db/schema";
 import {
+  projectInput,
   voiceConfirm,
   materialKinds,
   type RequestData,
@@ -25,6 +26,7 @@ import {
   type Command,
   type View,
 } from "@/lib/director/types";
+import { projectForName, projectIntent } from "@/lib/director/project-intent";
 import { parse, amend, counts, eligible, validate, selectedNumbers } from "@/lib/director/plan";
 import { state, admin, allowed, access, check, context, live, type Actor, type Tx } from "./access";
 import { batch, changeMemory, deliver, saveWork } from "./apply";
@@ -169,6 +171,7 @@ export async function handle(actor: Actor, input: RequestData, compactDraft = fa
   // Commit the source before inference. No provider gets a database transaction or tool handle.
   const prepared = await db.transaction(async (tx) => {
     const { row, projects, prior } = await locked(tx, me, input);
+    if (prior && cmd.op === "say") check(prior.query === cmd.text);
     if (prior?.finished) return null;
     const query =
       cmd.op === "say"
@@ -188,6 +191,41 @@ export async function handle(actor: Actor, input: RequestData, compactDraft = fa
           .returning()
       )[0];
     if (cmd.op !== "say") return { t };
+    // Only the user's own explicit request can create a project. No model or
+    // document text is involved. locked() serializes requests by this owner.
+    const intent = !cmd.document && projectIntent(cmd.text);
+    if (intent) {
+      const existing = projectForName(projects, intent.name, me);
+      let projectId = existing?.id;
+      let answer: string;
+      if (existing) {
+        answer = existing.archived
+          ? `Проект «${existing.name}» уже есть в архиве. Откройте его, чтобы проверить настройки.`
+          : `Проект «${existing.name}» уже существует. Можно продолжить в нём.`;
+      } else if (!intent.name) {
+        answer = "Укажите название проекта от 1 до 100 символов. Например, «Создай проект Тестовый».";
+      } else if (cmd.voice) {
+        answer = `Распознал название «${intent.name}». Проверьте его и подтвердите создание проекта.`;
+      } else {
+        projectId = crypto.randomUUID();
+        const value = projectInput.parse({
+          name: intent.name, goal: "", aliases: [], members: {}, archived: false, clientId: null, dealId: null,
+        });
+        await setup(tx, me, { op: "project", value }, projectId);
+        answer = `Проект «${intent.name}» создан. Откройте его, чтобы добавить задачи и материалы.`;
+      }
+      if (projectId) {
+        await tx.insert(receipt).values({
+          createdBy: me, itemId: crypto.randomUUID(), turnId: t.id, sourceId: t.id, projectId, action: "project",
+        });
+      }
+      await tx.update(chat).set({
+        name: row.name === "Новая беседа" ? cmd.text.trim().slice(0, 55) : row.name,
+        input: cmd.voice ? row.input : "", revision: row.revision + 1,
+      }).where(eq(chat.id, row.id));
+      await tx.update(turn).set({ answer, spoken: answer, finished: true }).where(eq(turn.id, t.id));
+      return null;
+    }
     const c = await context(tx, me, projects, row.projectId, row.topic);
     if (cmd.document) {
       c.document = c.records.find(

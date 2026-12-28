@@ -10,6 +10,7 @@ import {
   CalendarDays,
   ChevronDown,
   CircleCheck,
+  FolderOpen,
   History,
   Lightbulb,
   ListChecks,
@@ -31,6 +32,7 @@ import { type Plan } from "@/app/(app)/day/dialog";
 import { dayKey } from "@/app/m/dates";
 import { type Entry, type View, type Source, type Turn, shortDate } from "@/lib/director/types";
 import { parse } from "@/lib/director/plan";
+import { projectForName, projectIntent } from "@/lib/director/project-intent";
 import {
   Composer,
   Modal,
@@ -149,10 +151,18 @@ function ReplyText({ text }: { text: string }) {
     </>
   );
 }
-type HistoryActions = Pick<Ready, "view" | "write" | "change" | "canSpeak" | "playing" | "phase" | "stopSound" | "speak" | "busy">;
+type HistoryActions = Pick<Ready, "view" | "write" | "change" | "canSpeak" | "playing" | "phase" | "stopSound" | "speak" | "busy" | "freshTurn"> & {
+  suggestProject: (name: string) => void;
+};
 function Bubble({ h, t, show }: { h: HistoryActions; t: Turn; show: (entry: Entry, line?: number) => void }) {
   const v = h.view;
   const results = v.results.filter((r) => r.turnId === t.id);
+  const projectReceipt = results.find((r) => r.action === "project");
+  // An old conversation may contain a decision instead of a project. Offer
+  // the existing form in that case, never replay a command while rendering.
+  const intent = useMemo(() => projectIntent(t.query), [t.query]);
+  const target = projectReceipt ? v.projects.find((p) => p.id === projectReceipt.projectId)
+    : intent?.name ? projectForName(v.projects, intent.name, v.me) : undefined;
   const [save, setSave] = useState(false);
   function source(s: Source, n: number) {
     const m = v.records.find((r) => r.id === s.id),
@@ -169,7 +179,7 @@ function Bubble({ h, t, show }: { h: HistoryActions; t: Turn; show: (entry: Entr
     ) : null;
   }
   return (
-    <div id={"turn-" + t.id} className="dh-turn">
+    <div id={"turn-" + t.id} className="dh-turn" data-fresh={h.freshTurn === t.id || undefined}>
       {t.query && (
         <div className="dh-you">
           <p>{t.query}</p>
@@ -193,8 +203,20 @@ function Bubble({ h, t, show }: { h: HistoryActions; t: Turn; show: (entry: Entr
           <time>{date(t.createdAt)}</time>
         </header>
         <ReplyText text={t.answer} />
+        {target ? (
+          <button className="dh-open-project" disabled={h.busy}
+            onClick={() => h.change({ op: "open", projectId: target.id })}>
+            <FolderOpen aria-hidden />
+            <span>Открыть проект «{target.name}»{target.archived ? " · Архив" : ""}</span>
+          </button>
+        ) : intent && !projectReceipt && (
+          <button className="dh-open-project" disabled={h.busy} onClick={() => h.suggestProject(intent.name)}>
+            <Plus aria-hidden />
+            <span>{intent.name ? `Создать проект «${intent.name}»` : "Указать название проекта"}</span>
+          </button>
+        )}
         <div className="dh-actions">{t.sources.map(source)}</div>
-        {results.map((r) => {
+        {results.filter((r) => r.action !== "project").map((r) => {
           const task = v.tasks.find((t) => t.id === r.taskId),
             record = v.records.find((m) => m.id === r.recordId);
           return (
@@ -272,17 +294,18 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
   const bottom = useRef<HTMLDivElement>(null);
   const [targetTurn,setTargetTurn]=useState<string>();
   const show = useCallback((entry: Entry, line?: number) => setFocus({ entry, line }), []);
-  const { write, change, canSpeak, playing, phase, stopSound, speak, busy } = controller;
+  const suggestProject = useCallback((name: string) => setPopup("suggest-" + name), []);
+  const { write, change, canSpeak, playing, phase, stopSound, speak, busy, outgoing, freshTurn } = controller;
   const history = useMemo(() => v && ({
-    view: v, write, change, canSpeak, playing, phase, stopSound, speak, busy,
-  }), [v, write, change, canSpeak, playing, phase, stopSound, speak, busy]);
+    view: v, write, change, canSpeak, playing, phase, stopSound, speak, busy, freshTurn, suggestProject,
+  }), [v, write, change, canSpeak, playing, phase, stopSound, speak, busy, freshTurn, suggestProject]);
   const deferred = useDeferredValue(controller.text);
   const preview = useMemo(() =>
-    v && deferred.trim() && deferred.length <= 80000
+    v && deferred.trim() && deferred.length <= 80000 && (controller.doc || !projectIntent(deferred))
       ? parse(deferred, v, v.items, v.counter, "preview", new Date())
           .items.filter((i) => i.source === "preview")
           .slice(0, 200)
-      : [], [deferred, v]);
+      : [], [deferred, v, controller.doc]);
   useEffect(()=>{
     if(!v)return;
     const key=(e:KeyboardEvent)=>{
@@ -295,8 +318,8 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
   },[v]);
   useEffect(() => {
     const q = new URLSearchParams(location.search);
-    if (!q.has("source") && !q.has("task")) bottom.current?.scrollIntoView({ block: "nearest" });
-  }, [v?.turns.length, v?.chatId, tab]);
+    if (outgoing || freshTurn || (!q.has("source") && !q.has("task"))) bottom.current?.scrollIntoView({ block: "nearest" });
+  }, [v?.turns.length, v?.chatId, tab, outgoing, freshTurn]);
   useEffect(()=>{
     if(!targetTurn || tab!==0 || !v?.turns.some(t=>t.id===targetTurn))return;
     const el=document.getElementById("turn-"+targetTurn);
@@ -387,7 +410,8 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
         </button>
       </div>
       {!h.online&&<div className="dh-error" role="status">Нет сети. Проверьте соединение перед отправкой.</div>}
-      {!h.error && <Activity pending={h.pending} saved={h.saved} savingDraft={h.savingDraft} />}
+      {!h.error && <Activity pending={h.pending} saved={h.saved} savingDraft={h.savingDraft}
+        projectCommand={!!outgoing && !h.doc && !!projectIntent(outgoing)} />}
       {h.error && (
         <div className="dh-error" role="alert">
           <span>{h.error}</span>
@@ -412,8 +436,11 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
                     Новый чат
                   </button>
                 </header>
-                {!v.turns.length && <Overview h={h} today={day} show={setPopup} ask={prompt} openTasks={()=>setSection(1)}/>}
+                {!v.turns.length && !outgoing && <Overview h={h} today={day} show={setPopup} ask={prompt} openTasks={()=>setSection(1)}/>}
                 <Messages h={history} show={show} />
+                {outgoing && <div className="dh-turn" data-pending="true" aria-busy="true">
+                  <div className="dh-you"><p>{outgoing}</p></div>
+                </div>}
                 <div ref={bottom} />
               </div>
               <div className="dh-bottom">
@@ -473,9 +500,10 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
           </button>
         </Modal>
       )}
-      {(popup === "new" || popup.startsWith("edit-")) && (
+      {(popup === "new" || popup.startsWith("edit-") || popup.startsWith("suggest-")) && (
         <ProjectForm
           h={h}
+          initialName={popup.startsWith("suggest-") ? popup.slice(8) : undefined}
           p={v.projects.find((a) => "edit-" + a.id === popup)}
           close={() => {
             close();

@@ -123,6 +123,85 @@ export async function verifyResponsiveness(ctx, director) {
     assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
     assert.deepEqual(errors, []);
     console.log("Focus refresh held, send reached network (ms):", elapsed);
+
+    // The reported utterance used to add a decision to an unrelated project.
+    // Exercise it from another project, including a lost acknowledgement.
+    const post = async data => {
+      const response = await ctx.request.post(api, { headers: { Origin: director }, data, timeout });
+      assert.equal(response.status(), 200);
+      return response.json();
+    };
+    const requestId = () => crypto.randomUUID();
+    const original = await post({ requestId: requestId(), cmd: { op: "project", value: {
+      name: "Проект 1", goal: "", aliases: [], members: {}, archived: false, clientId: null, dealId: null,
+    } } });
+    const say = (view, text, voice = false) => post({
+      chatId: view.chatId, revision: view.revision, requestId: requestId(), cmd: { op: "say", text, voice },
+    });
+    const seed = await say(original, "Поставь мне перепроверить сумму завтра");
+    assert.ok(seed.items.length);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(director + "/m?chat=" + original.chatId);
+    await input.waitFor();
+    const phrase = "новый проект пока назовем его тестовый ";
+    await input.fill(phrase);
+    const heldProject = await intercept("say", () => send.click());
+    const bubble = page.locator('.dh-turn[data-pending="true"] .dh-you');
+    await bubble.waitFor();
+    assert.equal((await bubble.innerText()).trim(), phrase.trim());
+    assert.match(await pending.innerText(), /Проверяю проект/);
+    assert.equal(await input.inputValue(), "");
+    const motion = loc => loc.evaluate(el => getComputedStyle(el).animationName);
+    assert.equal(await motion(bubble), "dh-send");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(await motion(bubble), "none");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    if (process.env.RURIK_QA_SHOTS) await page.screenshot({path:".preview/project-wait.png"});
+    const savedProject = await heldProject.fetch({ timeout });
+    assert.equal(savedProject.status(), 200);
+    const result = await savedProject.json();
+    const created = result.projects.filter(p => p.name === "Тестовый");
+    assert.equal(created.length, 1);
+    assert.deepEqual(created[0].members, {});
+    assert.equal(result.projectId, original.projectId);
+    assert.deepEqual(result.items, seed.items);
+    assert.deepEqual(result.records, seed.records);
+    assert.deepEqual(result.tasks, seed.tasks);
+    assert.equal(result.results.at(-1).projectId, created[0].id);
+    await heldProject.abort("connectionreset");
+    await retry.waitFor();
+    assert.equal(await input.inputValue(), phrase);
+    await retry.click();
+    const link = page.getByRole("button", { name: "Открыть проект «Тестовый»", exact: true });
+    await link.waitFor();
+    assert.equal(await link.count(), 1);
+    assert.equal(await motion(page.locator('.dh-turn[data-fresh="true"] .dh-reply')), "dh-appear");
+    await page.getByText("Проект «Тестовый» создан.", { exact: false }).waitFor();
+    if (process.env.RURIK_QA_SHOTS) await page.screenshot({path:".preview/project-result.png"});
+    await page.reload();
+    await link.waitFor();
+    assert.equal(await page.locator('[data-fresh="true"]').count(), 0);
+    assert.equal(await page.locator(".dh-turn").count(), seed.turns.length + 1);
+    await link.click();
+    await page.locator(".dh-project").filter({hasText:"Тестовый"}).waitFor();
+    assert.equal(await page.locator(".dh-turn").count(), 0);
+    assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+    const again = await say(result, "Создай проект ТЕСТОВЫЙ");
+    assert.equal(again.projects.length, result.projects.length);
+    assert.match(again.turns.at(-1).answer, /уже существует/);
+    const voice = await say(again, "Создай проект Проверка голоса", true);
+    assert.equal(voice.projects.length, result.projects.length);
+    assert.match(voice.turns.at(-1).answer, /подтвердите/);
+    const unnamed = await say(voice, "Создай новый проект");
+    assert.equal(unnamed.projects.length, result.projects.length);
+    await page.goto(director + "/m?chat=" + original.chatId);
+    await page.getByRole("button", {name:"Создать проект «Проверка голоса»", exact:true}).click();
+    assert.equal(await page.locator('dialog input[name="name"]').inputValue(), "Проверка голоса");
+    await page.getByRole("button",{name:"Закрыть",exact:true}).click();
+    await page.getByRole("button",{name:"Указать название проекта",exact:true}).click();
+    assert.equal(await page.locator('dialog input[name="name"]').inputValue(), "");
+    assert.deepEqual(errors, []);
+    console.log("Project creation, existing items, lost reply, duplicate, project navigation, voice and motion OK");
   } finally {
     await page.close();
   }

@@ -96,6 +96,8 @@ export function useChat(compact = false, initialSpeech=false) {
     [text, setText] = useState(""),
     [error, setError] = useState(""),
     [pending, setPending] = useState<Command["op"]>(),
+    [outgoing, setOutgoing] = useState<string>(),
+    [freshTurn, setFreshTurn] = useState<string>(),
     [saved, setSaved] = useState<Command["op"]>(),
     [savingDraft, setSavingDraft] = useState(false),
     [canRetry, setCanRetry] = useState(false),
@@ -208,6 +210,10 @@ export function useChat(compact = false, initialSpeech=false) {
           const changed = next.chatId !== v?.chatId;
           data.current = next;
           setView(next);
+          if (cmd.op === "say") setOutgoing(undefined);
+          if (changed) setFreshTurn(undefined);
+          else if (cmd.op !== "open" && cmd.op !== "draft" && next.turns.at(-1)?.id !== v?.turns.at(-1)?.id)
+            setFreshTurn(next.turns.at(-1)?.id);
           failed.current = undefined;
           setCanRetry(false);
           if (cmd.op === "draft" && !changed) return next;
@@ -218,8 +224,7 @@ export function useChat(compact = false, initialSpeech=false) {
             setDoc(undefined);
             if (v && changed && location.pathname === "/m")
               window.history.replaceState(window.history.state, "", "/m?chat=" + next.chatId);
-          } else if (cmd.op === "say" && !cmd.voice && field.current === cmd.text) write("");
-          else if (cmd.op === "open" && field.current === v?.input) write(next.input);
+          } else if (cmd.op === "open" && field.current === v?.input) write(next.input);
           const ids = next.items.filter((i) => !i.missing.length).map((i) => i.id);
           if (cmd.op === "say" && /^создай только/i.test(cmd.text)) choose(selectedNumbers(cmd.text, next.items));
           else
@@ -257,6 +262,8 @@ export function useChat(compact = false, initialSpeech=false) {
           }
           setCanRetry(true);
           setError(failureMessage(e, cmd.op));
+          // A failed send restores the original text without overwriting a new draft.
+          if (cmd.op === "say" && !cmd.voice && !field.current) write(cmd.text);
           if (!repeat && cmd.op === "say" && cmd.voice) write(joinSpeech(field.current, cmd.text));
         } finally {
           if (cmd.op === "draft") setSavingDraft(false);
@@ -273,6 +280,10 @@ export function useChat(compact = false, initialSpeech=false) {
       if (visible) {
         foreground.current = true;
         setPending(cmd.op);
+        if (cmd.op === "say") {
+          setOutgoing(cmd.text);
+          if (!cmd.voice && field.current === cmd.text) write("");
+        }
         setSaved(undefined);
         setError("");
       }
@@ -291,6 +302,7 @@ export function useChat(compact = false, initialSpeech=false) {
         } finally {
           if (visible) {
             foreground.current = false;
+            setOutgoing(undefined);
             setPending(undefined);
           }
         }
@@ -302,7 +314,7 @@ export function useChat(compact = false, initialSpeech=false) {
       );
       return queued;
     },
-    [execute],
+    [execute, write],
   );
   useEffect(() => {
     if (!saved) return;
@@ -455,6 +467,8 @@ export function useChat(compact = false, initialSpeech=false) {
     setError,
     busy,
     pending,
+    outgoing,
+    freshTurn,
     saved,
     savingDraft,
     canRetry,

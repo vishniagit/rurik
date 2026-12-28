@@ -237,6 +237,10 @@ export async function state(
         .where(and(eq(turn.chatId, target), eq(receipt.createdBy, me), isNull(receipt.deletedAt)))
     ).flatMap(({ r, read }) => {
       if (!visible(r.projectId)) return [];
+      if (r.action === "project") {
+        const target = projects.find((p) => p.id === r.projectId);
+        return target ? [{ ...r, title: target.name }] : [];
+      }
       const object = r.taskId
         ? c.tasks.find((t) => t.id === r.taskId)
         : c.records.find((m) => m.id === r.recordId && m.status !== "replaced");

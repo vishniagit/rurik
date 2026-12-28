@@ -66,7 +66,7 @@ export function Modal({ title, close, children }: { title: string; close: () => 
   );
 }
 const str = (data: FormData, key: string) => String(data.get(key) || "").trim();
-export function ProjectForm({ h, p, close }: { h: Ready; p?: Project; close: () => void }) {
+export function ProjectForm({ h, p, close, initialName }: { h: Ready; p?: Project; close: () => void; initialName?: string }) {
   const v = h.view;
   return (
     <Modal title={p ? "Настройки проекта" : "Новый проект"} close={close}>
@@ -101,7 +101,7 @@ export function ProjectForm({ h, p, close }: { h: Ready; p?: Project; close: () 
       >
         <label>
           Название
-          <input name="name" maxLength={100} defaultValue={p?.name} required placeholder="Например, Новый склад" />
+            <input name="name" maxLength={100} defaultValue={p?.name ?? initialName} required placeholder="Например, Новый склад" />
         </label>
         <label>
           Цель

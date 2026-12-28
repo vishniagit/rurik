@@ -62,9 +62,7 @@
   cursor: pointer;
   background: transparent;
   border: none;
-  transition:
-    background 0.16s ease,
-    color 0.16s ease;
+  transition: transform var(--dm-duration-fast) var(--dm-ease), opacity var(--dm-duration-fast) ease;
 }
 .dh a,
 .dh summary {
@@ -311,7 +309,6 @@
 .dh-turn {
   padding: 12px 0;
   scroll-margin: 20px;
-  animation: dm-rise 0.18s ease-out;
 }
 .dh-you {
   width: fit-content;
@@ -323,6 +320,27 @@
 }
 .dh-you p {
   margin: 0;
+}
+.dh-turn[data-pending="true"] > .dh-you {
+  padding-bottom: 10px;
+  background: var(--dm-accent-soft);
+  transform-origin: right bottom;
+}
+.dh .dh-open-project {
+  max-width: 100%;
+  min-height: 42px;
+  justify-content: flex-start;
+  margin-block: 4px 8px;
+  padding: 9px 13px;
+  border: 1px solid color-mix(in srgb, var(--dm-accent) 24%, var(--dm-border));
+  background: var(--dm-accent-soft);
+  color: var(--dm-accent);
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dh .dh-open-project:hover {
+  border-color: var(--dm-accent);
 }
 .dh .dh-you button {
   min-height: 30px;
@@ -685,9 +703,67 @@
 .dh-root .dh-error { flex: none; max-height: 32%; overflow: auto; }
 .dh .dh-error > button:first-of-type { background: var(--dm-surface); }
 @keyframes dh-spin { to { transform: rotate(1turn); } }
+@keyframes dh-send {
+  from { opacity: .5; transform: translateY(8px) scale(.97); }
+}
+@keyframes dh-appear {
+  from { opacity: .4; transform: translateY(6px); }
+}
+@keyframes dh-fade {
+  from { opacity: 0; }
+}
+@keyframes dh-check {
+  from { opacity: .5; transform: scale(.65); }
+  70% { transform: scale(1.12); }
+}
+@keyframes dh-think {
+  50% { opacity: .6; transform: rotate(-12deg) scale(.83); }
+}
+@keyframes dh-travel {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
 @media (prefers-reduced-motion: no-preference) {
   .dh-spin { animation: dh-spin .9s linear infinite; }
   .dh :is(button,a):active:not(:disabled) { transform: scale(.97); }
+  .dh .dh-tools .dh-primary:active:not(:disabled) { transform: scale(.91); }
+  .dh .dh-tools .dh-primary:enabled > svg:not(.dh-spin) {
+    animation: dh-appear var(--dm-duration-base) var(--dm-ease);
+  }
+  .dh-popup[open] {
+    animation: dh-send var(--dm-duration-slow) var(--dm-ease);
+  }
+  .dh-popup[open]::backdrop {
+    animation: dh-fade var(--dm-duration-base) ease-out;
+  }
+  /* Do not replay the thread on navigation, refocus or background refresh. */
+  .dh-turn[data-pending="true"] > .dh-you {
+    animation: dh-send var(--dm-duration-base) var(--dm-ease);
+  }
+  .dh-turn[data-fresh="true"] > .dh-reply,
+  .dh-pane, .dh-error {
+    animation: dh-appear var(--dm-duration-slow) var(--dm-ease);
+  }
+  .dh-turn[data-fresh="true"] .dh-open-project svg,
+  .dh-activity[data-state="done"] svg {
+    animation: dh-check var(--dm-duration-slow) ease-out;
+  }
+  .dh-activity[data-state="pending"][data-action="say"] {
+    position: relative;
+    overflow: hidden;
+  }
+  .dh-activity .dh-thinking {
+    animation: dh-think 1.25s ease-in-out infinite;
+  }
+  .dh-activity[data-state="pending"][data-action="say"]::after {
+    content: "";
+    position: absolute;
+    inset: auto auto 0 0;
+    width: 35%;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, currentColor, transparent);
+    animation: dh-travel 1.6s ease-in-out infinite;
+  }
 }
 .dm-row:target {
   outline: 2px solid var(--dm-accent);
