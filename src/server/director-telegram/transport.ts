@@ -84,7 +84,7 @@ export function telegram(token: string, proxy: string | undefined, signal: Abort
   }
   return {
     async updates(offset:number) {
-      const result=await call("getUpdates",{offset,timeout:15,limit:10,allowed_updates:["message","callback_query"]},25000);
+      const result=await call("getUpdates",{offset,timeout:15,limit:10,allowed_updates:["message","edited_message","callback_query","my_chat_member"]},25000);
       return z.array(z.object({update_id:numberId}).passthrough()).parse(result);
     },
     async ack(id:string) { await call("answerCallbackQuery",{callback_query_id:id},4500).catch(()=>{}); },

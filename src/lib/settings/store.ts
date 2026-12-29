@@ -5,6 +5,12 @@ import { decryptSecret, encryptSecret } from "@/lib/secrets";
 
 export type CheckStatus = { ok: boolean; at: string; message: string };
 
+/** A Telegram group the cabinet's bot was added to. Only "on" groups are read, from `since`. */
+export type BotGroup = {
+  key: string; groupId: string; title: string; state: "new" | "on" | "off";
+  admin?: boolean; left?: boolean; since?: string; chatId?: string;
+};
+
 export type SettingsMap = {
   ai: {
     value: {
@@ -24,6 +30,7 @@ export type SettingsMap = {
       accounts?: { key: string; telegramId: string; linkedAt: string; name?: string }[];
       /** One account of an installation linked before `accounts` existed. Read through linkedAccounts(). */
       telegramId?: string; linkedAt?: string;
+      groups?: BotGroup[];
     };
     secret: { token?: string; pairingCode?: string };
   };

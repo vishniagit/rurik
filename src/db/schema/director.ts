@@ -120,3 +120,31 @@ export const directorReceipt = pgTable(
     index("director_result").on(t.turnId),
   ],
 );
+/** Messages of the Telegram groups the owner allowed the bot to read. */
+export const directorGroupMessage = pgTable(
+  "director_group_message",
+  {
+    ...audit(),
+    groupKey: text("group_key").notNull(),
+    groupId: text("group_id").notNull(),
+    messageId: integer("message_id").notNull(),
+    author: text().notNull(),
+    kind: text().notNull(),
+    text: text().notNull().default(""),
+    replyTo: text("reply_to").notNull().default(""),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
+    editedAt: timestamp("edited_at", { withTimezone: true }),
+    fileId: text("file_id"),
+    fileName: text("file_name"),
+    fileSize: integer("file_size"),
+    duration: integer(),
+    recordId: uuid("record_id").references(() => directorRecord.id),
+    projectId: project(),
+    turnId: uuid("turn_id").references(() => directorTurn.id),
+    sortedAt: timestamp("sorted_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("director_group_once").on(t.groupId, t.messageId),
+    index("director_group_queue").on(t.groupKey, t.sortedAt, t.sentAt),
+  ],
+);

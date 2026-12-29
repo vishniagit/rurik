@@ -204,6 +204,13 @@
       "when": 1798059698544,
       "tag": "0028_director",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798540417450,
+      "tag": "0029_director_groups",
+      "breakpoints": true
     }
   ]
 }

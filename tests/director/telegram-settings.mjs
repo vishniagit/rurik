@@ -196,6 +196,18 @@ try{
       assert.equal(await share.count(),0);
       await layout();
       await page.screenshot({path:".preview/telegram-accounts.png"});
+      await pg.query("update app_setting set value=value||$1::jsonb where key='directorBot'",[JSON.stringify({groups:[{key:crypto.randomUUID(),groupId:"-1001",title:"Стройка на Лесной, общий чат подрядчиков",state:"new"}]})]);
+      await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+      await page.getByText("Сообщения не сохраняются.").waitFor();
+      await layout();
+      await page.getByRole("button",{name:/^Читать группу Стройка/}).click();
+      await page.getByText(/Задачи создаются без подтверждения/).waitFor();
+      assert.equal((await row()).value.groups[0].state,"on");
+      assert.ok(Date.parse((await row()).value.groups[0].since)<=Date.now());
+      assert.ok(!JSON.stringify((await read()).bot).includes("-1001"));
+      await layout();
+      await page.screenshot({path:".preview/telegram-group.png"});
+      console.log("Group allowed");
       await page.getByRole("button",{name:/Отключить аккаунт Анна/}).click();
       await layout();
       await button("Да, отключить аккаунт").click();

@@ -16,6 +16,7 @@ export const botCommand = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("renew"), revision }),
   z.strictObject({ op: z.literal("test"), revision }),
   z.strictObject({ op: z.literal("unlink"), revision, account: z.string().min(1).max(36) }),
+  z.strictObject({ op: z.literal("group"), revision, group: z.uuid(), read: z.boolean() }),
   z.strictObject({ op: z.literal("disconnect"), revision }),
 ]);
 type Command = z.infer<typeof botCommand>;
@@ -80,6 +81,7 @@ export function botState(me:string, settings: Settings["value"], heartbeat?:Reco
     pairingExpiresAt: inviting ? expires : undefined,
     accounts: accounts.map(a => ({key:a.key, name:a.name, suffix:a.telegramId.slice(-4), linkedAt:a.linkedAt})),
     full: accounts.length >= MAX_BOT_ACCOUNTS,
+    groups: (settings.groups ?? []).map(g => ({key:g.key, title:g.title, state:g.state, admin:!!g.admin, left:!!g.left})),
   };
 }
 
@@ -101,6 +103,8 @@ export function authorizeCommand(me: string, current: Settings["value"], cmd: Co
     throw new BotSetupError("Подключено "+MAX_BOT_ACCOUNTS+" аккаунтов. Отключите лишний, чтобы добавить новый.");
   if (cmd.op === "unlink" && !linkedAccounts(current).some(a => a.key === cmd.account))
     throw new BotSetupError("Этот аккаунт уже отключён. Обновите состояние бота.");
+  if (cmd.op === "group" && !current.groups?.some(g => g.key === cmd.group))
+    throw new BotSetupError("Группа не найдена. Обновите состояние бота.");
 }
 
 export function pairing(me: string, bot: {botId:string;botUsername:string}, now = Date.now()) {
@@ -119,7 +123,7 @@ export async function configureBot(me:string, cmd:Command) {
   authorizeCommand(me, current.value, cmd);
   const token = cmd.op === "connect" ? cmd.token : current.secret.token;
   // Never hold a database lock while waiting for Telegram. A disconnect works offline.
-  const bot = cmd.op === "disconnect" || cmd.op === "unlink" ? null : await inspectBot(token ?? "",(await getSetting("telegram")).value.proxyUrl);
+  const bot = ["disconnect","unlink","group"].includes(cmd.op) ? null : await inspectBot(token ?? "",(await getSetting("telegram")).value.proxyUrl);
   return db.transaction(async tx => {
     await admin(me,tx);
     await lockBotSettings(tx);
@@ -134,6 +138,14 @@ export async function configureBot(me:string, cmd:Command) {
       await save(disabled,null);
       return {bot:botState(me,disabled)};
     }
+    if (cmd.op === "group") {
+      // Reading starts now. Messages sent before the owner's permission are not collected.
+      const groups = latest.value.groups!.map(g => g.key !== cmd.group ? g : cmd.read
+        ? {...g, state:"on" as const, since:g.state === "on" ? g.since : new Date().toISOString()} : {...g, state:"off" as const});
+      const value = {...latest.value, groups};
+      await tx.update(appSetting).set({value,updatedBy:me,updatedAt:new Date()}).where(eq(appSetting.key,"directorBot"));
+      return {bot:botState(me,value)};
+    }
     if (cmd.op === "unlink") {
       // The other accounts keep their revision, chats and update position. authorize() reads this list for every message.
       const value = {...latest.value, accounts:linkedAccounts(latest.value).filter(a => a.key !== cmd.account),
@@ -146,7 +158,8 @@ export async function configureBot(me:string, cmd:Command) {
     const fresh = pairing(me,bot), code = fresh.code;
     // Adding an account must not interrupt the linked ones, so the running connection keeps its revision.
     const value = cmd.op === "renew" && linkedAccounts(latest.value).length
-      ? {...latest.value, pairingExpiresAt:fresh.value.pairingExpiresAt} : fresh.value;
+      ? {...latest.value, pairingExpiresAt:fresh.value.pairingExpiresAt}
+      : cmd.op === "renew" ? {...fresh.value, groups:latest.value.groups} : fresh.value;
     await save(value,encryptSecret(JSON.stringify({token,pairingCode:code})));
     // Exactly one issuance. GET never returns an existing pairing code.
     return {bot:botState(me,value),code};

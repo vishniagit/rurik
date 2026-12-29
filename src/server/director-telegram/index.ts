@@ -6,6 +6,7 @@ import { handle } from "@/server/director/service";
 import { authorize,begin,connect,finish,heartbeat,linkBot,positionOf,readCursor,type Connection,type Position } from "./session";
 import { BotUnavailable,privateEvent,telegram,type Telegram,type Reply } from "./transport";
 import { dialog, welcome } from "./dialog";
+import { groupUpdate, sortGroups } from "./groups";
 
 const host=globalThis as typeof globalThis & {rurikDirectorBot?:AbortController};
 
@@ -23,7 +24,10 @@ export async function pollOnce(c:Connection,api:Telegram,signal:AbortSignal){
     let reply:Reply|undefined;
     let error:string|undefined;
     try{
-      if(!event)continue;
+      if(!event){
+        await groupUpdate(c,update);
+        continue;
+      }
       const code=event.text?.trim().match(/^\/start\s+([A-Za-z0-9_-]{20,64})$/)?.[1];
       if(code){
         if(!await linkBot(c,code,event.userId,event.name))continue;
@@ -91,8 +95,20 @@ export function startDirectorBot(){
     }
   }
   schedule(3000);
+  // Sorting waits for a model, so it must not hold up private messages.
+  let sorter:ReturnType<typeof setTimeout>;
+  const later=()=>{if(!signal.aborted)sorter=setTimeout(()=>void sort(),20000).unref();};
+  async function sort(){
+    try{
+      const c=ready ? await connect() : null;
+      if(c)await sortGroups(c,telegram(c.token,c.proxyUrl,signal),signal);
+    } catch { console.warn("Telegram: не удалось проверить сообщения групп."); }
+    later();
+  }
+  later();
   return ()=>{
     clearTimeout(timer);
+    clearTimeout(sorter);
     controller.abort();
     if(host.rurikDirectorBot===controller)delete host.rurikDirectorBot;
   };

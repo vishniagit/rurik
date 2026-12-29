@@ -7,7 +7,7 @@ import "./telegram-settings.css";
 
 type Status = ReturnType<typeof botState>;
 type Result = {bot?: Status; code?:string; verified?:boolean; error?:string};
-type Action = "connect" | "renew" | "test" | "unlink" | "disconnect";
+type Action = "connect" | "renew" | "test" | "unlink" | "group" | "disconnect";
 
 export function TelegramSettings() {
   const [status,setStatus] = useState<Status>();
@@ -20,7 +20,7 @@ export function TelegramSettings() {
   const [leaving,setLeaving] = useState<string>();
   const sequence = useRef(0);
   const revision = status?.revision ?? null;
-  const load = useCallback(async (op?:Action, detail?:{token?:string; account?:string}) => {
+  const load = useCallback(async (op?:Action, detail?:{token?:string; account?:string; group?:string; read?:boolean}) => {
     const request = ++sequence.current;
     if (op) {
       setBusy(op);
@@ -123,6 +123,21 @@ export function TelegramSettings() {
             </li>;
           })}
         </ul>}
+        {mine.groups.length>0 && <>
+          <b>Группы</b>
+          <ul className="dh-tg-accounts" aria-label="Группы Telegram">
+            {mine.groups.map(g=><li key={g.key}>
+              <span>{g.title}</span>
+              <button disabled={!!busy} className={g.state==="on"?"dh-tg-remove":undefined}
+                aria-label={(g.state==="on"?"Не читать группу ":"Читать группу ")+g.title}
+                onClick={()=>void load("group",{group:g.key,read:g.state!=="on"})}>{g.state==="on"?"Не читать":"Читать группу"}</button>
+              <p>{g.left ? "Бота удалили из этой группы." : g.state!=="on" ? "Сообщения не сохраняются." :
+                "Новые сообщения сохраняются и раскладываются по проектам. Задачи создаются без подтверждения."}
+                {!g.left && !g.admin && " Чтобы бот видел все сообщения, назначьте его администратором группы."}</p>
+            </li>)}
+          </ul>
+          <small>Предупредите участников: переписка сохраняется в кабинете, а её текст обрабатывает Codex (OpenAI). Участники группы не получают доступ к кабинету.</small>
+        </>}
         {invite && <>
           <p>Откройте ссылку в нужном аккаунте Telegram и нажмите «Запустить». Она сработает один раз. Тот, кто её откроет, увидит ваши проекты и задачи.</p>
           <a className="dh-primary" target="_blank" rel="noreferrer" href={invite.url}>Открыть в Telegram<ArrowUpRight/></a>

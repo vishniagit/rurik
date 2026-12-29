@@ -23,7 +23,7 @@ describe("Директор в Telegram",()=>{
       const bot=telegram("testing",undefined,new AbortController().signal);
       const host=mock.get("https://api.telegram.org");
       host.intercept({path:"/bottesting/getUpdates",method:"POST",
-        body:JSON.stringify({offset:15,timeout:15,limit:10,allowed_updates:["message","callback_query"]})})
+        body:JSON.stringify({offset:15,timeout:15,limit:10,allowed_updates:["message","edited_message","callback_query","my_chat_member"]})})
         .reply(200,{ok:true,result:[{update_id:15,message}]});
       expect((await bot.updates(15))[0].update_id).toBe(15);
       host.intercept({path:"/bottesting/sendMessage",method:"POST",body:(s:string)=>{

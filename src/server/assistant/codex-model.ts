@@ -41,6 +41,13 @@ const schemas = {
   full: object({ answer: text, items }),
   answer: object({ answer: text }),
   classify: object({ items }),
+  group: object({
+    messages: { type: "array", items: object({ n: { type: "integer" }, project: optional }) },
+    items: { type: "array", items: object({
+      n: { type: "integer" }, kind: { type: "string", enum: ["task", "decision", "agreement", "fact", "constraint", "idea", "question"] },
+      title: text, project: optional, assignee: optional, date: optional, time: optional,
+    }) },
+  }),
 };
 
 function run(dir: string, input: string, signal: AbortSignal) {
