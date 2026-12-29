@@ -30,6 +30,7 @@ export type Source = {
   version: number;
   line?: number;
   task?: boolean;
+  projectName?: boolean;
 };
 export type Card = {
   id: string;

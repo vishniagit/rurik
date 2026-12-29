@@ -33,6 +33,7 @@ import { dayKey } from "@/app/m/dates";
 import { type Entry, type View, type Source, type Turn, shortDate } from "@/lib/director/types";
 import { parse } from "@/lib/director/plan";
 import { projectForName, projectIntent } from "@/lib/director/project-intent";
+import { quickReply } from "@/lib/director/quick-reply";
 import {
   Composer,
   Modal,
@@ -165,6 +166,7 @@ function Bubble({ h, t, show }: { h: HistoryActions; t: Turn; show: (entry: Entr
     : intent?.name ? projectForName(v.projects, intent.name, v.me) : undefined;
   const [save, setSave] = useState(false);
   function source(s: Source, n: number) {
+    if (s.projectName) return null;
     const m = v.records.find((r) => r.id === s.id),
       task = v.tasks.find((t) => t.id === s.id);
     return m ? (
@@ -301,7 +303,8 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
   }), [v, write, change, canSpeak, playing, phase, stopSound, speak, busy, freshTurn, suggestProject]);
   const deferred = useDeferredValue(controller.text);
   const preview = useMemo(() =>
-    v && deferred.trim() && deferred.length <= 80000 && (controller.doc || !projectIntent(deferred))
+    v && deferred.trim() && deferred.length <= 80000 &&
+    (controller.doc || (!projectIntent(deferred) && !quickReply(deferred, v, new Date())))
       ? parse(deferred, v, v.items, v.counter, "preview", new Date())
           .items.filter((i) => i.source === "preview")
           .slice(0, 200)

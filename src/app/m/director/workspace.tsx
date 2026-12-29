@@ -43,8 +43,9 @@ export function Services({h,close}:{h:Ready;close:()=>void}){
   return <Modal title={h.view.tasksOnly?"ИИ, голос и Telegram":"ИИ и голос"} close={close}>
     <p>{info?.standalone?"Автономная база на этом компьютере. Задачи не передаются в основную установку.":"Состояние сервисов этого кабинета"}</p>
     {h.view.tasksOnly && <TelegramSettings/>}
-    <section className="dh-service"><Sparkles/><div><b>Локальная модель</b>
+    <section className="dh-service"><Sparkles/><div><b>Модель для ответов</b>
       <p>{info?.model|| (h.checking?"Проверяю соединение…":!info?"Нет ответа от сервера.":info.enabled?"Модель не ответила. Доступны команды, поиск по материалам и задачи.":"Включён разбор по правилам. Модель отключена.")}</p>
+      <p>План дня, время и текущий проект можно узнать без ожидания ИИ.</p>
       {info?.enabled&&<ModelTest refresh={h.checkServices}/>}</div></section>
     <section className="dh-service"><Mic/><div><b>Распознавание речи</b>
       <p>{!h.secure?"Откройте кабинет через HTTPS или на этом компьютере.":h.serverSpeech?"Речь распознаёт Whisper на сервере.":h.pack==="available"?"Русская речь распознаётся на устройстве.":h.pack==="downloading"?"Загружается русский язык.":"Для диктовки нужен Whisper или русский язык распознавания в браузере."}</p>

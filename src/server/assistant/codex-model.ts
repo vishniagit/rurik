@@ -36,7 +36,12 @@ const item = {
 };
 const object = (properties: Record<string, unknown>) =>
   ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
-const outputSchema = object({ answer: text, items: { type: "array", items: object(item) } });
+const items = { type: "array", items: object(item) };
+const schemas = {
+  full: object({ answer: text, items }),
+  answer: object({ answer: text }),
+  classify: object({ items }),
+};
 
 function run(dir: string, input: string, signal: AbortSignal) {
   return new Promise<string>((resolve, reject) => {
@@ -60,21 +65,46 @@ function run(dir: string, input: string, signal: AbortSignal) {
 }
 
 let active = 0;
+const waiting = new Set<() => void>();
+// A two-project comparison can occupy both slots. Allow a short, bounded
+// handoff to the next question without spawning more provider processes.
+async function acquire(timeout: number) {
+  if (active < 2) {
+    active++;
+    return;
+  }
+  if (waiting.size >= 2) throw new CodexError("Codex занят. Повторите запрос через минуту.");
+  await new Promise<void>((resolve, reject) => {
+    const ready = () => { clearTimeout(timer); resolve(); };
+    const timer = setTimeout(() => {
+      waiting.delete(ready);
+      reject(new CodexError("Codex занят. Повторите запрос через минуту."));
+    }, Math.min(timeout, 10000));
+    waiting.add(ready);
+  });
+}
+function release() {
+  const first = waiting.values().next().value;
+  if (!first) { active--; return; }
+  waiting.delete(first);
+  first();
+}
 /** Phones, passports, cards and СНИЛС are masked before the text leaves the server. */
-export async function codexChat(prompt: string, payload: string, timeout = 45000): Promise<unknown> {
+export async function codexChat(prompt: string, payload: string, timeout = 45000, mode: keyof typeof schemas = "full"): Promise<unknown> {
   if (!codexEnabled()) throw new CodexError("Codex отключён.");
-  if (active >= 2) throw new CodexError("Codex занят. Повторите запрос через минуту.");
-  active++;
+  const signal = AbortSignal.timeout(timeout);
+  await acquire(timeout);
   let dir = "";
   try {
     dir = await mkdtemp(path.join(tmpdir(), "rurik-codex-"));
-    await writeFile(path.join(dir, "schema.json"), JSON.stringify(outputSchema));
+    await writeFile(path.join(dir, "schema.json"), JSON.stringify(schemas[mode]));
     const masker = createMasker();
-    const out = await run(dir, prompt + "\n\nЗапрос в JSON:\n" + masker.mask(payload), AbortSignal.timeout(timeout));
+    if (signal.aborted) throw new CodexError("Codex не ответил вовремя.");
+    const out = await run(dir, prompt + "\n\nЗапрос в JSON:\n" + masker.mask(payload), signal);
     try { return unmaskDeep(JSON.parse(out), masker); }
     catch { throw new CodexError("Codex вернул ответ в неверном формате."); }
   } finally {
-    active--;
+    release();
     if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
@@ -82,8 +112,8 @@ export async function codexChat(prompt: string, payload: string, timeout = 45000
 export async function testCodex() {
   const start = Date.now();
   const result = await codexChat(
-    "Верни JSON с полями answer и items. В answer укажи только название предмета, items пустой.",
-    JSON.stringify({ input: "На столе лежит карандаш. Какой предмет лежит на столе?" }), 30000,
+    "В поле answer верни только название предмета.",
+    JSON.stringify({ input: "На столе лежит карандаш. Какой предмет лежит на столе?" }), 30000, "answer",
   ) as { answer?: unknown };
   if (typeof result?.answer !== "string" || !/^карандаш[.!]?$/i.test(result.answer.trim()))
     throw new CodexError("Codex ответил, но не выполнил проверочный запрос.");

@@ -200,8 +200,45 @@ export async function verifyResponsiveness(ctx, director) {
     await page.getByRole("button",{name:"Закрыть",exact:true}).click();
     await page.getByRole("button",{name:"Указать название проекта",exact:true}).click();
     assert.equal(await page.locator('dialog input[name="name"]').inputValue(), "");
+    await page.getByRole("button",{name:"Закрыть",exact:true}).click();
     assert.deepEqual(errors, []);
     console.log("Project creation, existing items, lost reply, duplicate, project navigation, voice and motion OK");
+
+    // The local fixture has no model. Short conversational questions still
+    // receive a real answer and leave the outstanding review unchanged.
+    const simple = "Ты на связи?";
+    await input.fill(simple);
+    const quickRequest = await intercept("say", () => send.click());
+    const quickResponse = await quickRequest.fetch({ timeout });
+    const quick = await quickResponse.json();
+    assert.equal(quick.turns.at(-1).answer, "Я на связи. Сообщение получил.");
+    assert.deepEqual(quick.items, unnamed.items);
+    assert.equal(quick.counter, unnamed.counter);
+    assert.equal(quick.projectId, unnamed.projectId);
+    assert.deepEqual(quick.results, unnamed.results);
+    await quickRequest.fulfill({ response: quickResponse });
+    await received(simple);
+    const repeatFast = await post(quickRequest.request().postDataJSON());
+    assert.equal(repeatFast.turns.length, quick.turns.length);
+    assert.equal(repeatFast.revision, quick.revision);
+    const draftFast = await post({requestId:requestId(),chatId:quick.chatId,revision:quick.revision,
+      cmd:{op:"draft",text:"Черновик, который не надо заменять"}});
+    const restore = await say(draftFast, "Какой проект открыт?", true);
+    assert.equal(restore.input, draftFast.input);
+    assert.match(restore.turns.at(-1).answer, /Открыт проект «Проект 1»/);
+    assert.deepEqual(restore.items, quick.items);
+    console.log("Fast answers, idempotent retry, voice draft, retained project and open items OK");
+    const general = await post({requestId:requestId(),cmd:{op:"open", projectId:null}});
+    const listed = await say(general, "Какие у меня проекты?");
+    const listing = listed.turns.at(-1);
+    assert.ok(listing.sources.some(s=>s.projectName && s.id === created[0].id));
+    assert.ok(listing.answer.includes("Тестовый"));
+    await post({requestId:requestId(),cmd:{op:"project",value:{...created[0],archived:true}}});
+    const archived = await post({requestId:requestId(),cmd:{op:"open", chatId:general.chatId}});
+    const invalidated = archived.turns.find(t=>t.id===listing.id);
+    assert.ok(!invalidated.answer.includes("Тестовый"));
+    assert.deepEqual(invalidated.sources, []);
+    console.log("Archived project names removed from historical fast replies OK");
   } finally {
     await page.close();
   }

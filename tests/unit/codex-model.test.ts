@@ -1,11 +1,13 @@
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const spawn = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", async (load) => ({ ...(await load<object>()), spawn }));
 import { codexChat, codexEnabled } from "@/server/assistant/codex-model";
-import { reply } from "@/server/director/reply";
-import type { Context } from "@/lib/director/types";
+import { canRefine, model, reply } from "@/server/director/reply";
+import { parse } from "@/lib/director/plan";
+import type { Context, Entry, Project } from "@/lib/director/types";
 
 const ctx: Context = {
   me: "me", people: [], projects: [], projectId: null, topic: null, tasks: [], records: [],
@@ -65,4 +67,62 @@ it("отвечает на общий вопрос в пустом кабинет
 it("сообщает об отказе Codex вместо выдуманного ответа", async () => {
   answers(() => "", 1);
   expect((await reply("Как провести планёрку?", ctx, undefined)).answer).toContain("Codex не ответил");
+});
+
+it("не просит классификацию в ответе и не просит сочинять ответ при уточнении заметок", async () => {
+  const outputs: string[][] = [];
+  answers(input => {
+    const args = spawn.mock.calls.at(-1)![1] as string[];
+    const file = args[args.indexOf("--output-schema") + 1];
+    outputs.push(JSON.parse(readFileSync(file, "utf8")).required);
+    return input.includes("уточнения заметок") ? '{"items":[]}' : '{"answer":"Короткий ответ"}';
+  });
+  const answer = await reply("Что такое KPI?", ctx, undefined);
+  expect(answer.answer).toContain("Короткий ответ");
+  expect(sent).not.toContain("draft");
+  const card = parse("Конференция партнёров", ctx, [], 0, "q", new Date()).items[0];
+  expect(canRefine(card)).toBe(true);
+  expect(canRefine({ ...card, manual: true })).toBe(false);
+  expect(canRefine({ ...card, quote: "Только запиши эту мысль" })).toBe(false);
+  expect(canRefine({ ...card, kind: "task" })).toBe(false);
+  expect(await model(card.quote, "", ctx, [card])).toEqual({ answer:"", items:[] });
+  expect(outputs).toEqual([["answer"],["items"]]);
+});
+
+it("выполняет две независимые части ответа параллельно, не смешивает материалы и порядок", async () => {
+  const projects = ["Альфа","Омега"].map(name => ({
+    id:name, name, createdBy:ctx.me, aliases:[], archived:false, members:{},
+    clientId:null, dealId:null, goal:"",
+  } satisfies Project));
+  const records = projects.map(({name},i) => ({
+    id:"doc"+i, title:"Справка", version:1, status:"confirmed", kind:"text",
+    body:"Материал "+name, projectId:name,
+  } as Entry));
+  const starts: { payload: string; finish: () => void }[] = [];
+  spawn.mockImplementation(() => {
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), kill:vi.fn() });
+    let payload = "";
+    child.stdin.on("data", part => { payload += part; }).on("end", () => {
+      starts.push({payload, finish() {
+        child.stdout.end(JSON.stringify({answer:payload.includes("Материал Альфа") ? "Первый" : "Второй"}));
+        child.emit("close", 0);
+      }});
+    });
+    return child;
+  });
+  const result = reply("Найди сведения по проектам", { ...ctx, projectId:"Альфа", projects, records }, undefined);
+  await vi.waitFor(() => expect(starts).toHaveLength(2));
+  for (const {payload} of starts) {
+    expect(payload.includes("Материал Альфа")).not.toBe(payload.includes("Материал Омега"));
+  }
+  const third = codexChat("Проверка", "Короткий вопрос", 2000, "answer");
+  expect(spawn).toHaveBeenCalledTimes(2);
+  starts.find(x => x.payload.includes("Материал Омега"))!.finish();
+  await vi.waitFor(() => expect(starts).toHaveLength(3));
+  starts.find(x => x.payload.includes("Материал Альфа"))!.finish();
+  starts[2].finish();
+  await third;
+  const completed = await result;
+  expect(completed.answer).toMatch(/Первый[\s\S]+Второй/);
+  expect(completed.sources.map(s=>s.id)).toEqual(["doc0","doc1"]);
 });

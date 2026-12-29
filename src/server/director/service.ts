@@ -27,10 +27,11 @@ import {
   type View,
 } from "@/lib/director/types";
 import { projectForName, projectIntent } from "@/lib/director/project-intent";
+import { quickReply } from "@/lib/director/quick-reply";
 import { parse, amend, counts, eligible, validate, selectedNumbers } from "@/lib/director/plan";
 import { state, admin, allowed, access, check, context, live, type Actor, type Tx } from "./access";
 import { batch, changeMemory, deliver, saveWork } from "./apply";
-import { model, refine, reply } from "./reply";
+import { canRefine, model, refine, reply } from "./reply";
 import { queueExtract } from "./files";
 import { redis } from "@/lib/redis";
 import { agendaRequest } from "./brief";
@@ -191,6 +192,19 @@ export async function handle(actor: Actor, input: RequestData, compactDraft = fa
           .returning()
       )[0];
     if (cmd.op !== "say") return { t };
+    const finishHere = async (answer: string, sources: Source[] = []) => {
+      await tx.update(chat).set({
+        name: row.name === "Новая беседа" ? cmd.text.trim().slice(0, 55) : row.name,
+        input: cmd.voice ? row.input : "", revision: row.revision + 1,
+      }).where(eq(chat.id, row.id));
+      await tx.update(turn).set({ answer, sources, spoken: answer.slice(0, 250), finished: true }).where(eq(turn.id, t.id));
+      return null;
+    };
+    if (!cmd.document) {
+      const refs: Source[] = [];
+      const fast = quickReply(cmd.text, { me, projects, projectId: row.projectId }, t.createdAt, refs);
+      if (fast) return finishHere(fast, refs);
+    }
     // Only the user's own explicit request can create a project. No model or
     // document text is involved. locked() serializes requests by this owner.
     const intent = !cmd.document && projectIntent(cmd.text);
@@ -219,12 +233,7 @@ export async function handle(actor: Actor, input: RequestData, compactDraft = fa
           createdBy: me, itemId: crypto.randomUUID(), turnId: t.id, sourceId: t.id, projectId, action: "project",
         });
       }
-      await tx.update(chat).set({
-        name: row.name === "Новая беседа" ? cmd.text.trim().slice(0, 55) : row.name,
-        input: cmd.voice ? row.input : "", revision: row.revision + 1,
-      }).where(eq(chat.id, row.id));
-      await tx.update(turn).set({ answer, spoken: answer, finished: true }).where(eq(turn.id, t.id));
-      return null;
+      return finishHere(answer);
     }
     const c = await context(tx, me, projects, row.projectId, row.topic);
     if (cmd.document) {
@@ -233,8 +242,12 @@ export async function handle(actor: Actor, input: RequestData, compactDraft = fa
       );
       check(c.document);
     }
-    const [last] = await tx
-      .select()
+    const current = row.items
+      .filter((i) => !i.projectId || projects.some((p) => p.id === i.projectId))
+      .filter((i) => !i.dependencies || i.dependencies.every((s) => live(s, c)));
+    const plan = parse(query, c, current, row.counter, t.id, t.createdAt);
+    const [last] = !plan.questions.length ? [] : await tx
+      .select({ query: turn.query, answer: turn.answer, sources: turn.sources })
       .from(turn)
       .where(and(eq(turn.chatId, row.id), eq(turn.finished, true), inArray(turn.op, ["say"]), isNull(turn.deletedAt)))
       .orderBy(desc(turn.createdAt))
@@ -244,12 +257,8 @@ export async function handle(actor: Actor, input: RequestData, compactDraft = fa
       (!row.projectId || !agendaRequest(last.query))
         ? last
         : undefined;
-    const current = row.items
-      .filter((i) => !i.projectId || projects.some((p) => p.id === i.projectId))
-      .filter((i) => !i.dependencies || i.dependencies.every((s) => live(s, c)));
-    const plan = parse(query, c, current, row.counter, t.id, t.createdAt);
     // Reanalysing a submitted thought must respect completed items even after a manual edit.
-    const committed = await tx
+    const committed = !plan.items.some(i => i.source === t.id) ? [] : await tx
       .select({ id: receipt.itemId, snapshot: turn.snapshot })
       .from(receipt)
       .innerJoin(turn, eq(receipt.sourceId, turn.id))
@@ -367,7 +376,7 @@ export async function handle(actor: Actor, input: RequestData, compactDraft = fa
       const result = await reply(plan.questions.join(" "), initial, prev, t.createdAt);
       response = result.answer;
       sources = result.sources;
-    } else if (fresh.some((i) => i.kind === "note") && cmd.text.length < 5000) {
+    } else if (fresh.some(canRefine) && cmd.text.length < 5000) {
       const suggestion = await model(cmd.text, "", initial, fresh);
       const revised = refine(fresh, suggestion, initial);
       plan.items = plan.items.map((i) => revised.find((n) => n.id === i.id) ?? i);
@@ -380,7 +389,7 @@ export async function handle(actor: Actor, input: RequestData, compactDraft = fa
     if (prior?.finished) return;
     const projectId = row.projectId,
       base = { createdBy: me, projectId, sourceId: t.id };
-    const c = await context(tx, me, projects, projectId, row.topic);
+    const c = await context(tx, me, projects, projectId, row.topic, "check");
     check(
       sources.every((s) => live(s, c)),
       "Источники изменились. Повторите запрос.",
