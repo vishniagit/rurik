@@ -1,6 +1,7 @@
 import { operationId } from "@/lib/director/id";
+import { specialistRequest, type AgentMode } from "./agents";
 import { parseTaskText } from "@/lib/ru-date";
-import { type Card, type Context, type Kind, type Project, writable, shortDate, labels } from "./types";
+import { type Card, type Command, type Context, type Kind, type Project, writable, shortDate, labels } from "./types";
 const norm = (s: string) =>
   s
     .toLowerCase()
@@ -153,6 +154,7 @@ function route(q: string, c: Context, kind: Kind, person: string | null, topic: 
     if (options.length > 1) return ambiguous(options);
   }
   if (/(?:еще мысль|общая идея)/.test(s)) return result(null, "Отдельная мысль");
+  if (kind === "task" && c.projectId && /^поставь мне задачу(?: |$)/u.test(s)) return result(c.projectId, "Открытый проект");
   if (topic && kind !== "idea") return result(topic, "Продолжение темы");
   if (c.projectId) return result(c.projectId, "Открытый проект");
   const keys = words(q).filter((w) => w.length >= 4 && !/задач|постав|провер|созда|завтр/.test(w));
@@ -173,7 +175,8 @@ function route(q: string, c: Context, kind: Kind, person: string | null, topic: 
 }
 export function validate(i: Card, c: Context): Card {
   const missing: string[] = i.missing.filter((m) => m === "Проект" || m === "Предмет" || m === "Уточните действие");
-  if (!i.title.trim() || i.title.length > (i.kind === "task" ? 300 : 12000)) missing.push("Формулировка");
+  if (!i.title.trim() || i.title.length > (i.kind === "task" ? 300 : 12000) ||
+      (i.kind === "task" && /^(?:задачу|задачи|мне)$/u.test(norm(i.title)))) missing.push("Формулировка");
   if (i.projectId && !c.projects.some((p) => p.id === i.projectId && writable(p, c.me)))
     missing.push("Нет права записи");
   if (i.personal && i.projectId) missing.push("Личная запись без проекта");
@@ -225,6 +228,16 @@ export const eligible = (i: Card, c: Context) =>
   !i.personal &&
   (!c.projectId || i.projectId === c.projectId) &&
   !i.target;
+
+/** Automatic mode can only commit a single, complete command. A fragment
+ * extracted from a question, pasted text or a compound request needs review. */
+export function automaticTask(cmd: Extract<Command, { op: "say" }>, fresh: Card[], c: Context) {
+  if (cmd.voice || cmd.agent === "editor" || fresh.length !== 1 || fresh[0].quote !== cmd.text.trim()) return;
+  if (/не (?:создавай|ставь)|только запиши|пока просто запиши (?:всё|все)|без задач/i.test(cmd.text)) return;
+  if (/(?:,|\s(?:и|а|затем|ещ[её]))\s+(?:поставь|поручи|создай|назначь|добавь|напомни|запиши|запомни|составь|покажи|расскажи)(?:\s|$)/iu.test(cmd.text)) return;
+  if (eligible(fresh[0], c)) return fresh[0].id;
+}
+
 // Preserve the reported amount and date in the memory text. A day without
 // a month is not a deadline and must not be completed by the model.
 function expenseFact(quote: string) {
@@ -237,11 +250,20 @@ function expenseFact(quote: string) {
   if (!paid && !(body !== quote && /(?:^| )расходы?(?: |$)/u.test(s))) return;
   return cap(body);
 }
-export function parse(text: string, c: Context, original: Card[], count: number, source: string, now: Date) {
+export function parse(text: string, c: Context, original: Card[], count: number, source: string, now: Date, agent: AgentMode = "assistant") {
   let items = original.map((i) => ({ ...i })),
     topic = c.topic || c.projectId;
   const questions: string[] = [],
     changes: string[] = [];
+  if (specialistRequest(text, agent)) {
+    // A planning or analysis request may end with a separate, explicit task.
+    // Never split an editing brief or interpret arbitrary prose as an action.
+    const mixed = agent !== "editor" &&
+      /^((?:составь план|спланируй|проанализируй|оцени|расставь приоритеты) [^.!?;:«“„"\r\n]+)[.!?;]\s+((?:поставь|создай|добавь|запланируй) (?:мне задачу|задачу мне) [^.!?;«“„"\r\n]+[.!]?)$/iu.exec(text.trim());
+    if (!mixed) return { items, counter: count, questions: [text.trim()], changes, topic };
+    questions.push(mixed[1]);
+    text = mixed[2];
+  }
   let previous = "",
     lastAction = "";
   // Keep quoted speech in one fragment, even when it contains a full stop or several commands.
@@ -366,6 +388,10 @@ export function parse(text: string, c: Context, original: Card[], count: number,
       kind = "task";
     if (!/[«“„"]|сказал|цитат|по словам/i.test(quote) && /^(?:исправь|забудь)(?: |$)|отменили.*утвердили/.test(s))
       kind = s.startsWith("забудь") ? "forget" : "replace";
+    if (agent !== "assistant" && kind === "note" && !/(?:з?апиши|запомни|сохрани|зафиксируй|заметк|личн|в общие|только|не ставь|не создавай)/u.test(s)) {
+      questions.push(quote);
+      continue;
+    }
     const assignee = kind === "task" && delegate ? (names.length === 1 ? names[0].id : null) : c.me;
     const r = route(q, c, kind, assignee, topic);
     if (r.projectId && !r.missing.length) topic = r.projectId;

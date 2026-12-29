@@ -4,7 +4,6 @@ import { operationId } from "@/lib/director/id";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
-  Archive,
   AudioLines,
   BookOpen,
   CalendarDays,
@@ -21,7 +20,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Settings2,
   Sparkles,
   Square,
   Radio,
@@ -34,7 +32,8 @@ import { ReviewAccess } from "./review-access";
 import { ProjectReview } from "./project-review";
 import { type Plan } from "@/app/(app)/day/dialog";
 import { dayKey } from "@/app/m/dates";
-import { type Card, type Entry, type View, type Source, type Turn, labels, shortDate, writable } from "@/lib/director/types";
+import { type Card, type Entry, type Source, type Turn, labels, shortDate, writable } from "@/lib/director/types";
+import { AGENTS, type AgentMode } from "@/lib/director/agents";
 import { parse } from "@/lib/director/plan";
 import { projectForName, projectIntent } from "@/lib/director/project-intent";
 import { quickReply } from "@/lib/director/quick-reply";
@@ -51,8 +50,12 @@ import {
   projectName,
   taskLink,
 } from "./panels";
-import { useChat } from "./use-chat";
+import { taskLead, useChat } from "./use-chat";
+import { TaskBoard } from "./task-board";
+import { AgentControl, AgentPicker, ConversationList, ProjectPicker, ProjectSummary } from "./project-tools";
 import "./director.css";
+import "./studio.css";
+import "./project-tools.css";
 const Topics = dynamic(() => import("./topics").then((m) => m.Topics), {
   loading: () => <div className="dh-activity" role="status">Открываю поиск…</div>,
 });
@@ -79,51 +82,6 @@ const date = (s: string) =>
     hour: "2-digit",
     minute: "2-digit",
   });
-function TaskPane({ v }: { v: View }) {
-  const [filter, setFilter] = useState(0);
-  const [query, setQuery] = useState("");
-  const pool=v.tasks.filter(t=>v.projectId ? t.projectId===v.projectId : t.reviewer===v.me);
-  const matches=(t:View["tasks"][number], n:number)=>[true,t.assignee===v.me,t.reviewer===v.me,t.overdue,t.status==="review"][n];
-  const tasks = pool.filter(t=>matches(t,filter) &&
-    [t.title,v.people.find(p=>p.id===t.assignee)?.name,projectName(v,t.projectId)].join(" ").toLowerCase().includes(query.trim().toLowerCase()))
-    .sort((a,b)=>Number(b.status==="review")-Number(a.status==="review") || Number(b.overdue)-Number(a.overdue) || (a.date||"z").localeCompare(b.date||"z"));
-  return (
-    <section className="dh-pane dh-tasks">
-      <header><h2>{v.projectId?"Задачи проекта":"Мои поручения"} · {tasks.length}</h2><a href="/m/tasks">Все задачи</a></header>
-      <input type="search" value={query} onChange={e=>setQuery(e.target.value)} aria-label="Поиск по задачам" placeholder="Задача, проект или исполнитель"/>
-      <div className="dh-actions">
-        {["Все", "Мои", "Я поручил", "Просрочены", "На проверке"].map((x, i) => (
-          (!v.projectId&&(i===1||i===2))?null:<button key={x} aria-pressed={i === filter} onClick={() => setFilter(i)}>
-            {x} · {pool.filter(t=>matches(t,i)).length}
-          </button>
-        ))}
-      </div>
-      {tasks.map((t) => (
-        <article key={t.id}>
-          <small>
-            {t.personal ? "Личное" : projectName(v, t.projectId)} · {v.people.find((a) => a.id === t.assignee)?.name}
-          </small>
-          <h3>
-            <a href={taskLink(v, t)}>{t.title}</a>
-          </h3>
-          <p className={t.overdue ? "dh-warn" : ""}>
-            {t.status === "review" ? "На проверке · " : t.overdue ? "Просрочено · " : ""}
-            {shortDate(t.date)} {t.time}
-          </p>
-          {t.source && <a href={"/m?source=" + t.source}>Исходная реплика</a>}
-          {v.records
-            .filter((r) => r.taskId === t.id)
-            .map((r) => (
-              <p key={r.id}>
-                <a href={"/m?record=" + r.id + "&chat=" + v.chatId}>Материал · {r.title}</a>
-              </p>
-            ))}
-        </article>
-      ))}
-      {!tasks.length && <p>{query?"По вашему запросу ничего не найдено.":v.projectId?"Добавьте задачу в чате этого проекта.":"Чтобы поручить задачу, напишите в чате имя сотрудника, действие и срок."}</p>}
-    </section>
-  );
-}
 function ReplyText({ text }: { text: string }) {
   const lines = text.split("\n"),
     from = lines.indexOf("Позиция · А · Б"),
@@ -167,17 +125,21 @@ function ChatRecord({ h, item }: { h: HistoryActions; item: Card }) {
   const elsewhere = !!here && !item.personal && item.projectId !== here.id;
   const destination = item.personal ? "Личное" : projectName(v, item.projectId);
   const needsEdit = item.missing.length > 0;
+  const task = item.kind === "task";
+  const assignee = item.assignee === v.me ? "Мне" : v.people.find(person => person.id === item.assignee)?.name;
+  const action = item.choice === "update" ? "Изменить задачу" : item.assignee === v.me ? "Создать задачу" : "Поручить задачу";
   return (
-    <section className="dh-chat-record" aria-label={"Запись № " + item.n}>
-      <div><BookOpen aria-hidden />{labels[item.kind]} · {destination}</div>
+    <section className={task ? "dh-chat-record dx-task-card" : "dh-chat-record"} aria-label={(task ? "Задача № " : "Запись № ") + item.n}>
+      <div>{task ? <ListChecks aria-hidden/> : <BookOpen aria-hidden />}{labels[item.kind]} · {destination}</div>
       <strong>{item.title}</strong>
+      {task && <p><CalendarDays aria-hidden/> {shortDate(item.date)} {item.time} · {assignee || "Выберите исполнителя"}</p>}
       {needsEdit && <small>Нужно уточнить — {item.missing.join(", ")}. Проверьте текст и место сохранения.</small>}
       {elsewhere && <small>Сейчас открыт другой проект. Проверьте, где сохранить запись.</small>}
       <div className="dh-record-actions">
         {!needsEdit && (
           <button type="button" className="dh-primary" disabled={h.busy}
             onClick={() => h.change({ op: "confirm", ids: [item.id] })}>
-            <Check aria-hidden />{elsewhere ? "Сохранить в «" + destination + "»" : "Подтвердить запись"}
+            <Check aria-hidden />{task ? action : elsewhere ? "Сохранить в «" + destination + "»" : "Подтвердить запись"}
           </button>
         )}
         {elsewhere && (
@@ -188,7 +150,7 @@ function ChatRecord({ h, item }: { h: HistoryActions; item: Card }) {
         )}
         <button type="button" className={needsEdit ? "dh-primary" : undefined} disabled={h.busy}
           onClick={() => h.editRecord(item.id)}>
-          <Pencil aria-hidden />{needsEdit ? "Уточнить запись" : "Изменить"}
+          <Pencil aria-hidden />{needsEdit ? task ? "Уточнить задачу" : "Уточнить запись" : "Изменить"}
         </button>
         <button type="button" disabled={h.busy} onClick={() => h.change({ op: "dismiss", ids: [item.id] })}>
           Убрать
@@ -197,15 +159,20 @@ function ChatRecord({ h, item }: { h: HistoryActions; item: Card }) {
     </section>
   );
 }
-function Bubble({ h, t, show }: { h: HistoryActions; t: Turn; show: (entry: Entry, line?: number) => void }) {
+function Bubble({ h, t, next, show }: { h: HistoryActions; t: Turn; next?: Turn; show: (entry: Entry, line?: number) => void }) {
   const v = h.view;
   const results = v.results.filter((r) => r.turnId === t.id);
   const pending = v.items.filter(item => item.source === t.id);
-  const record = pending.length === 1 && !["work", "task", "forget", "replace"].includes(pending[0].kind)
+  const record = pending.length === 1 && !pending[0].similar && !["work", "forget", "replace"].includes(pending[0].kind)
     ? pending[0] : undefined;
   const promptOnly = t.answer.startsWith("Подготовил разбор.") && !t.answer.includes("\n");
   const savedRecord = !pending.length && promptOnly && v.results.find(r => r.sourceId === t.id && r.recordId);
+  const savedTask = !pending.length && promptOnly && v.results.find(r => r.sourceId === t.id && r.taskId);
   const projectReceipt = results.find((r) => r.action === "project");
+  const receiptOnly = t.query === "Подтверждаю выбранные пункты" && results.length > 0;
+  const followedByReceipt = promptOnly && !pending.length && !results.length && !t.sources.length &&
+    next?.query === "Подтверждаю выбранные пункты" &&
+    v.results.some(r => r.sourceId === t.id && r.turnId === next.id);
   // An old conversation may contain a decision instead of a project. Offer
   // the existing form in that case, never replay a command while rendering.
   const intent = useMemo(() => projectIntent(t.query), [t.query]);
@@ -228,8 +195,8 @@ function Bubble({ h, t, show }: { h: HistoryActions; t: Turn; show: (entry: Entr
     ) : null;
   }
   return (
-    <div id={"turn-" + t.id} className="dh-turn" data-fresh={h.freshTurn === t.id || undefined}>
-      {t.query && (
+    <div id={"turn-" + t.id} className="dh-turn" data-confirmed={followedByReceipt || undefined} data-fresh={h.freshTurn === t.id || undefined}>
+      {t.query && !receiptOnly && (
         <div className="dh-you">
           <p>{t.query}</p>
           <button
@@ -243,7 +210,7 @@ function Bubble({ h, t, show }: { h: HistoryActions; t: Turn; show: (entry: Entr
           </button>
         </div>
       )}
-      <div className="dh-reply">
+      {!followedByReceipt && <div className="dh-reply">
         <header>
           <span className="dh-mark">
             <Sparkles />
@@ -253,7 +220,8 @@ function Bubble({ h, t, show }: { h: HistoryActions; t: Turn; show: (entry: Entr
         </header>
         {promptOnly && !pending.length ? (
           <p className="dh-record-done"><CircleCheck aria-hidden />
-            {savedRecord ? "Запись сохранена в памяти" + (savedRecord.projectId ? " · " + projectName(v, savedRecord.projectId) : "") : "Разбор завершён"}
+            {savedRecord ? "Запись сохранена в памяти" + (savedRecord.projectId ? " · " + projectName(v, savedRecord.projectId) : "") :
+              savedTask ? "Задача сохранена · " + projectName(v, savedTask.projectId) : "Разбор завершён"}
           </p>
         ) : !(record && promptOnly) && <ReplyText text={t.answer} />}
         {record && <ChatRecord h={h} item={record} />}
@@ -327,7 +295,7 @@ function Bubble({ h, t, show }: { h: HistoryActions; t: Turn; show: (entry: Entr
             <button disabled={h.busy} className="dh-primary">Сохранить в «{projectName(v, v.projectId)}»</button>
           </form>
         )}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -336,7 +304,16 @@ const Messages = memo(function Messages({ h, show }: {
   h: HistoryActions;
   show: (entry: Entry, line?: number) => void;
 }) {
-  return h.view.turns.map((t) => <Bubble h={h} t={t} key={t.id} show={show} />);
+  return h.view.turns.map((t, i, turns) => <Bubble h={h} t={t} next={turns[i+1]} key={t.id} show={show} />);
+}, (before, after) => {
+  // Only a draft acknowledgement reuses the turn array. It changes the revision
+  // and composer text only. Full responses always arrive as a new JSON view.
+  const a = before.h, b = after.h;
+  return before.show === after.show && a.view.turns === b.view.turns &&
+    a.phase === b.phase && a.busy === b.busy && a.playing === b.playing &&
+    a.freshTurn === b.freshTurn && a.canSpeak === b.canSpeak && a.speak === b.speak &&
+    a.write === b.write && a.change === b.change && a.stopSound === b.stopSound &&
+    a.editRecord === b.editRecord && a.suggestProject === b.suggestProject;
 });
 
 export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean }) {
@@ -359,10 +336,10 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
   const preview = useMemo(() =>
     v && deferred.trim() && deferred.length <= 80000 &&
     (controller.doc || (!projectIntent(deferred) && !quickReply(deferred, v, new Date())))
-      ? parse(deferred, v, v.items, v.counter, "preview", new Date())
+      ? parse(deferred, v, v.items, v.counter, "preview", new Date(), controller.agent)
           .items.filter((i) => i.source === "preview")
           .slice(0, 200)
-      : [], [deferred, v, controller.doc]);
+      : [], [deferred, v, controller.doc, controller.agent]);
   useEffect(()=>{
     if(!v)return;
     const key=(e:KeyboardEvent)=>{
@@ -429,14 +406,40 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
   const modelState=h.services?.model?"ИИ подключён":h.checking?"Проверка…":"Команды";
   const setSection=(n:number)=>{if(n!==tab)h.stop();setTab(n)};
   const day=plan.today===today?plan.today:today;
+  const compose = (value: string) => {
+    if (busy) return;
+    setSection(0);
+    if (value && !h.text.trim() && !h.doc) {
+      if (value === taskLead) h.selectAgent("assistant");
+      h.write(value);
+    }
+    requestAnimationFrame(() => {
+      const el = document.getElementById("director-input") as HTMLTextAreaElement | null;
+      el?.focus({ preventScroll: true });
+      if (el) el.setSelectionRange(el.value.length, el.value.length);
+    });
+  };
+  const voice = () => {
+    if (h.text.trim() || h.doc) { compose(""); return; }
+    if (!h.canListen) { setPopup("status"); return; }
+    if (busy || h.phase !== "off") return;
+    setSection(0);
+    h.selectAgent("assistant");
+    void h.toggle(false, true);
+  };
+  const pick = (mode: AgentMode) => {
+    h.selectAgent(mode);
+    compose("");
+  };
+  const count = v.tasks.filter(t => p ? t.projectId === p.id : t.assignee === v.me || t.reviewer === v.me).length;
   if (popup === "review-preview")
     return <div className="dr-preview"><ProjectReview onBack={() => setPopup("history")} /></div>;
   return (
     <section className="dh dh-root" data-portable={h.services?.standalone}>
       <Sidebar h={h} show={setPopup} select={project} chat={()=>setTab(0)} transcribe={transcribe}/>
       <header className="dh-top">
-        <button className="dh-project" onClick={() => setPopup("projects")}>
-          <span>{p?.name || "Общий чат"}</span>
+        <button className="dh-project" onClick={() => setPopup("projects")} aria-label={p?.name || "Общий чат"} title="Выбрать проект">
+          <span>{p?.name || "Общий чат"}<small>{p ? p.archived ? "Архив" : "Проект" : "Все проекты"} · Задачи {count}</small></span>
           <ChevronDown />
         </button>
         <button className="dh-status" aria-label={"ИИ и голос · "+modelState} data-on={!!h.services?.model} onClick={()=>setPopup("status")} title="Состояние ИИ и голоса">
@@ -460,7 +463,7 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
         {tabs.map(([name, Icon], n) => (
           <button key={n} aria-pressed={tab === n} onClick={() => setSection(n)}>
             <Icon />
-            {n===1?(p?"По проекту":"Поручения"):name}
+            {name}
           </button>
         ))}
         <button title="План на сегодня" aria-label="План дня" onClick={() => setPopup("day")}>
@@ -470,7 +473,7 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
       </div>
       {!h.online&&<div className="dh-error" role="status">Нет сети. Проверьте соединение перед отправкой.</div>}
       {(!h.error || h.pending === "say") && <Activity pending={h.pending} saved={h.saved} savingDraft={h.savingDraft}
-        stopping={h.stopping} stopped={h.stopped}
+        stopping={h.stopping} stopped={h.stopped} agent={h.agent}
         projectCommand={!!outgoing && !h.doc && !!projectIntent(outgoing)} />}
       {h.error && (
         <div className="dh-error" role="alert">
@@ -480,7 +483,7 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
           <button onClick={h.dismissError}>Закрыть</button>
         </div>
       )}
-      <div className="dh-main" data-tab={tab} data-review={v.items.length>0 || preview.length>0}>
+      <div className="dh-main" data-tab={tab} data-review={v.items.length>0 || !!h.text && preview.length>0}>
         <div className="dh-center">
           {tab === 0 ? (
             <>
@@ -488,7 +491,7 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
                 <header>
                   <button title="Выбрать беседу" onClick={() => setPopup("history")}>
                     <MessagesSquare />
-                    {v.chats.find((x) => x.id === v.chatId)?.name.replace(/^(.{30}).+/, "$1…")}
+                    <span>{v.chats.find((x) => x.id === v.chatId)?.name}</span>
                     <ChevronDown />
                   </button>
                   <button disabled={busy} onClick={() => h.change({ op: "new", id: operationId(), projectId: v.projectId })}>
@@ -496,7 +499,7 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
                     Новый чат
                   </button>
                 </header>
-                {!v.turns.length && !outgoing && <Overview h={h} today={day} show={setPopup} ask={prompt} openTasks={()=>setSection(1)}/>}
+                {!v.turns.length && !outgoing && <Overview h={h} today={day} show={setPopup} ask={prompt} openTasks={()=>setSection(1)} compose={compose} voice={voice} />}
                 <Messages h={history} show={show} />
                 {outgoing && <div className="dh-turn" data-pending="true" aria-busy="true">
                   <div className="dh-you"><p>{outgoing}</p></div>
@@ -504,21 +507,22 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
                 <div ref={bottom} />
               </div>
               <div className="dh-bottom">
+                {h.agent!=="assistant" && !h.text && !busy && h.phase==="off" &&
+                  <button className="dx-suggestion" onClick={()=>compose(AGENTS[h.agent].prompt)}><Sparkles/>{AGENTS[h.agent].prompt}</button>}
                 <div className="dh-options">
+                  <AgentControl h={h} show={setPopup} compose={compose} />
                   {h.services?.standalone && <button className="dh-standalone" onClick={()=>setPopup("status")} title="У этой копии своя база">Автономная база</button>}
-                  {h.canSpeak && <button onClick={h.flip}>
+                  {h.canSpeak && <button className="dx-audio" onClick={h.flip} aria-pressed={h.audio} aria-label={h.audio ? "Текст и голос" : "Только текст"} title={h.audio ? "Выключить озвучку" : "Озвучивать ответы"}>
                     {h.audio ? <Volume2 /> : <VolumeX />}
-                    {h.audio ? "Текст и голос" : "Только текст"}
+                    <span>{h.audio ? "Текст и голос" : "Только текст"}</span>
                   </button>}
-                  <button className="dh-preferences" onClick={() => setPopup("history")}>
-                    <Settings2 />{v.automatic ? "Автосоздание" : "Настройки"}
-                  </button>
+                  {v.automatic && <button className="dh-preferences" onClick={() => setPopup("history")} title="Свои задачи создаются сразу">Авто</button>}
                 </div>
                 <Composer h={h} settings={()=>setPopup("status")} add={() => setPopup("material")} />
               </div>
             </>
           ) : tab === 1 ? (
-            <TaskPane key={v.projectId||"all"} v={v} />
+            <TaskBoard key={v.projectId || "general"} h={h} compose={compose} voice={voice} />
           ) : (
             <LibraryPane
               key={tab}
@@ -533,34 +537,13 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
           )}
         </div>
         {tab === 0 && <Review h={h} preview={h.text ? preview : []} />}
+        {tab===0 && !v.items.length && !(h.text && preview.length) &&
+          <ProjectSummary view={v} today={day} busy={busy || h.phase!=="off"} show={setPopup} go={setSection}
+            inspect={show} compose={compose} voice={voice} mode={h.agent} pick={pick} />}
       </div>
       {editing && <Editor key={editing.id} h={h} i={editing} close={() => editRecord(undefined)} />}
-      {popup === "projects" && (
-        <Modal title="Проекты" close={close}>
-          <button onClick={() => project(null)}>
-            <MessagesSquare />
-            Общий чат
-          </button>
-          {v.projects.map((pr) => (
-            <div key={pr.id} className="dh-actions">
-              <button onClick={() => project(pr.id)}>
-                {pr.archived ? <Archive /> : <BookOpen />}
-                {pr.name}
-                {pr.archived ? " · Архив" : ""}
-              </button>
-              {pr.createdBy === v.me && (
-                <button aria-label={"Настройки " + pr.name} onClick={() => setPopup("edit-" + pr.id)}>
-                  <Settings2 />
-                </button>
-              )}
-            </div>
-          ))}
-          <button onClick={() => setPopup("new")} className="dh-primary">
-            <Plus />
-            Новый проект
-          </button>
-        </Modal>
-      )}
+      {popup === "projects" && <ProjectPicker h={h} select={project} show={setPopup} close={close} />}
+      {popup === "agents" && <AgentPicker h={h} compose={compose} close={close} />}
       {(popup === "new" || popup.startsWith("edit-") || popup.startsWith("suggest-")) && (
         <ProjectForm
           h={h}
@@ -595,21 +578,11 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
           >
             Продолжить с последнего решения
           </button>
-          {v.chats
-            .filter((a) => a.projectId === v.projectId)
-            .map((a) => (
-              <button
-                key={a.id}
-                aria-pressed={v.chatId === a.id}
-                onClick={() => {
-                  close();
-                  setTab(0);
-                  void h.change({ op: "open", chatId: a.id });
-                }}
-              >
-                {a.name}
-              </button>
-            ))}
+          <ConversationList h={h} open={chatId => {
+            close();
+            setTab(0);
+            void h.change({ op: "open", chatId });
+          }} />
           <label>
             <input
               type="checkbox"

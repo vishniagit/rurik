@@ -1,7 +1,8 @@
 "use client";
 import {useEffect,useState} from "react";
 import {createPortal} from "react-dom";
-import {ArrowUpRight,AudioLines,CalendarDays,ChevronRight,Clock3,Folder,FolderPlus,History,Inbox,Layers3,MessageSquare,Mic,Plus,RefreshCw,Settings2,Sparkles,Volume2} from "lucide-react";
+import {ArrowUpRight,AudioLines,CalendarDays,ChevronRight,Clock3,Folder,FolderPlus,History,Inbox,Layers3,ListPlus,MessageSquare,Mic,Plus,RefreshCw,Settings2,Sparkles,Volume2} from "lucide-react";
+import {taskLead} from "./use-chat";
 import {dayTitle} from "../dates";
 import {shortDate} from "@/lib/director/types";
 import {type Ready,Modal,taskLink} from "./panels";
@@ -19,7 +20,7 @@ export function Sidebar({h,show,select,chat,transcribe}:Actions) {
   const v=h.view;
   if(!el)return null;
   const projects=v.projects.filter(x=>!x.archived);
-  const recent=v.chats.filter(c=>c.projectId===v.projectId&&c.name!=="Новая беседа").slice(0,7);
+  const recent=v.chats.filter(c=>c.name!=="Новая беседа" || c.id===v.chatId).slice(0,7);
   return createPortal(<div className="dh dh-rail">
     <button className="dh-primary" disabled={h.busy} onClick={()=>{chat();void h.change({op:"new",projectId:v.projectId,id:operationId()})}}><Plus/>Новый чат</button>
     <div className="dh-rail-content">
@@ -30,9 +31,9 @@ export function Sidebar({h,show,select,chat,transcribe}:Actions) {
         <Folder data-tone={i%3}/><span>{pr.name}</span><small>{v.tasks.filter(t=>t.projectId===pr.id).length||""}</small>
       </button>)}
       {!projects.length&&<button onClick={()=>show("new")}><Plus/>Добавить проект</button>}
-      {projects.length>7&&<button onClick={()=>show("projects")}>Все проекты<ChevronRight/></button>}
+      {projects.length>0&&<button onClick={()=>show("projects")}>Все проекты<ChevronRight/></button>}
       {recent.length>0&&<><header><h2>Недавние беседы</h2><button aria-label="История бесед" onClick={()=>show("history")}><History/></button></header>
-      {recent.map(c=><button disabled={h.busy} key={c.id} title={c.name} aria-current={c.id===v.chatId?"true":undefined} onClick={()=>{chat();void h.change({op:"open",chatId:c.id})}}><MessageSquare/><span>{c.name}</span></button>)}</>}
+      {recent.map(c=><button className="dx-recent" disabled={h.busy} key={c.id} title={c.name} aria-current={c.id===v.chatId?"true":undefined} onClick={()=>{chat();void h.change({op:"open",chatId:c.id})}}><MessageSquare/><span>{c.name}<small>{v.projects.find(p=>p.id===c.projectId)?.name || "Общий чат"}</small></span></button>)}</>}
     </div>
     <button className="dh-rail-bottom" onClick={()=>show("history")}><Settings2/>Настройки кабинета</button>
   </div>,el);
@@ -58,7 +59,7 @@ export function Services({h,close}:{h:Ready;close:()=>void}){
   </Modal>
 }
 
-export function Overview({h,today,show,ask,openTasks}:{h:Ready;today:string;show:(s:string)=>void;ask:(q:string)=>void;openTasks:()=>void}){
+export function Overview({h,today,show,ask,openTasks,compose,voice}:{h:Ready;today:string;show:(s:string)=>void;ask:(q:string)=>void;openTasks:()=>void;compose:(text:string)=>void;voice:()=>void}){
   const v=h.view;
   const project=v.projects.find(p=>p.id===v.projectId);
   const tasks=v.tasks.filter(t=>!project||t.projectId===project.id);
@@ -71,15 +72,19 @@ export function Overview({h,today,show,ask,openTasks}:{h:Ready;today:string;show
   return <div className="dh-intro">
     <div className="dh-date"><span className="dh-mark"><Sparkles/></span>{dayTitle(today)}</div>
     <h1>{project?"Что сделаем по проекту?":"Что сегодня в приоритете?"}</h1>
-    <p>{project?.goal||"Напишите всё одним сообщением. Рюрик предложит задачи, выделит решения и сохранит идеи после подтверждения."}</p>
+    <p>{project?.goal || "Напишите или скажите «Поставь мне задачу позвонить клиенту завтра в 10:00». Проверьте детали перед отправкой."}</p>
     <div className="dh-start">
       <button onClick={()=>show("day")}><CalendarDays/><span>План на день</span><strong>{due.length+late.length}</strong></button>
       <button onClick={()=>show("late")}><Clock3/><span>Просрочено</span><strong data-alert={late.length>0}>{late.length}</strong></button>
       <button onClick={()=>show("review")}><Layers3/><span>На проверке</span><strong>{review.length}</strong></button>
     </div>
     {next&&<a className="dh-next" href={taskLink(v,next)}><span><small>{next.status==="review"?"Проверить результат":next.overdue?"Пропущен срок":"Ближайшая задача"} · {shortDate(next.date)} {next.time}</small><b>{next.title}</b></span><ArrowUpRight/></a>}
+    <div className="dx-start-actions">
+      <button disabled={h.busy || h.phase!=="off"} onClick={()=>compose(taskLead)}><ListPlus/><span>Новая задача</span></button>
+      <button disabled={h.busy || h.phase!=="off"} onClick={voice}><Mic/><span>{h.canListen?"Задача голосом":"Настроить голос"}</span></button>
+      <button disabled={h.busy || h.phase!=="off"} onClick={()=>show("agents")}><Sparkles/><span>Агенты</span></button>
+    </div>
     <div className="dh-starters">
-      <button onClick={()=>ask("")}><AudioLines/>Накидать мысли<ChevronRight/></button>
       {hasContext?<button onClick={()=>ask("Где мы остановились?")}><History/>Вспомнить решения<ChevronRight/></button>:<button onClick={()=>show("material")}><Plus/>Добавить материал<ChevronRight/></button>}
       <button onClick={project?openTasks:()=>show("new")}><FolderPlus/>{project?"Задачи проекта":"Создать проект"}<ChevronRight/></button>
     </div>

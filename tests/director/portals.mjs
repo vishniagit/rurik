@@ -280,6 +280,8 @@ export async function verify(crm, director, email, password) {
     if (process.env.RURIK_QA_RESPONSIVENESS === "1") {
       const { verifyResponsiveness } = await import("./responsiveness.mjs");
       await verifyResponsiveness(ctx, director);
+      const { verifyStudio } = await import("./studio.mjs");
+      await verifyStudio(ctx, director);
     }
     const signOut = await ctx.request.post(director + "/api/auth/sign-out", {headers:{Origin:director},data:{}});
     assert.ok(signOut.ok());

@@ -1,5 +1,6 @@
 "use client";
 import { operationId } from "@/lib/director/id";
+import { AGENTS, type AgentMode } from "@/lib/director/agents";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Command, type View, type RequestData, voiceConfirm } from "@/lib/director/types";
 import { Conversation, type VoicePhase } from "@/app/(app)/day/conversation";
@@ -7,6 +8,7 @@ import { selectedNumbers } from "@/lib/director/plan";
 import { DeviceVoice, installSpeechPack, speechPack } from "./device-voice";
 type Status = {model:string|null; enabled:boolean; speech:boolean; tts:boolean; standalone:boolean};
 export const endpoint = "/api/director";
+export const taskLead = "Поставь мне задачу ";
 type DraftAck = Pick<View, "chatId" | "revision" | "input"> & { draft: true };
 type SpeechRequest = { op: "voice"; chat: string; session: string; stop: boolean } | { op: "tts"; text: string };
 type CancelRequest = { op: "cancel"; chatId: string; requestId: string; revision: number };
@@ -64,6 +66,12 @@ export function joinSpeech(current: string, next: string) {
   return a + (a ? " " : "") + b;
 }
 export function useChat(compact = false, initialSpeech=false) {
+  const [agent, setAgent] = useState<AgentMode>("assistant");
+  const activeAgent = useRef<AgentMode>("assistant");
+  const selectAgent = useCallback((mode: AgentMode) => {
+    activeAgent.current = mode;
+    setAgent(mode);
+  }, []);
   const [services,setServices]=useState<Status>();
   const [checking,setChecking]=useState(false);
   const [pack,setPack]=useState<Awaited<ReturnType<typeof speechPack>>>("unavailable");
@@ -301,6 +309,7 @@ export function useChat(compact = false, initialSpeech=false) {
           if (cmd.op === "draft" && !changed) return next;
           if (changed || cmd.op === "clear") {
             stop();
+            selectAgent("assistant");
             setRecover("");
             write(next.input);
             source.current = undefined;
@@ -352,7 +361,7 @@ export function useChat(compact = false, initialSpeech=false) {
           if (cmd.op === "draft") setSavingDraft(false);
         }
     },
-    [choose, speak, stop, restoreStopped, write],
+    [choose, speak, stop, restoreStopped, write, selectAgent],
   );
   const send = useCallback(
     (cmd: Command, repeat?: RequestData) => {
@@ -486,7 +495,7 @@ export function useChat(compact = false, initialSpeech=false) {
     window.addEventListener("focus",refresh);
     return ()=>{clearInterval(timer);window.removeEventListener("focus",refresh);background.current?.abort()};
   },[compact]);
-  const toggle = async (converse: boolean) => {
+  const toggle = async (converse: boolean, task = false) => {
     if (active.current) {
       if (!talk) active.current.finishDictation();
       else stop();
@@ -515,7 +524,12 @@ export function useChat(compact = false, initialSpeech=false) {
       heard: async (line: string) => {
         if (active.current !== mic || data.current?.chatId !== chat) return;
         if (!converse) {
-          write(joinSpeech(field.current, line));
+          // Add the intent only after actual speech. A refused mic or silence must leave no task.
+          const command = /^(?:поставь|поручи|создай|добавь|запиши|напомни|задача)(?:\s|[:,])/iu.test(line.trim());
+          const leadOnly = field.current.trim().toLowerCase() === taskLead.trim().toLowerCase();
+          if (leadOnly && command) write(line.trim());
+          else if (task && !field.current.trim() && line.trim() && !command) write(taskLead + line.trim());
+          else write(joinSpeech(field.current, line));
           return;
         }
         if (/^прочитай (?:весь ответ|полностью|ответ полностью)[.!]?$/i.test(line)) {
@@ -535,7 +549,7 @@ export function useChat(compact = false, initialSpeech=false) {
           await send({ op: "confirm", ids: chosen.current, phrase: line, voice: true, session });
         } else {
           void token();
-          await send({ op: "say", text: line, voice: true, document: source.current });
+          await send({ op: "say", text: line, voice: true, document: source.current, agent: activeAgent.current });
         }
       },
     });
@@ -556,6 +570,8 @@ export function useChat(compact = false, initialSpeech=false) {
       } finally {setInstalling(false)}
     },
     view,
+    agent,
+    selectAgent,
     text,
     write,
     error,
@@ -617,6 +633,10 @@ export function useChat(compact = false, initialSpeech=false) {
     },
     submit: async () => {
       if (busy || !field.current.trim()) return;
+      if (field.current.trim().toLowerCase() === taskLead.trim().toLowerCase()) {
+        setError("Допишите, что нужно сделать, или нажмите «Диктовка».");
+        return;
+      }
       const current = data.current;
       if (current && !source.current && /^(?:рюрик[, ]+)?подтверждаю(?: запись)?[.!]?$/iu.test(field.current.trim())) {
         const only = current.items.length === 1 ? current.items[0] : undefined;
@@ -633,9 +653,15 @@ export function useChat(compact = false, initialSpeech=false) {
         return;
       }
       const msg = failed.current;
-      if (msg?.cmd.op === "say" && !msg.cmd.voice && msg.cmd.text === field.current && msg.cmd.document === source.current)
+      if (msg?.cmd.op === "say" && !msg.cmd.voice && msg.cmd.text === field.current && msg.cmd.document === source.current) {
+        const previous = msg.cmd.agent ?? "assistant";
+        if (previous !== activeAgent.current) {
+          setError("Нет подтверждения прошлого запроса. «Повторить» отправит его тому же агенту («" + AGENTS[previous].label + "»). Чтобы сменить агента, сначала обновите беседу и проверьте ответ.");
+          return;
+        }
         return send(msg.cmd, msg);
-      return send({ op: "say", text: field.current, document: source.current });
+      }
+      return send({ op: "say", text: field.current, document: source.current, agent: activeAgent.current });
     },
   };
 }

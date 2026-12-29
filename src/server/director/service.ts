@@ -28,7 +28,8 @@ import {
 } from "@/lib/director/types";
 import { projectForName, projectIntent } from "@/lib/director/project-intent";
 import { quickReply } from "@/lib/director/quick-reply";
-import { parse, amend, counts, eligible, validate, selectedNumbers } from "@/lib/director/plan";
+import { specialistRequest } from "@/lib/director/agents";
+import { parse, amend, counts, automaticTask, validate, selectedNumbers } from "@/lib/director/plan";
 import { state, admin, allowed, access, check, context, live, type Actor, type Tx } from "./access";
 import { batch, changeMemory, deliver, saveWork } from "./apply";
 import { canRefine, model, refine, reply } from "./reply";
@@ -251,7 +252,7 @@ async function perform(actor: Actor, input: RequestData, compactDraft: boolean, 
           : `Проект «${existing.name}» уже существует. Можно продолжить в нём.`;
       } else if (!intent.name) {
         answer = "Укажите название проекта от 1 до 100 символов. Например, «Создай проект Тестовый».";
-      } else if (cmd.voice) {
+      } else if (cmd.voice || cmd.agent === "editor") {
         answer = `Распознал название «${intent.name}». Проверьте его и подтвердите создание проекта.`;
       } else {
         projectId = crypto.randomUUID();
@@ -278,7 +279,7 @@ async function perform(actor: Actor, input: RequestData, compactDraft: boolean, 
     const current = row.items
       .filter((i) => !i.projectId || projects.some((p) => p.id === i.projectId))
       .filter((i) => !i.dependencies || i.dependencies.every((s) => live(s, c)));
-    const plan = parse(query, c, current, row.counter, t.id, t.createdAt);
+    const plan = parse(query, c, current, row.counter, t.id, t.createdAt, cmd.agent);
     const [last] = !plan.questions.length ? [] : await tx
       .select({ query: turn.query, answer: turn.answer, sources: turn.sources })
       .from(turn)
@@ -378,7 +379,8 @@ async function perform(actor: Actor, input: RequestData, compactDraft: boolean, 
   if (plan && initial && cmd.op === "say") {
     const fresh = plan.items.filter((i) => i.source === t.id);
     if (daily) response = daily;
-    else if (plan.questions.length && /^сохрани (?:сравнение|ответ|результат)/i.test(cmd.text)) {
+    else if (plan.questions.length && /^сохрани (?:сравнение|ответ|результат)/i.test(cmd.text) &&
+      !specialistRequest(cmd.text, cmd.agent ?? "assistant")) {
       const mine = initial.tasks.filter((x) => x.projectId === initial.projectId && x.assignee === me && !x.personal);
       const matching = mine.filter((x) => /смет|сравн/i.test(x.title));
       const target = (matching.length === 1 ? matching : mine.length === 1 ? mine : [])[0];
@@ -407,7 +409,7 @@ async function perform(actor: Actor, input: RequestData, compactDraft: boolean, 
         });
       } else response = "Выберите задачу под нужным ответом и нажмите «В материалы».";
     } else if (plan.questions.length) {
-      const result = await reply(plan.questions.join(" "), initial, prev, t.createdAt, signal);
+      const result = await reply(plan.questions.join(" "), initial, prev, t.createdAt, signal, cmd.agent);
       response = result.answer;
       sources = result.sources;
     } else if (fresh.some(canRefine) && cmd.text.length < 5000) {
@@ -470,14 +472,10 @@ async function perform(actor: Actor, input: RequestData, compactDraft: boolean, 
         if (name === "Новая беседа") name = cmd.text.slice(0, 55);
         if (plan.changes.length) add(plan.changes.join("\n"));
         const fresh = items.filter((i) => i.source === t.id);
-        // A spoken instruction stays a draft until the user can check the transcription.
         const [settings] = await tx.select().from(prefs).where(eq(prefs.createdBy, me));
-        const immediate =
-          settings?.automatic && !cmd.voice &&
-          !/не (?:создавай|ставь)|только запиши|пока просто запиши (?:всё|все)|без задач/i.test(cmd.text)
-            ? fresh.filter((i) => eligible(i, c)).map((i) => i.id)
-            : [];
-        if (immediate.length) await apply(immediate, true);
+        const immediate = settings?.automatic && !plan.questions.length && !plan.changes.length &&
+          automaticTask(cmd, fresh, c);
+        if (immediate) await apply([immediate], true);
         if (fresh.length && items.length) {
           const people = [
             ...new Set(

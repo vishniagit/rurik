@@ -871,7 +871,7 @@ export function Composer({
         ref={input}
         id="director-input"
         rows={2}
-        placeholder={h.canListen?"Напишите или скажите, что нужно сделать":"Напишите задачу, идею или вопрос…"}
+        placeholder={h.agent==="planner" ? "Какую цель разложить на шаги?" : h.agent==="analyst" ? "Что проверить или сравнить в проекте?" : h.agent==="editor" ? "Вставьте текст и опишите правки…" : h.canListen?"Напишите или скажите, что нужно сделать":"Напишите задачу, идею или вопрос…"}
         aria-label="Напишите или скажите, что нужно сделать"
         value={h.text}
         readOnly={h.pending === "new" || h.pending === "open" || h.pending === "project" || h.pending === "clear"}
@@ -891,10 +891,10 @@ export function Composer({
         )}
         {h.canListen ? <>
           {!h.talk && <button title="Диктовка" aria-label={h.phase==="off"?"Диктовка":"Завершить диктовку"} aria-pressed={h.phase!=="off"} onClick={()=>h.toggle(false)}>
-            {h.phase==="off"?<Mic/>:<><Square/>Готово</>}
+            {h.phase==="off"?<><Mic/>{!compact && <span className="dh-mic-label">Диктовка</span>}</>:<><Square/>Готово</>}
           </button>}
-          {!compact&&(h.talk||h.phase==="off")&&<button className="dh-talk" aria-pressed={h.talk} onClick={()=>h.toggle(true)}>
-            <AudioLines/>{h.talk?"Завершить":h.canSpeak?"Начать разговор":"Голосом"}
+          {!compact&&(h.talk||h.phase==="off")&&<button className="dh-talk" aria-label={h.talk?"Завершить разговор":"Начать разговор"} title={h.talk?"Завершить разговор":"Речь отправляется сразу. Для правок выберите диктовку."} aria-pressed={h.talk} onClick={()=>h.toggle(true)}>
+            <AudioLines/>{h.talk?"Завершить":"Разговор"}
           </button>}
         </>:settings&&<button className="dh-muted-mic" onClick={settings} title="Настройки распознавания"><MicOff/>Настроить диктовку</button>}
         <span role="status" className="dh-capture-state" data-active={h.phase!=="off"}>

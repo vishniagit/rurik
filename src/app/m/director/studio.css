@@ -1,0 +1,497 @@
+/* The rail is portalled into the shared navigation. Keep the other /m screens unchanged. */
+.dm-app:has(.dh-root) {
+  --studio-canvas: color-mix(in srgb, var(--dm-accent) 2%, var(--dm-surface));
+  --studio-tint: color-mix(in srgb, var(--dm-accent) 4%, var(--dm-surface));
+  --studio-line: color-mix(in srgb, var(--dm-accent) 14%, var(--dm-border));
+  --studio-green: color-mix(in srgb, var(--dm-success) 72%, var(--dm-foreground));
+}
+.dh-root :is(time, .dh-num, .dh-project small),
+.dh-rail small {
+  font-variant-numeric: tabular-nums;
+}
+.dm-app:has(.dh-root) .dm-nav {
+  background: var(--dm-surface-sunken);
+}
+.dm-app:has(.dh-root) .dm-nav a[aria-current] {
+  background: var(--dm-accent-soft);
+  font-weight: 630;
+}
+
+@media (min-width: 960px) {
+  .dm-app:has(.dh-root) .dm-nav-brand {
+    margin: 0 9px 22px;
+    letter-spacing: -.025em;
+  }
+  .dm-app:has(.dh-root) .dm-nav-brand small {
+    letter-spacing: 0;
+  }
+  .dm-app:has(.dh-root) .dm-nav-in a {
+    min-height: 42px;
+    font-size: 14px;
+    border-radius: 12px;
+  }
+  .dh-rail .dh-primary {
+    min-height: 44px;
+    border-radius: 13px;
+    font-weight: 620;
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--dm-accent) 17%, transparent);
+  }
+  .dh-rail .dh-rail-content {
+    padding: 5px 2px;
+    margin-inline: -2px;
+  }
+  .dh-rail-content header {
+    border-top: var(--hair);
+    margin-block: 9px 3px;
+    padding-top: 9px;
+  }
+  .dh-rail-content > button:is([aria-pressed="true"], [aria-current]) {
+    background: var(--dm-surface);
+    color: var(--dm-accent);
+    box-shadow: var(--dm-shadow-1), inset 3px 0 var(--dm-accent);
+    font-weight: 620;
+  }
+  .dh-rail-content > button[aria-current] svg {
+    color: inherit;
+  }
+  .dh-rail-content > button small:not(:empty) {
+    flex: none;
+    min-width: 22px;
+    text-align: center;
+    font-size: 11px;
+    line-height: 20px;
+    border-radius: 7px;
+    background: var(--dm-surface-muted);
+  }
+  .dh-rail-content > button[aria-pressed="true"] small {
+    color: var(--dm-accent);
+    background: var(--dm-accent-soft);
+  }
+}
+@media (max-width: 959px) {
+  .dm-app:has(.dh-root) .dm-nav {
+    background: var(--dm-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .dm-app:has(.dh-root) .dm-nav-in[data-focus="true"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 8px 12px;
+  }
+  .dm-app:has(.dh-root) .dm-nav-in[data-focus="true"] a {
+    display: flex;
+    grid-column: auto;
+    align-items: center;
+    justify-content: center;
+    border-radius: 14px;
+    gap: 8px;
+  }
+  .dm-app:has(.dh-root) .dm-nav-in[data-focus="true"] svg {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+/* Project switcher and section navigation */
+.dh-root .dh-top {
+  background: var(--dm-surface);
+  padding-block: 12px 6px;
+}
+.dh-root .dh-top .dh-project {
+  line-height: 1.24;
+  padding-block: 3px;
+}
+.dh-root .dh-project span small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  letter-spacing: 0;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dh-root .dh-top > button:not(.dh-project, .dh-status) {
+  min-width: 38px;
+  color: var(--dm-muted);
+}
+.dh-root .dh-top > button:not(.dh-project, .dh-status):hover,
+.dh-root .dh-top .dh-new {
+  color: var(--dm-accent);
+  background: var(--dm-accent-soft);
+}
+.dh-root .dh-top .dh-status {
+  min-height: 36px;
+  padding-inline: 12px;
+}
+.dh-root .dh-top .dh-status[data-on="true"] {
+  color: var(--studio-green);
+}
+.dh-root .dh-tabs {
+  background: var(--dm-surface);
+  gap: clamp(5px, 1.2vw, 22px);
+}
+.dh-root .dh-tabs button {
+  position: relative;
+  padding-inline: 9px;
+  font-weight: 560;
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+}
+.dh-root .dh-tabs button[aria-pressed="true"] {
+  background: linear-gradient(transparent, var(--studio-tint));
+}
+.dh-root .dh-tabs button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--dm-accent);
+}
+.dh-root .dh-tabs button:last-child span {
+  display: inline;
+}
+.dh-root .dh-activity {
+  font-weight: 600;
+}
+.dh-root .dh-activity[data-state="pending"] {
+  background: linear-gradient(90deg, var(--studio-canvas), var(--dm-accent-soft), var(--studio-canvas));
+}
+@media (max-width: 959px) {
+  .dh-root .dh-top {
+    padding: 6px 12px 3px;
+  }
+  .dh-root .dh-top .dh-status {
+    padding: 0;
+    background: transparent;
+  }
+  .dh-root .dh-tabs {
+    gap: 2px;
+  }
+  .dh-root .dh-tabs button {
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 580px) {
+  .dh-root .dh-tabs {
+    display: grid;
+    grid-template-columns: .8fr 1fr 1.25fr 1fr 1.1fr;
+    font-size: clamp(10px, 3.15vw, 12px);
+    padding-inline: 5px;
+    gap: 0;
+  }
+  .dh-root .dh-tabs button {
+    flex-direction: column;
+    min-height: 51px;
+    gap: 4px;
+    padding: 5px 0;
+    letter-spacing: -.015em;
+  }
+  .dh-root .dh-tabs button:not(:last-child) svg {
+    display: block;
+  }
+  .dh-root .dh-tabs svg,
+  .dh-root .dh-top > button:not(.dh-project) svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* Conversation */
+.dh-root .dh-main {
+  background: var(--dm-surface-sunken);
+}
+.dh-root :is(.dh-feed, .dh-bottom, .dh-center) {
+  background: var(--studio-canvas);
+}
+.dh-root .dh-feed > header {
+  gap: 4px;
+  color: var(--dm-muted);
+}
+.dh-root .dh-feed > header > button:first-child {
+  justify-content: flex-start;
+}
+.dh-root .dh-feed > header > button:first-child > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dh-root .dh-feed > header > button:last-child {
+  padding-inline: 8px;
+  background: var(--dm-surface);
+  border: var(--hair);
+  color: var(--dm-accent);
+}
+.dh-root .dh-intro {
+  margin-top: clamp(14px, 4vh, 52px);
+}
+.dh-root .dh-mark {
+  flex: none;
+  background: linear-gradient(140deg, var(--dm-accent), color-mix(in srgb, var(--dm-accent) 78%, var(--dm-success)));
+  color: var(--dm-on-accent);
+  box-shadow: 0 3px 9px color-mix(in srgb, var(--dm-accent) 14%, transparent);
+}
+.dh-root .dh-start button {
+  background: var(--dm-surface);
+  font-weight: 560;
+  border-radius: 15px;
+}
+.dh-root .dh-start button:is(:hover, :focus-visible) {
+  border-color: var(--studio-line);
+  background: var(--studio-tint);
+}
+.dh-root .dh-start button:has([data-alert="true"]) svg {
+  color: var(--dm-danger);
+}
+.dh-root .dh-turn {
+  padding-block: 14px;
+}
+.dh-root .dh-you {
+  color: var(--dm-foreground);
+  background: var(--dm-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--dm-accent) 12%, transparent);
+  border-radius: 20px 20px 5px 20px;
+  padding: 11px 16px 3px;
+  margin-bottom: 22px;
+}
+.dh-root .dh-turn[data-pending="true"] .dh-you {
+  padding-bottom: 11px;
+}
+.dh-root :is(.dh-you, .dh-reply) > p {
+  font-size: clamp(15px, 1.1vw, 16px);
+  line-height: 1.64;
+}
+.dh-root .dh-you button {
+  min-height: 32px;
+  color: color-mix(in srgb, var(--dm-accent) 65%, var(--dm-foreground));
+}
+.dh-root .dh-reply header b {
+  font-weight: 650;
+}
+.dh-root .dh-reply time {
+  margin-left: 2px;
+}
+.dh-root .dh-reply table {
+  background: var(--dm-surface);
+}
+.dh-root .dh-reply > .dh-actions {
+  gap: 4px;
+}
+.dh-root .dh-reply > .dh-actions button {
+  padding-inline: 7px;
+}
+.dh-root .dh-chat-record {
+  border-color: var(--studio-line);
+  padding: clamp(12px, 1.3vw, 20px);
+  box-shadow: var(--dm-lift);
+}
+.dh-root .dh-result {
+  background: var(--dm-success-soft);
+  border-color: color-mix(in srgb, var(--dm-success) 18%, transparent);
+  border-radius: 13px;
+}
+.dh-root .dh-reply > .dh-record-done {
+  color: var(--studio-green);
+}
+
+/* The chat column can also get narrow on a desktop with the review panel open. */
+.dh-root .dh-bottom {
+  container: director-input / inline-size;
+}
+.dh-root .dh-options {
+  display: flex;
+  justify-content: flex-start;
+  gap: 5px;
+  padding-block: 3px 6px;
+}
+.dh-root .dh-options button {
+  border-radius: 10px;
+  min-height: 36px;
+  font-weight: 560;
+}
+.dh-root .dh-options .dx-switch {
+  padding-inline: 9px;
+  background: var(--dm-accent-soft);
+  color: var(--dm-accent);
+}
+.dh-root .dh-options .dx-audio {
+  margin-left: auto;
+}
+.dh-root .dh-options .dx-audio + .dh-preferences {
+  margin-left: 0;
+}
+.dh-root .dh-options button > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dh-root .dh-composer {
+  border-color: var(--studio-line);
+  border-radius: 22px;
+  box-shadow: var(--dm-lift), 0 5px 26px color-mix(in srgb, var(--dm-accent) 5%, transparent);
+}
+.dh-root .dh-composer:focus-within {
+  border-color: var(--dm-accent);
+  box-shadow: var(--dm-lift), 0 0 0 3px var(--dm-accent-soft);
+}
+.dh-root .dh-composer textarea {
+  padding: 5px 4px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.dh-root .dh-tools {
+  gap: 6px;
+  align-items: center;
+}
+.dh-root .dh-tools > button:not(.dh-send-control) {
+  min-width: 38px;
+  min-height: 39px;
+  border-radius: 12px;
+}
+.dh-root .dh-tools > button[aria-pressed] {
+  color: var(--dm-accent);
+  background: var(--dm-accent-soft);
+  font-weight: 590;
+}
+.dh-root .dh-tools .dh-talk {
+  color: var(--studio-green);
+  background: var(--dm-success-soft) !important;
+}
+.dh-root .dh-tools > button[aria-pressed="true"] {
+  color: var(--dm-danger);
+  background: var(--dm-danger-soft) !important;
+}
+.dh-root .dh-tools .dh-send-control:enabled {
+  box-shadow: 0 3px 9px color-mix(in srgb, var(--dm-accent) 15%, transparent);
+}
+.dh-root .dh-tools .dh-send-control:disabled:not([data-stop]) {
+  opacity: .56;
+}
+.dh-root .dh-capture-state:empty {
+  display: none;
+}
+@container director-input (max-width: 535px) {
+  .dh-root .dh-options {
+    gap: 2px;
+  }
+  .dh-root .dh-options button {
+    padding-inline: 5px;
+    gap: 4px;
+  }
+  .dh-root .dh-composer {
+    padding: 6px 8px 8px;
+    border-radius: 18px;
+  }
+  .dh-root .dh-tools {
+    gap: 4px;
+  }
+  .dh-root .dh-tools > button:not(.dh-send-control) {
+    padding-inline: 7px;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .dh-root .dh-tools > button:not(.dh-send-control) svg {
+    width: 18px;
+    height: 18px;
+  }
+  .dh-root .dh-tools > .dh-capture-state {
+    order: 4;
+    flex-basis: 100%;
+    max-width: none;
+    text-align: center;
+  }
+}
+@container director-input (max-width: 315px) {
+  .dh-root .dh-tools .dh-mic-label {
+    display: none;
+  }
+}
+
+/* Review, project tabs and dialogs */
+.dh-root .dh-review {
+  background: var(--dm-surface-sunken);
+}
+.dh-root .dh-review .dh-item[data-checked="true"] {
+  border-color: var(--studio-line);
+  box-shadow: var(--dm-lift), inset 3px 0 var(--dm-accent);
+}
+.dh-root .dh-review .dh-item[data-pending="true"] {
+  box-shadow: none;
+}
+.dh-root .dh-pane {
+  background: transparent;
+}
+.dh-root .dh-pane article {
+  border-radius: 16px;
+  box-shadow: var(--dm-lift);
+}
+.dh-root .dh-popup {
+  border-radius: 22px;
+  padding: clamp(16px, 2vw, 24px);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.dh-root .dh-popup > header {
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: var(--hair);
+}
+.dh-root .dh-popup > header > button {
+  flex: none;
+  background: var(--dm-surface-sunken);
+  border-radius: 50%;
+}
+.dh-root .dh-popup :is(input:not([type="checkbox"]), textarea, select) {
+  font-size: 16px;
+  border-radius: 12px;
+}
+@media (max-width: 959px) {
+  .dh-root .dh-main {
+    background: var(--studio-canvas);
+  }
+  .dh-root .dh-turn {
+    padding-block: 9px;
+  }
+  .dh-root .dh-you {
+    margin-bottom: 16px;
+    padding-inline: 13px;
+  }
+  .dh-root .dh-intro {
+    margin-top: 14px;
+  }
+  .dh-root .dh-main .dh-bottom {
+    padding-bottom: 6px;
+  }
+}
+@media (max-height: 600px) and (max-width: 959px) {
+  .dh-root .dh-project span small,
+  .dh-root .dh-tabs button:not(:last-child) svg,
+  .dh-root .dh-tabs button:last-child svg {
+    display: none;
+  }
+  .dh-root .dh-tabs button {
+    min-height: 36px;
+  }
+  .dh-root .dh-options {
+    padding-block: 1px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dh-root .dh-tabs button[aria-pressed="true"]::after {
+    animation: studio-tab var(--dm-duration-base) var(--dm-ease);
+  }
+  .dh-root .dh-reply > .dh-record-done svg {
+    animation: dh-check var(--dm-duration-base) var(--dm-ease);
+  }
+  .dh-root .dh-tools button[aria-pressed="true"] svg {
+    animation: dh-appear var(--dm-duration-fast) var(--dm-ease);
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .dh-root :is(.dh-start button, .dh-tools button, .dh-primary):enabled:hover:not(:active) {
+    transform: translateY(-1px);
+  }
+}
+@keyframes studio-tab {
+  from { transform: scaleX(.35); opacity: .4; }
+}

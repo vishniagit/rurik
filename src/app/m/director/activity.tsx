@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, LoaderCircle, PencilLine } from "lucide-react";
 import type { Command } from "@/lib/director/types";
+import { AGENTS, type AgentMode } from "@/lib/director/agents";
 
 type Operation = Command["op"];
 const labels: Record<Operation, [string, string]> = {
@@ -12,7 +13,7 @@ const labels: Record<Operation, [string, string]> = {
   auto: ["Сохраняю настройку", "Настройка сохранена"],
   draft: ["Сохраняю черновик", "Черновик сохранён"],
   say: ["Жду ответ Рюрика", "Ответ получен"],
-  confirm: ["Сохраняю выбранные пункты", "Разбор обновлён"],
+  confirm: ["Сохраняю выбранные пункты", "Изменения сохранены"],
   edit: ["Сохраняю изменения", "Изменения сохранены"],
   split: ["Разделяю пункт", "Разбор обновлён"],
   merge: ["Объединяю пункты", "Разбор обновлён"],
@@ -39,7 +40,8 @@ function Elapsed({ immediate }: { immediate: boolean }) {
   return immediate || seconds >= 3 ? <span className="dh-elapsed" aria-hidden="true">{seconds} с</span> : null;
 }
 
-export function Activity({ pending, saved, savingDraft, projectCommand, stopping, stopped }: {
+export function Activity({ pending, saved, savingDraft, projectCommand, stopping, stopped, agent = "assistant" }: {
+  agent?: AgentMode;
   pending?: Operation;
   saved?: Operation;
   savingDraft?: boolean;
@@ -57,7 +59,8 @@ export function Activity({ pending, saved, savingDraft, projectCommand, stopping
         {replying && !stopping ? (
           <span className="dh-wave" aria-hidden="true"><i /><i /><i /><i /><i /></span>
         ) : <LoaderCircle aria-hidden className="dh-spin" />}
-        {stopping ? "Останавливаю запрос" : action === "say" && projectCommand ? "Проверяю проект" : labels[action][0]}…
+        {stopping ? "Останавливаю запрос" : action === "say" && projectCommand ? "Проверяю проект" :
+          action === "say" && agent !== "assistant" ? AGENTS[agent].label + " готовит ответ" : labels[action][0]}…
         <Elapsed key={pending} immediate={replying} />
       </> : stopped ? <>
         <PencilLine aria-hidden />

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AGENT_MODES } from "./agents";
 export const labels = {
   task: "Задача",
   decision: "Решение",
@@ -166,6 +167,7 @@ export const command = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("say"),
     text: text.min(1),
+    agent: z.enum(AGENT_MODES).optional(),
     document: id.optional(),
     voice: z.boolean().optional(),
     session: id.optional(),
