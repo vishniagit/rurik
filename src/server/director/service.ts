@@ -35,6 +35,7 @@ import { canRefine, model, refine, reply } from "./reply";
 import { queueExtract } from "./files";
 import { redis } from "@/lib/redis";
 import { agendaRequest } from "./brief";
+import { abortAnswer, runAnswer } from "./answer-control";
 export const sessionKey = (me: string, id: string) => "director:voice:" + me + ":" + id;
 async function setup(tx: Tx, me: string, cmd: Extract<Command, { op: "project" | "new" | "auto" }>, id: string) {
   const projects = await allowed(tx, me);
@@ -92,7 +93,8 @@ async function setup(tx: Tx, me: string, cmd: Extract<Command, { op: "project" |
       .onConflictDoNothing();
   return { projectId: existing || id };
 }
-async function locked(tx: Tx, me: string, input: RequestData) {
+type RequestKey = Pick<RequestData, "chatId" | "requestId" | "revision">;
+async function locked(tx: Tx, me: string, input: RequestKey & { cmd: Pick<Command, "op"> }, cancelling = false) {
   await admin(tx, me, true);
   const [row] = await tx
     .select()
@@ -107,9 +109,35 @@ async function locked(tx: Tx, me: string, input: RequestData) {
     .from(turn)
     .where(and(eq(turn.createdBy, me), eq(turn.requestId, input.requestId)));
   if (prior) check(prior.chatId === row.id && prior.op === input.cmd.op);
+  if (prior?.deletedAt && !prior.finished) {
+    check(cancelling, "Запрос остановлен.");
+    return { row, projects, prior };
+  }
   if (!prior?.finished)
     check(row.revision === input.revision, "Версия изменилась на другом устройстве. Обновите разбор.");
   return { row, projects, prior };
+}
+
+// Take the same locks as finalization. Either the result is already committed
+// (including its actions), or this operation prevents every later write for
+// this request ID, even when Stop reached the server before the original POST.
+export async function cancelAnswer(me: string, input: Required<RequestKey>) {
+  const { chatId, requestId, revision } = input;
+  const cancelled = await db.transaction(async tx => {
+    const { prior } = await locked(tx, me, { ...input, cmd: { op: "say" } }, true);
+    if (prior) {
+      check(prior.revision === revision);
+      if (prior.finished) return false;
+      if (!prior.deletedAt)
+        await tx.update(turn).set({ deletedAt: new Date() }).where(eq(turn.id, prior.id));
+    } else {
+      await tx.insert(turn).values({ createdBy: me, chatId, requestId, revision, op: "say", deletedAt: new Date() });
+    }
+    return true;
+  });
+  if (!cancelled) return { cancelled: false, view: await state(me, { chatId }) };
+  abortAnswer(me, chatId, requestId);
+  return { cancelled: true };
 }
 type DraftAck = Pick<View, "chatId" | "revision" | "input"> & { draft: true };
 
@@ -145,6 +173,11 @@ async function saveDraft(me: string, input: RequestData, text: string, compact: 
 export function handle(actor: Actor, input: RequestData): Promise<View>;
 export function handle(actor: Actor, input: RequestData, compactDraft: boolean): Promise<View | DraftAck>;
 export async function handle(actor: Actor, input: RequestData, compactDraft = false): Promise<View | DraftAck> {
+  if (input.cmd.op === "say" && input.chatId)
+    return runAnswer(actor.id, input.chatId, input.requestId, signal => perform(actor, input, compactDraft, signal));
+  return perform(actor, input, compactDraft);
+}
+async function perform(actor: Actor, input: RequestData, compactDraft: boolean, signal?: AbortSignal): Promise<View | DraftAck> {
   const me = actor.id,
     { cmd, requestId } = input;
   if (cmd.op === "open") return state(me, cmd);
@@ -336,6 +369,7 @@ export async function handle(actor: Actor, input: RequestData, compactDraft = fa
     return { t, c, plan, prev, daily };
   });
   if (!prepared) return state(me, { chatId: input.chatId });
+  signal?.throwIfAborted();
   const { t } = prepared;
   let response = "",
     spoken = "",
@@ -373,15 +407,16 @@ export async function handle(actor: Actor, input: RequestData, compactDraft = fa
         });
       } else response = "Выберите задачу под нужным ответом и нажмите «В материалы».";
     } else if (plan.questions.length) {
-      const result = await reply(plan.questions.join(" "), initial, prev, t.createdAt);
+      const result = await reply(plan.questions.join(" "), initial, prev, t.createdAt, signal);
       response = result.answer;
       sources = result.sources;
     } else if (fresh.some(canRefine) && cmd.text.length < 5000) {
-      const suggestion = await model(cmd.text, "", initial, fresh);
+      const suggestion = await model(cmd.text, "", initial, fresh, undefined, signal);
       const revised = refine(fresh, suggestion, initial);
       plan.items = plan.items.map((i) => revised.find((n) => n.id === i.id) ?? i);
     }
   }
+  signal?.throwIfAborted();
   const notices: string[] = [];
   let extractId = "";
   await db.transaction(async (tx) => {

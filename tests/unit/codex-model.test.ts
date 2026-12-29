@@ -30,7 +30,7 @@ beforeEach(() => {
   vi.stubEnv("RURIK_LOCAL_LLM", "paused");
   vi.stubEnv("BETTER_AUTH_SECRET", "секрет");
 });
-afterEach(() => { vi.unstubAllEnvs(); spawn.mockReset(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); spawn.mockReset(); });
 
 it("работает только в кабинете и только по явной настройке", async () => {
   vi.stubEnv("RURIK_SURFACE", "crm");
@@ -125,4 +125,72 @@ it("выполняет две независимые части ответа п�
   const completed = await result;
   expect(completed.answer).toMatch(/Первый[\s\S]+Второй/);
   expect(completed.sources.map(s=>s.id)).toEqual(["doc0","doc1"]);
+});
+
+it("останавливает запущенный процесс и не выдаёт резервный ответ вместо отмены", async () => {
+  // Use a sleeping Node child in place of Codex to exercise real OS cancellation.
+  const native = await vi.importActual<typeof import("node:child_process")>("node:child_process");
+  let child: import("node:child_process").ChildProcess | undefined;
+  spawn.mockImplementationOnce((_, __, options) => {
+    child = native.spawn(process.execPath, ["-e", "setTimeout(() => {}, 4000)"], options);
+    return child;
+  });
+  const stop = new AbortController();
+  const result = reply("Как провести планёрку?", ctx, undefined, undefined, stop.signal);
+  await vi.waitFor(() => expect(child?.pid).toBeTruthy());
+  stop.abort();
+  await expect(result).rejects.toBe(stop.signal.reason);
+  await vi.waitFor(() => expect(child?.signalCode === "SIGKILL" || child?.exitCode != null).toBe(true));
+  expect(child?.killed).toBe(true);
+});
+
+it("удаляет остановленный запрос из очереди, следующий запрос получает освободившееся место", async () => {
+  const finish: Array<() => void> = [];
+  spawn.mockImplementation(() => {
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), kill:vi.fn() });
+    finish.push(() => { child.stdout.end('{"answer":"ok"}'); child.emit("close", 0); });
+    return child;
+  });
+  const first = codexChat("Правила", "Первый");
+  const second = codexChat("Правила", "Второй");
+  await vi.waitFor(() => expect(finish).toHaveLength(2));
+  const stop = new AbortController();
+  const card = parse("Конференция партнёров", ctx, [], 0, "q", new Date()).items[0];
+  const queued = model(card.quote, "", ctx, [card], 3000, stop.signal);
+  stop.abort();
+  await expect(queued).rejects.toBe(stop.signal.reason);
+  await expect(reply("Что такое KPI?", ctx, undefined, undefined, stop.signal)).rejects.toBe(stop.signal.reason);
+  const next = codexChat("Правила", "Замена");
+  finish[0]();
+  await vi.waitFor(() => expect(finish).toHaveLength(3));
+  finish[1]();
+  finish[2]();
+  await Promise.all([first, second, next]);
+  expect(spawn).toHaveBeenCalledTimes(3);
+});
+
+it("отменяет поиск и вызов локальной модели без блокировки следующего вопроса", async () => {
+  vi.stubEnv("RURIK_DIRECTOR_MODEL", "");
+  vi.stubEnv("RURIK_LOCAL_LLM", "1");
+  vi.stubEnv("RURIK_LLM_MODEL", "");
+  const wait: typeof fetch = (_, init) => new Promise((_, reject) => {
+    const signal = init!.signal!;
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+  const http = vi.fn<typeof fetch>()
+    .mockImplementationOnce(wait)
+    .mockResolvedValueOnce(Response.json({data:[{id:"test-instruct"}]}))
+    .mockImplementationOnce(wait)
+    .mockResolvedValueOnce(Response.json({choices:[{message:{content:'{"answer":"ok","items":[]}'}}]}));
+  vi.stubGlobal("fetch", http);
+  for (const count of [1,3]) {
+    const stop = new AbortController();
+    const result = reply("Как провести планёрку?", ctx, undefined, undefined, stop.signal);
+    await vi.waitFor(() => expect(http).toHaveBeenCalledTimes(count));
+    stop.abort();
+    await expect(result).rejects.toBe(stop.signal.reason);
+    expect(http.mock.calls[count - 1][1]?.signal?.aborted).toBe(true);
+  }
+  await expect(model("Новый вопрос", "", ctx, [])).resolves.toEqual({answer:"ok", items:[]});
+  expect(http).toHaveBeenCalledTimes(4);
 });

@@ -30,7 +30,7 @@ export async function verifyResponsiveness(ctx, director) {
     await page.route(api, route => {
       const req = route.request();
       const body = req.method() === "POST" && req.postDataJSON();
-      const op = body?.cmd?.op;
+      const op = body?.cmd?.op ?? body?.op;
       if (op === "say") sent.push(body);
       const capture = held.get(op);
       if (!capture) return route.continue();
@@ -40,6 +40,9 @@ export async function verifyResponsiveness(ctx, director) {
     await page.goto(director + "/m", { waitUntil: "domcontentloaded" });
     const input = page.locator("#director-input");
     const send = page.getByRole("button", { name: "Отправить", exact: true });
+    const stop = page.getByRole("button", { name: "Остановить запрос", exact: true });
+    const progress = page.getByTestId("chat-progress");
+    const stopped = page.locator(".dh-activity[data-state='stopped']");
     const pending = page.locator(".dh-activity[data-state='pending']");
     const retry = page.getByRole("button", { name: "Повторить", exact: true });
     const received = async text => {
@@ -77,7 +80,7 @@ export async function verifyResponsiveness(ctx, director) {
     const first = await intercept("say", async () => {
       await send.dblclick();
       await pending.waitFor();
-      assert.ok(await send.isDisabled());
+      assert.ok(await stop.isEnabled());
       const ms = await pending.evaluate(el => {
         const box = el.getBoundingClientRect();
         if (box.top < 0 || box.bottom > innerHeight || box.left < 0 || box.right > innerWidth) return -1;
@@ -95,7 +98,7 @@ export async function verifyResponsiveness(ctx, director) {
     const committed = await first.fetch({ timeout });
     assert.equal(committed.status(), 200);
     assert.ok(await pending.isVisible());
-    assert.ok(await send.isDisabled());
+    assert.ok(await stop.isEnabled());
     await first.abort("connectionreset");
     await retry.waitFor();
     assert.equal(await input.inputValue(), text);
@@ -239,6 +242,111 @@ export async function verifyResponsiveness(ctx, director) {
     assert.ok(!invalidated.answer.includes("Тестовый"));
     assert.deepEqual(invalidated.sources, []);
     console.log("Archived project names removed from historical fast replies OK");
+
+    // Keep these transactions separate from the history and review fixtures.
+    const room = await post({requestId:requestId(), cmd:{op:"new", id:requestId(), projectId:null}});
+    await page.goto(director + "/m?chat=" + room.chatId);
+    await input.waitFor();
+    const before = sent.length;
+    const originalText = "Создай проект Проверка остановки";
+    const heldDraft = await intercept("draft", () => input.fill(originalText));
+    const savedDraft = await heldDraft.fetch({timeout});
+    assert.equal(savedDraft.status(), 200);
+    await send.click();
+    await stop.press("Enter");
+    await heldDraft.fulfill({response:savedDraft});
+    await stopped.waitFor();
+    await send.waitFor();
+    assert.equal(await input.inputValue(), originalText);
+    assert.equal(sent.length, before, "A stopped request must not run when draft saving completes");
+
+    // Deliver cancel before the original say. A delayed or retried say must
+    // not execute even when handled by another worker without a live signal.
+    const delayed = await intercept("say", () => send.click());
+    const blocked = delayed.request().postDataJSON();
+    await progress.waitFor();
+    const moving = () => progress.evaluate(el => el.getAnimations({subtree:true})
+      .some(animation => animation.effect?.getTiming().iterations === Infinity));
+    assert.ok(await moving());
+    assert.ok(await progress.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
+    }));
+    await page.emulateMedia({reducedMotion:"reduce"});
+    assert.equal(await moving(), false);
+    assert.ok(await progress.isVisible());
+    await page.emulateMedia({reducedMotion:"no-preference"});
+    const cancel = await intercept("cancel", () => stop.click());
+    const cancellation = cancel.request().postDataJSON();
+    assert.equal(cancellation.chatId, room.chatId);
+    assert.equal(cancellation.requestId, blocked.requestId);
+    assert.equal(cancellation.revision, blocked.revision);
+    assert.ok(await stop.isDisabled());
+    const confirmed = await cancel.fetch({timeout});
+    assert.equal(confirmed.status(), 200);
+    assert.equal((await confirmed.json()).cancelled, true);
+    await cancel.fulfill({response:confirmed});
+    await stopped.waitFor();
+    await delayed.abort();
+    await progress.waitFor({state:"hidden"});
+    await page.locator("#director-input:focus").waitFor();
+    assert.equal(await input.inputValue(), originalText);
+    assert.equal(await page.locator(".dh-turn").count(), 0);
+    assert.equal(await retry.count(), 0);
+    assert.equal((await post(cancellation)).cancelled, true);
+    // Neither another chat nor an autosave is a valid target for this button.
+    for (const other of [{...cancellation,chatId:general.chatId},
+      {...cancellation,requestId:heldDraft.request().postDataJSON().requestId}]) {
+      const denied = await ctx.request.post(api, {headers:{Origin:director},data:other,timeout});
+      assert.equal(denied.status(), 409);
+    }
+    const late = await ctx.request.post(api, {headers:{Origin:director},data:blocked,timeout});
+    assert.equal(late.status(), 409);
+
+    // A reply committed before Stop won the race. Recover exactly that view
+    // from the server, without displaying a false cancellation or retry.
+    const corrected = "Какое сегодня число?";
+    await input.fill(corrected);
+    const updated = await intercept("say", () => send.click());
+    assert.notEqual(updated.request().postDataJSON().requestId, blocked.requestId);
+    const finished = await updated.fetch({timeout});
+    assert.equal(finished.status(), 200);
+    const lateStop = await intercept("cancel", () => stop.click());
+    const settled = await lateStop.fetch({timeout});
+    assert.equal(settled.status(), 200);
+    const complete = await settled.json();
+    assert.equal(complete.cancelled, false);
+    assert.equal(complete.view.turns.length, 1);
+    assert.equal(complete.view.turns[0].query, corrected);
+    assert.equal(complete.view.turns[0].id, (await finished.json()).turns[0].id);
+    assert.ok(!complete.view.projects.some(p => p.name === "Проверка остановки"));
+    await lateStop.fulfill({response:settled});
+    await received(corrected);
+    await updated.abort();
+    assert.equal(await stopped.count(), 0);
+    assert.equal(await retry.count(), 0);
+
+    const keep = "Новый черновик, пока жду ответ";
+    await input.fill("Что ты умеешь?");
+    const another = await intercept("say", () => send.click());
+    await input.fill(keep);
+    const lostStop = await intercept("cancel", () => stop.click());
+    await lostStop.abort("connectionreset");
+    await page.getByText("Сервер не подтвердил остановку.", {exact:false}).waitFor();
+    assert.ok(await progress.isVisible());
+    assert.ok(await stop.isEnabled());
+    assert.equal(await stopped.count(), 0);
+    await stop.click();
+    await stopped.waitFor();
+    await another.abort();
+    assert.equal(await input.inputValue(), keep);
+    await page.getByRole("button", {name:"Вернуть запрос",exact:true}).click();
+    const restored = await input.inputValue();
+    assert.ok(restored.includes(keep) && restored.includes("Что ты умеешь?"));
+    assert.equal(await page.locator(".dh-turn").count(), 1);
+    assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+    assert.deepEqual(errors, []);
+    console.log("Stop before draft and delivery, motion, late commit, edited resend and newer draft OK");
   } finally {
     await page.close();
   }

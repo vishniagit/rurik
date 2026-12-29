@@ -9,7 +9,16 @@ type Status = {model:string|null; enabled:boolean; speech:boolean; tts:boolean; 
 export const endpoint = "/api/director";
 type DraftAck = Pick<View, "chatId" | "revision" | "input"> & { draft: true };
 type SpeechRequest = { op: "voice"; chat: string; session: string; stop: boolean } | { op: "tts"; text: string };
-async function request(data: RequestData | SpeechRequest, signal?: AbortSignal) {
+type CancelRequest = { op: "cancel"; chatId: string; requestId: string; revision: number };
+type CancelResult = { cancelled: true } | { cancelled: false; view: View };
+type Flight = {
+  cmd: Extract<Command, { op: "say" }>;
+  controller: AbortController;
+  sent?: RequestData;
+  cancellation?: Promise<CancelResult | undefined>;
+  skipped?: boolean;
+};
+async function request(data: RequestData | SpeechRequest | CancelRequest, signal?: AbortSignal) {
   const op = "cmd" in data ? data.cmd.op : data.op;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (op === "draft") headers["X-Rurik-Draft"] = "compact";
@@ -90,6 +99,10 @@ export function useChat(compact = false, initialSpeech=false) {
   const canSpeak=voiceOutput||!!services?.tts;
   const [playing,setPlaying]=useState(false);
   const foreground = useRef(false);
+  const flight = useRef<Flight | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [stopped, setStopped] = useState(false);
+  const [recover, setRecover] = useState("");
   const background = useRef<AbortController | null>(null);
   const [installing,setInstalling]=useState(false);
   const [view, setView] = useState<View>(),
@@ -137,6 +150,55 @@ export function useChat(compact = false, initialSpeech=false) {
     active.current = null;
     stopSound();
   }, [stopSound]);
+  const restoreStopped = useCallback((attempt: Flight) => {
+    failed.current = undefined;
+    setCanRetry(false);
+    setError("");
+    setStopped(true);
+    setOutgoing(undefined);
+    // Keep any text typed while the previous question was being processed.
+    const original = attempt.cmd.text;
+    if (!field.current) write(original);
+    else if (field.current !== original) setRecover(original);
+  }, [write]);
+  const stopRequest = useCallback(() => {
+    const attempt = flight.current;
+    if (!attempt || attempt.cancellation) return;
+    stop();
+    const msg = attempt.sent;
+    if (!msg) {
+      // The preceding autosave still owns the serial queue. Let it finish,
+      // but never send this question or lock the editor until the save ends.
+      attempt.skipped = true;
+      flight.current = null;
+      foreground.current = false;
+      setPending(undefined);
+      restoreStopped(attempt);
+      return;
+    }
+    if (!msg.chatId || msg.revision === undefined) return;
+    setStopping(true);
+    setError("");
+    const cancel: CancelRequest = { op: "cancel", chatId: msg.chatId, requestId: msg.requestId, revision: msg.revision };
+    // Stop travels independently of the queue. Keep the original connection
+    // until the server confirms the outcome, including an already saved reply.
+    attempt.cancellation = request(cancel, AbortSignal.timeout(6000))
+      .then(async r => {
+        const result: CancelResult = await r.json();
+        if (result.cancelled !== true && !(result.cancelled === false && result.view?.chatId === msg.chatId))
+          throw Error("Нет подтверждения остановки.");
+        attempt.controller.abort();
+        return result;
+      })
+      .catch(() => {
+        if (flight.current === attempt) {
+          attempt.cancellation = undefined;
+          setStopping(false);
+          setError("Сервер не подтвердил остановку. Нажмите «Стоп» ещё раз.");
+        }
+        return undefined;
+      });
+  }, [restoreStopped, stop]);
   const speak = useCallback(
     async (text: string, brief = false) => {
       stopSound();
@@ -188,7 +250,7 @@ export function useChat(compact = false, initialSpeech=false) {
     [stopSound],
   );
   const execute = useCallback(
-      async (cmd: Command, repeat?: RequestData) => {
+      async (cmd: Command, repeat?: RequestData, attempt?: Flight) => {
         const v = data.current;
         const msg = repeat ?? { cmd, chatId: v?.chatId, revision: v?.revision, requestId: operationId() };
         if (repeat && repeat.chatId && repeat.chatId!==v?.chatId) return;
@@ -198,8 +260,28 @@ export function useChat(compact = false, initialSpeech=false) {
           setSavingDraft(true);
         }
         try {
-          const result = await request(msg);
-          const response: View | DraftAck = await result.json();
+          let response: View | DraftAck;
+          if (attempt) attempt.sent = msg;
+          try {
+            const signal = attempt && AbortSignal.any([attempt.controller.signal, AbortSignal.timeout(120000)]);
+            const result = await request(msg, signal);
+            response = await result.json();
+          } catch (error) {
+            // The original POST can return "stopped" before the cancel POST
+            // is acknowledged. Both orders must leave the same editable draft.
+            const outcome = await attempt?.cancellation;
+            if (!attempt || !outcome) throw error;
+            if (outcome.cancelled) {
+              restoreStopped(attempt);
+              return;
+            }
+            response = outcome.view;
+          }
+          if (attempt) {
+            flight.current = null;
+            setStopping(false);
+            setError("");
+          }
           let next: View;
           if ("draft" in response) {
             if (!v || cmd.op !== "draft" || response.chatId !== v.chatId ||
@@ -219,6 +301,7 @@ export function useChat(compact = false, initialSpeech=false) {
           if (cmd.op === "draft" && !changed) return next;
           if (changed || cmd.op === "clear") {
             stop();
+            setRecover("");
             write(next.input);
             source.current = undefined;
             setDoc(undefined);
@@ -235,7 +318,7 @@ export function useChat(compact = false, initialSpeech=false) {
             );
           if (cmd.op === "say" || cmd.op === "confirm") {
             const last = next.turns.at(-1);
-            if (sound.current && last?.answer && (!cmd.voice || active.current)) {
+            if (!attempt?.cancellation && sound.current && last?.answer && (!cmd.voice || active.current)) {
               const playback = speak(last.spoken || last.answer.slice(0, 250), true);
               // Only a live voice conversation needs to wait before listening again.
               if (active.current) await playback;
@@ -269,7 +352,7 @@ export function useChat(compact = false, initialSpeech=false) {
           if (cmd.op === "draft") setSavingDraft(false);
         }
     },
-    [choose, speak, stop, write],
+    [choose, speak, stop, restoreStopped, write],
   );
   const send = useCallback(
     (cmd: Command, repeat?: RequestData) => {
@@ -277,10 +360,14 @@ export function useChat(compact = false, initialSpeech=false) {
       if (foreground.current) return Promise.resolve(undefined);
       background.current?.abort();
       const visible = cmd.op !== "draft" || !!repeat;
+      const attempt: Flight | undefined = cmd.op === "say" ? { cmd, controller: new AbortController() } : undefined;
       if (visible) {
         foreground.current = true;
+        setStopped(false);
         setPending(cmd.op);
         if (cmd.op === "say") {
+          flight.current = attempt!;
+          setRecover("");
           setOutgoing(cmd.text);
           if (!cmd.voice && field.current === cmd.text) write("");
         }
@@ -288,6 +375,7 @@ export function useChat(compact = false, initialSpeech=false) {
         setError("");
       }
       const run = async () => {
+        if (attempt?.skipped) return;
         try {
           const v = data.current;
           const refresh = cmd.op === "open" && cmd.chatId === v?.chatId;
@@ -296,11 +384,13 @@ export function useChat(compact = false, initialSpeech=false) {
             if (!await execute({ op: "draft", text: field.current })) return;
           }
           if (visible) setError("");
-          const next = await execute(cmd, repeat);
+          const next = await execute(cmd, repeat, attempt);
           if (next && v && visible) setSaved(cmd.op);
           return next;
         } finally {
           if (visible) {
+            flight.current = null;
+            setStopping(false);
             foreground.current = false;
             setOutgoing(undefined);
             setPending(undefined);
@@ -316,6 +406,11 @@ export function useChat(compact = false, initialSpeech=false) {
     },
     [execute, write],
   );
+  useEffect(() => {
+    if (!stopped) return;
+    const timer = setTimeout(() => setStopped(false), 2200);
+    return () => clearTimeout(timer);
+  }, [stopped]);
   useEffect(() => {
     if (!saved) return;
     const timer = setTimeout(() => setSaved(undefined), 2200);
@@ -467,6 +562,23 @@ export function useChat(compact = false, initialSpeech=false) {
     setError,
     busy,
     pending,
+    canStop: pending === "say" && outgoing !== undefined,
+    stopRequest,
+    stopping,
+    stopped,
+    recoverable: !!recover,
+    recoverRequest: () => {
+      if (!recover || foreground.current) return;
+      const value = field.current ? recover + "\n" + field.current : recover;
+      if (value.length > 80000) {
+        setError("Сначала сократите черновик. Вместе с запросом он длиннее 80 000 знаков.");
+        return;
+      }
+      write(value);
+      setRecover("");
+      setError("");
+      document.getElementById("director-input")?.focus();
+    },
     outgoing,
     freshTurn,
     saved,
