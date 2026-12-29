@@ -413,7 +413,8 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
         </button>
       </div>
       {!h.online&&<div className="dh-error" role="status">Нет сети. Проверьте соединение перед отправкой.</div>}
-      {!h.error && <Activity pending={h.pending} saved={h.saved} savingDraft={h.savingDraft}
+      {(!h.error || h.pending === "say") && <Activity pending={h.pending} saved={h.saved} savingDraft={h.savingDraft}
+        stopping={h.stopping} stopped={h.stopped}
         projectCommand={!!outgoing && !h.doc && !!projectIntent(outgoing)} />}
       {h.error && (
         <div className="dh-error" role="alert">

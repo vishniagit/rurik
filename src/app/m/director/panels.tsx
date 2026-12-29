@@ -808,8 +808,25 @@ export function Composer({
   settings?: () => void;
   navigate?: (url: string) => void;
 }) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const showStop = h.canStop || h.stopping;
+  const pressed = useRef({ stop: false, lastTouch: -Infinity, doubleTap: false });
+  useEffect(() => {
+    if (h.stopped && !compact && !document.querySelector("dialog[open]"))
+      input.current?.focus({ preventScroll: true });
+  }, [h.stopped, compact]);
   return (
     <div className="dh-composer">
+      {h.recoverable && !h.busy && (
+        <button type="button" className="dh-recover" title="Добавить остановленный запрос к черновику"
+          onClick={() => {
+            h.recoverRequest();
+            input.current?.focus({ preventScroll: true });
+          }}>
+          <CornerUpLeft aria-hidden />
+          Вернуть запрос
+        </button>
+      )}
       {h.doc && (
         <button onClick={() => h.attach()}>
           <Paperclip />
@@ -818,6 +835,7 @@ export function Composer({
         </button>
       )}
       <textarea
+        ref={input}
         id="director-input"
         rows={2}
         placeholder={h.canListen?"Напишите или скажите, что нужно сделать":"Напишите задачу, идею или вопрос…"}
@@ -828,7 +846,7 @@ export function Composer({
         onKeyDown={(e) => {
           if (!compact && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
-            if (!h.busy) void h.submit();
+            if (!h.busy && !e.repeat) void h.submit();
           }
         }}
       />
@@ -865,13 +883,33 @@ export function Composer({
           </button>
         ) : (
           <button
-            className="dh-primary"
-            aria-label="Отправить"
-            title="Отправить"
-            disabled={!h.text.trim() || h.busy}
-            onClick={() => h.submit()}
+            type="button"
+            className="dh-primary dh-send-control"
+            data-stop={showStop || undefined}
+            aria-label={showStop ? "Остановить запрос" : "Отправить"}
+            title={showStop ? "Остановить запрос" : "Отправить"}
+            disabled={showStop ? h.stopping || !h.canStop : !h.text.trim() || h.busy}
+            onPointerDown={(e) => {
+              const touch = e.pointerType === "touch";
+              pressed.current = {
+                stop: showStop,
+                doubleTap: touch && e.timeStamp - pressed.current.lastTouch < 220,
+                lastTouch: touch ? e.timeStamp : -Infinity,
+              };
+            }}
+            onKeyDown={(e) => {
+              if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
+            }}
+            onClick={(e) => {
+              // Never interpret the second click of a double send as Stop, or vice versa.
+              // Keyboard and assistive activation have detail 0 and need no pointer gesture.
+              if (e.detail > 1 || (e.detail && (pressed.current.doubleTap || pressed.current.stop !== showStop))) return;
+              if (showStop) h.stopRequest();
+              else void h.submit();
+            }}
           >
-            {h.pending === "say" ? <LoaderCircle aria-hidden className="dh-spin" /> : <svg
+            {showStop ? <Square aria-hidden fill="currentColor" /> : <svg
+              aria-hidden="true"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"

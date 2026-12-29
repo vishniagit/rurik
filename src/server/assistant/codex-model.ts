@@ -45,11 +45,22 @@ const schemas = {
 
 function run(dir: string, input: string, signal: AbortSignal) {
   return new Promise<string>((resolve, reject) => {
+    // On CompDeb the CLI can be a launcher with a native child. Isolate its
+    // process group so cancellation also stops that child, never another turn.
+    const group = process.platform === "linux";
     // The child gets no application secrets from the environment.
     const child = spawn(process.env.RURIK_CODEX_BIN?.trim() || "codex", codexArgs(dir), {
-      cwd: dir, signal, killSignal: "SIGKILL", stdio: ["pipe", "pipe", "ignore"], windowsHide: true,
+      cwd: dir, signal, killSignal: "SIGKILL", detached: group, stdio: ["pipe", "pipe", "ignore"], windowsHide: true,
       env: { NODE_ENV: process.env.NODE_ENV, HOME: process.env.HOME, PATH: "/usr/local/bin:/usr/bin:/bin" },
     });
+    const pid = child.pid;
+    if (group && pid) {
+      const stopGroup = () => {
+        try { process.kill(-pid, "SIGKILL"); } catch { /* group already exited */ }
+      };
+      signal.addEventListener("abort", stopGroup, { once: true });
+      child.once("close", () => signal.removeEventListener("abort", stopGroup));
+    }
     let out = "";
     child.stdout.setEncoding("utf8").on("data", (part: string) => {
       out += part;
@@ -68,41 +79,54 @@ let active = 0;
 const waiting = new Set<() => void>();
 // A two-project comparison can occupy both slots. Allow a short, bounded
 // handoff to the next question without spawning more provider processes.
-async function acquire(timeout: number) {
+async function acquire(timeout: number, cancel?: AbortSignal) {
+  cancel?.throwIfAborted();
   if (active < 2) {
     active++;
     return;
   }
   if (waiting.size >= 2) throw new CodexError("Codex занят. Повторите запрос через минуту.");
   await new Promise<void>((resolve, reject) => {
-    const ready = () => { clearTimeout(timer); resolve(); };
-    const timer = setTimeout(() => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      cancel?.removeEventListener("abort", aborted);
       waiting.delete(ready);
+    };
+    const ready = () => { cleanup(); resolve(); };
+    const aborted = () => { cleanup(); reject(cancel?.reason); };
+    const timer = setTimeout(() => {
+      cleanup();
       reject(new CodexError("Codex занят. Повторите запрос через минуту."));
     }, Math.min(timeout, 10000));
     waiting.add(ready);
+    cancel?.addEventListener("abort", aborted, { once: true });
   });
 }
 function release() {
   const first = waiting.values().next().value;
   if (!first) { active--; return; }
-  waiting.delete(first);
   first();
 }
 /** Phones, passports, cards and СНИЛС are masked before the text leaves the server. */
-export async function codexChat(prompt: string, payload: string, timeout = 45000, mode: keyof typeof schemas = "full"): Promise<unknown> {
+export async function codexChat(prompt: string, payload: string, timeout = 45000, mode: keyof typeof schemas = "full", cancel?: AbortSignal): Promise<unknown> {
   if (!codexEnabled()) throw new CodexError("Codex отключён.");
-  const signal = AbortSignal.timeout(timeout);
-  await acquire(timeout);
+  const deadline = AbortSignal.timeout(timeout);
+  const signal = cancel ? AbortSignal.any([cancel, deadline]) : deadline;
+  await acquire(timeout, cancel);
   let dir = "";
   try {
+    cancel?.throwIfAborted();
     dir = await mkdtemp(path.join(tmpdir(), "rurik-codex-"));
     await writeFile(path.join(dir, "schema.json"), JSON.stringify(schemas[mode]));
     const masker = createMasker();
     if (signal.aborted) throw new CodexError("Codex не ответил вовремя.");
     const out = await run(dir, prompt + "\n\nЗапрос в JSON:\n" + masker.mask(payload), signal);
+    cancel?.throwIfAborted();
     try { return unmaskDeep(JSON.parse(out), masker); }
     catch { throw new CodexError("Codex вернул ответ в неверном формате."); }
+  } catch (e) {
+    cancel?.throwIfAborted();
+    throw e;
   } finally {
     release();
     if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});

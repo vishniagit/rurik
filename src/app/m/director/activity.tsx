@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CheckCircle2, LoaderCircle, Sparkles } from "lucide-react";
+import { CheckCircle2, LoaderCircle, PencilLine } from "lucide-react";
 import type { Command } from "@/lib/director/types";
 
 type Operation = Command["op"];
@@ -29,31 +29,39 @@ const labels: Record<Operation, [string, string]> = {
 
 // Keep the clock local. Long waits must not re-render the chat or trigger a
 // screen-reader announcement every second.
-function Elapsed() {
+function Elapsed({ immediate }: { immediate: boolean }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const start = performance.now();
     const timer = setInterval(() => setSeconds(Math.floor((performance.now() - start) / 1000)), 1000);
     return () => clearInterval(timer);
   }, []);
-  return seconds >= 3 ? <span aria-hidden="true">{seconds} с</span> : null;
+  return immediate || seconds >= 3 ? <span className="dh-elapsed" aria-hidden="true">{seconds} с</span> : null;
 }
 
-export function Activity({ pending, saved, savingDraft, projectCommand }: {
+export function Activity({ pending, saved, savingDraft, projectCommand, stopping, stopped }: {
   pending?: Operation;
   saved?: Operation;
   savingDraft?: boolean;
   projectCommand?: boolean;
+  stopping?: boolean;
+  stopped?: boolean;
 }) {
-  if (!pending && !saved) return null;
+  if (!pending && !saved && !stopped) return null;
   const action = pending && savingDraft ? "draft" : pending;
-  const replying = action === "say";
+  const replying = pending === "say";
   return (
-    <div className="dh-activity" data-state={pending ? "pending" : "done"} data-action={action ?? saved} role="status">
+    <div className="dh-activity" data-state={pending ? "pending" : stopped ? "stopped" : "done"}
+      data-action={replying ? "say" : action ?? saved} data-testid={replying ? "chat-progress" : undefined} role="status">
       {action ? <>
-        {replying ? <Sparkles aria-hidden className="dh-thinking" /> : <LoaderCircle aria-hidden className="dh-spin" />}
-        {replying && projectCommand ? "Проверяю проект" : labels[action][0]}…
-        <Elapsed key={pending} />
+        {replying && !stopping ? (
+          <span className="dh-wave" aria-hidden="true"><i /><i /><i /><i /><i /></span>
+        ) : <LoaderCircle aria-hidden className="dh-spin" />}
+        {stopping ? "Останавливаю запрос" : action === "say" && projectCommand ? "Проверяю проект" : labels[action][0]}…
+        <Elapsed key={pending} immediate={replying} />
+      </> : stopped ? <>
+        <PencilLine aria-hidden />
+        Запрос остановлен
       </> : saved && <>
         <CheckCircle2 aria-hidden />
         {labels[saved][1]}

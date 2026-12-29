@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { directorRecord as rec, directorChat as chat } from "@/db/schema";
 import { envelope, DirectorError } from "@/lib/director/types";
 import { admin, allowed, context, enabled, check } from "@/server/director/access";
-import { handle, sessionKey } from "@/server/director/service";
+import { cancelAnswer, handle, sessionKey } from "@/server/director/service";
 import { upload } from "@/server/director/files";
 import { redis } from "@/lib/redis";
 import { serveFile } from "@/server/documents/serve";
@@ -113,6 +113,10 @@ export async function POST(req: Request) {
     }
     check(type.startsWith("application/json") && Number(req.headers.get("content-length")) <= 500000);
     const raw = await req.json();
+    if (raw?.op === "cancel") {
+      const target = z.object({ chatId: z.uuid(), requestId: z.uuid(), revision: z.number().int().nonnegative() }).parse(raw);
+      return json(await cancelAnswer(actor.id, target));
+    }
     if (raw?.op === "topics") {
       const request=topicQuery.safeParse(raw);
       if (!request.success) return json({error:"Уточните тему и раздел поиска."},400);
