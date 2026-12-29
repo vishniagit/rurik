@@ -6,6 +6,8 @@ import { requireUser } from "@/lib/auth/session";
 import { formatDateTime } from "@/lib/format";
 import { groupPermalink } from "@/lib/telegram/group-intake";
 import { groupFeed } from "@/server/inbox/queries";
+import { groupBoard } from "@/server/inbox/group-board";
+import { GroupBoard } from "./group-board";
 import { StatusChip } from "../inbox-shell";
 
 export const metadata = { title: "Переписка групп Telegram" };
@@ -15,6 +17,12 @@ export default async function GroupFeed({ searchParams }: PageProps<"/inbox/grou
   const sp = await searchParams;
   const group = typeof sp.group === "string" && /^-[1-9]\d{0,15}$/.test(sp.group) ? sp.group : "";
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 200) : "";
+  // Groups read by the director's bot are sorted by project. Their messages are open to administrators only.
+  if (me.role === "admin") {
+    const text = (v: unknown) => (typeof v === "string" ? v : "");
+    const board = await groupBoard({ group: text(sp.group), project: text(sp.project), search: q, before: text(sp.before) });
+    if (board) return <GroupBoard board={board} />;
+  }
   const { groups, rows, next } = await groupFeed(group, q, typeof sp.before === "string" ? sp.before : "");
   return (
     <main className="mx-auto grid w-full max-w-3xl min-w-0 gap-4 pb-8">
