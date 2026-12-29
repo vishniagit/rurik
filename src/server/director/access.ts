@@ -1,5 +1,5 @@
 import { directorOnly, crmOnly } from "@/lib/portal.mjs";
-import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db, type Db } from "@/db";
 import {
   directorProject as project,
@@ -52,18 +52,23 @@ export async function admin(tx: Tx, me: string, lock = false) {
   const [who] = lock ? await q.for("update") : await q;
   check(who?.role === "admin" && !who.banned);
 }
-export function live(s: Source, c: Pick<Context, "records" | "tasks">) {
+export function live(s: Source, c: Pick<Context, "records" | "tasks" | "projects">) {
+  if (s.projectName)
+    return c.projects.some(p => p.id === s.projectId && p.id === s.id && p.name === s.label && !p.archived);
   if (s.task) return c.tasks.some((t) => t.id === s.id && t.projectId === s.projectId);
   return c.records.some(
     (m) => m.id === s.id && m.projectId === s.projectId && m.version === s.version && m.status === "confirmed",
   );
 }
+const previewLength = 6000;
+
 export async function context(
   tx: Tx,
   me: string,
   projects: Project[],
   projectId: string | null,
   topic: string | null,
+  mode: "full" | "check" | "preview" = "full",
 ): Promise<Context> {
   const ids = projects.map((p) => p.id);
   const people = await tx
@@ -83,7 +88,10 @@ export async function context(
     .orderBy(desc(receipt.createdAt));
   const byTask = new Map(links.reverse().map((l) => [l.taskId, l]));
   const ts = await tx
-    .select()
+    .select({
+      id: task.id, title: task.title, assigneeId: task.assigneeId, isPrivate: task.isPrivate,
+      reviewBy: task.reviewBy, status: task.status, dueAt: task.dueAt, dueHasTime: task.dueHasTime,
+    })
     .from(task)
     .where(and(taskVisible(me), or(eq(task.status, "open"), eq(task.status, "review"))))
     .orderBy(task.dueAt);
@@ -107,22 +115,33 @@ export async function context(
       },
     ];
   });
-  const rows = directorOnly() ? (await tx.select().from(rec).where(and(isNull(rec.deletedAt),isNull(rec.documentId),or(and(isNull(rec.projectId),eq(rec.createdBy,me)),inArray(rec.projectId,ids)))).orderBy(desc(rec.createdAt))).map(r=>({r,doc:null})) : await tx
+  // Recheck the same permissions, versions and dependencies in every mode.
+  // Only full-text operations need entire documents transferred from Postgres.
+  const body = <T extends typeof rec.body | typeof document.textContent>(column: T) =>
+    mode === "check" ? sql<string>`''::text`
+      : mode === "preview" ? sql<string>`left(${column}, ${previewLength})` : column;
+  const fields = { ...getTableColumns(rec), body: body(rec.body) };
+  const visibleRecords = and(
+    isNull(rec.deletedAt), or(and(isNull(rec.projectId), eq(rec.createdBy, me)), inArray(rec.projectId, ids)),
+  );
+  const rows = directorOnly() ? (await tx
+    .select(fields)
+    .from(rec)
+    .where(and(visibleRecords, isNull(rec.documentId)))
+    .orderBy(desc(rec.createdAt))).map(r => ({ r, doc: null })) : await tx
     .select({
-      r: rec,
+      r: fields,
       doc: {
         id: document.id,
         title: document.title,
         status: document.textStatus,
         version: document.version,
-        body: document.textContent,
+        body: body(document.textContent),
       },
     })
     .from(rec)
     .leftJoin(document, and(eq(rec.documentId, document.id), isNull(document.deletedAt)))
-    .where(
-      and(isNull(rec.deletedAt), or(and(isNull(rec.projectId), eq(rec.createdBy, me)), inArray(rec.projectId, ids))),
-    )
+    .where(visibleRecords)
     .orderBy(desc(rec.createdAt));
   // Linked CRM documents are resolved afresh. All readers here have the existing administrator role.
   const records: Entry[] = rows.flatMap(({ r, doc }) => {
@@ -147,7 +166,7 @@ export async function context(
   });
   let valid = records;
   for (let n = 0; n < records.length; n++) {
-    const next = valid.filter((r) => r.dependencies.every((s) => live(s, { records: valid, tasks })));
+    const next = valid.filter((r) => r.dependencies.every((s) => live(s, { records: valid, tasks, projects })));
     if (next.length === valid.length) break;
     valid = next;
   }
@@ -199,7 +218,7 @@ export async function state(
       list.unshift({ id: target, projectId, name: row.name });
     }
     const [current] = await tx.select().from(chat).where(eq(chat.id, target));
-    const c = await context(tx, me, projects, current.projectId, current.topic);
+    const c = await context(tx, me, projects, current.projectId, current.topic, "preview");
     const unavailable = await tx
       .select({ turnId: receipt.turnId, sourceId: receipt.sourceId, p: receipt.projectId })
       .from(receipt)
@@ -215,10 +234,12 @@ export async function state(
         createdAt: turn.createdAt,
       })
       .from(turn)
-      .where(and(eq(turn.chatId, target), eq(turn.createdBy, me), eq(turn.finished, true), isNull(turn.deletedAt)))
+      // Draft snapshots have no reply. Avoid loading their full text on every chat read.
+      .where(and(eq(turn.chatId, target), eq(turn.createdBy, me), eq(turn.finished, true),
+        ne(turn.answer, ""), isNull(turn.deletedAt)))
       .orderBy(turn.createdAt);
     const turns = rows
-      .filter((t) => t.answer && !hidden.has(t.id))
+      .filter((t) => !hidden.has(t.id))
       .map((t) => ({
         ...t,
         createdAt: t.createdAt.toISOString(),
@@ -235,6 +256,10 @@ export async function state(
         .where(and(eq(turn.chatId, target), eq(receipt.createdBy, me), isNull(receipt.deletedAt)))
     ).flatMap(({ r, read }) => {
       if (!visible(r.projectId)) return [];
+      if (r.action === "project") {
+        const target = projects.find((p) => p.id === r.projectId);
+        return target ? [{ ...r, title: target.name }] : [];
+      }
       const object = r.taskId
         ? c.tasks.find((t) => t.id === r.taskId)
         : c.records.find((m) => m.id === r.recordId && m.status !== "replaced");
@@ -259,7 +284,8 @@ export async function state(
     return {
       ...c,
       tasksOnly:directorOnly(),
-      records: c.records.map((m) => ({ ...m, body: m.body.slice(0, 6000) })),
+      // PostgreSQL counts Unicode characters while slice counts UTF-16 code units.
+      records: c.records.map((m) => ({ ...m, body: m.body.slice(0, previewLength) })),
       chats: list,
       clients,
       deals,

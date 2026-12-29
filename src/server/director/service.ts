@@ -18,6 +18,7 @@ import {
   task,
 } from "@/db/schema";
 import {
+  projectInput,
   voiceConfirm,
   materialKinds,
   type RequestData,
@@ -25,10 +26,12 @@ import {
   type Command,
   type View,
 } from "@/lib/director/types";
+import { projectForName, projectIntent } from "@/lib/director/project-intent";
+import { quickReply } from "@/lib/director/quick-reply";
 import { parse, amend, counts, eligible, validate, selectedNumbers } from "@/lib/director/plan";
 import { state, admin, allowed, access, check, context, live, type Actor, type Tx } from "./access";
 import { batch, changeMemory, deliver, saveWork } from "./apply";
-import { model, refine, reply } from "./reply";
+import { canRefine, model, refine, reply } from "./reply";
 import { queueExtract } from "./files";
 import { redis } from "@/lib/redis";
 import { agendaRequest } from "./brief";
@@ -108,7 +111,40 @@ async function locked(tx: Tx, me: string, input: RequestData) {
     check(row.revision === input.revision, "Версия изменилась на другом устройстве. Обновите разбор.");
   return { row, projects, prior };
 }
-export async function handle(actor: Actor, input: RequestData): Promise<View> {
+type DraftAck = Pick<View, "chatId" | "revision" | "input"> & { draft: true };
+
+// Drafts change only the input. Save the operation and its revision atomically,
+// without loading every task, conversation and document between keystrokes.
+async function saveDraft(me: string, input: RequestData, text: string, compact: boolean): Promise<DraftAck> {
+  return db.transaction<DraftAck>(async (tx) => {
+    const { row, projects, prior } = await locked(tx, me, input);
+    if (prior) check(prior.query === text);
+    if (prior?.finished) {
+      // A compact acknowledgement must never advance a stale client's revision
+      // past an intervening operation whose results it hasn't seen.
+      if (compact) check(row.revision === prior.revision + 1, "Версия изменилась на другом устройстве. Обновите разбор.");
+      return { draft: true, chatId: row.id, revision: row.revision, input: row.input };
+    }
+    check(row.items.length <= 200, "Сначала сохраните часть разбора.");
+    if (prior) {
+      // Resume an unfinished operation created before atomic draft saves.
+      await tx.update(turn).set({ finished: true }).where(eq(turn.id, prior.id));
+    } else {
+      await tx.insert(turn).values({
+        createdBy: me, chatId: row.id, requestId: input.requestId, op: "draft",
+        query: text, revision: row.revision, finished: true,
+      });
+    }
+    const revision = row.revision + 1;
+    const topic = projects.some((p) => p.id === row.topic) ? row.topic : null;
+    await tx.update(chat).set({ input: text, revision, topic }).where(eq(chat.id, row.id));
+    return { draft: true, chatId: row.id, revision, input: text };
+  });
+}
+
+export function handle(actor: Actor, input: RequestData): Promise<View>;
+export function handle(actor: Actor, input: RequestData, compactDraft: boolean): Promise<View | DraftAck>;
+export async function handle(actor: Actor, input: RequestData, compactDraft = false): Promise<View | DraftAck> {
   const me = actor.id,
     { cmd, requestId } = input;
   if (cmd.op === "open") return state(me, cmd);
@@ -120,6 +156,10 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
     return state(me, cmd.op === "auto" ? { chatId: input.chatId } : target);
   }
   check(input.chatId);
+  if (cmd.op === "draft") {
+    const saved = await saveDraft(me, input, cmd.text, compactDraft);
+    return compactDraft ? saved : state(me, { chatId: saved.chatId });
+  }
   if (cmd.op === "confirm" && cmd.voice) {
     check(
       cmd.session &&
@@ -132,9 +172,10 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
   // Commit the source before inference. No provider gets a database transaction or tool handle.
   const prepared = await db.transaction(async (tx) => {
     const { row, projects, prior } = await locked(tx, me, input);
+    if (prior && cmd.op === "say") check(prior.query === cmd.text);
     if (prior?.finished) return null;
     const query =
-      cmd.op === "say" || cmd.op === "draft"
+      cmd.op === "say"
         ? cmd.text
         : cmd.op === "confirm"
           ? cmd.phrase || "Подтверждаю выбранные пункты"
@@ -151,6 +192,49 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
           .returning()
       )[0];
     if (cmd.op !== "say") return { t };
+    const finishHere = async (answer: string, sources: Source[] = []) => {
+      await tx.update(chat).set({
+        name: row.name === "Новая беседа" ? cmd.text.trim().slice(0, 55) : row.name,
+        input: cmd.voice ? row.input : "", revision: row.revision + 1,
+      }).where(eq(chat.id, row.id));
+      await tx.update(turn).set({ answer, sources, spoken: answer.slice(0, 250), finished: true }).where(eq(turn.id, t.id));
+      return null;
+    };
+    if (!cmd.document) {
+      const refs: Source[] = [];
+      const fast = quickReply(cmd.text, { me, projects, projectId: row.projectId }, t.createdAt, refs);
+      if (fast) return finishHere(fast, refs);
+    }
+    // Only the user's own explicit request can create a project. No model or
+    // document text is involved. locked() serializes requests by this owner.
+    const intent = !cmd.document && projectIntent(cmd.text);
+    if (intent) {
+      const existing = projectForName(projects, intent.name, me);
+      let projectId = existing?.id;
+      let answer: string;
+      if (existing) {
+        answer = existing.archived
+          ? `Проект «${existing.name}» уже есть в архиве. Откройте его, чтобы проверить настройки.`
+          : `Проект «${existing.name}» уже существует. Можно продолжить в нём.`;
+      } else if (!intent.name) {
+        answer = "Укажите название проекта от 1 до 100 символов. Например, «Создай проект Тестовый».";
+      } else if (cmd.voice) {
+        answer = `Распознал название «${intent.name}». Проверьте его и подтвердите создание проекта.`;
+      } else {
+        projectId = crypto.randomUUID();
+        const value = projectInput.parse({
+          name: intent.name, goal: "", aliases: [], members: {}, archived: false, clientId: null, dealId: null,
+        });
+        await setup(tx, me, { op: "project", value }, projectId);
+        answer = `Проект «${intent.name}» создан. Откройте его, чтобы добавить задачи и материалы.`;
+      }
+      if (projectId) {
+        await tx.insert(receipt).values({
+          createdBy: me, itemId: crypto.randomUUID(), turnId: t.id, sourceId: t.id, projectId, action: "project",
+        });
+      }
+      return finishHere(answer);
+    }
     const c = await context(tx, me, projects, row.projectId, row.topic);
     if (cmd.document) {
       c.document = c.records.find(
@@ -158,8 +242,12 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
       );
       check(c.document);
     }
-    const [last] = await tx
-      .select()
+    const current = row.items
+      .filter((i) => !i.projectId || projects.some((p) => p.id === i.projectId))
+      .filter((i) => !i.dependencies || i.dependencies.every((s) => live(s, c)));
+    const plan = parse(query, c, current, row.counter, t.id, t.createdAt);
+    const [last] = !plan.questions.length ? [] : await tx
+      .select({ query: turn.query, answer: turn.answer, sources: turn.sources })
       .from(turn)
       .where(and(eq(turn.chatId, row.id), eq(turn.finished, true), inArray(turn.op, ["say"]), isNull(turn.deletedAt)))
       .orderBy(desc(turn.createdAt))
@@ -169,12 +257,8 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
       (!row.projectId || !agendaRequest(last.query))
         ? last
         : undefined;
-    const current = row.items
-      .filter((i) => !i.projectId || projects.some((p) => p.id === i.projectId))
-      .filter((i) => !i.dependencies || i.dependencies.every((s) => live(s, c)));
-    const plan = parse(query, c, current, row.counter, t.id, t.createdAt);
     // Reanalysing a submitted thought must respect completed items even after a manual edit.
-    const committed = await tx
+    const committed = !plan.items.some(i => i.source === t.id) ? [] : await tx
       .select({ id: receipt.itemId, snapshot: turn.snapshot })
       .from(receipt)
       .innerJoin(turn, eq(receipt.sourceId, turn.id))
@@ -292,7 +376,7 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
       const result = await reply(plan.questions.join(" "), initial, prev, t.createdAt);
       response = result.answer;
       sources = result.sources;
-    } else if (fresh.some((i) => i.kind === "note") && cmd.text.length < 5000) {
+    } else if (fresh.some(canRefine) && cmd.text.length < 5000) {
       const suggestion = await model(cmd.text, "", initial, fresh);
       const revised = refine(fresh, suggestion, initial);
       plan.items = plan.items.map((i) => revised.find((n) => n.id === i.id) ?? i);
@@ -305,7 +389,7 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
     if (prior?.finished) return;
     const projectId = row.projectId,
       base = { createdBy: me, projectId, sourceId: t.id };
-    const c = await context(tx, me, projects, projectId, row.topic);
+    const c = await context(tx, me, projects, projectId, row.topic, "check");
     check(
       sources.every((s) => live(s, c)),
       "Источники изменились. Повторите запрос.",
@@ -338,9 +422,6 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
         (items.length ? "В разборе осталось " + items.length + "." : "");
     };
     switch (cmd.op) {
-      case "draft":
-        draft = cmd.text;
-        break;
       case "say": {
         check(plan);
         check(
@@ -545,7 +626,7 @@ export async function handle(actor: Actor, input: RequestData): Promise<View> {
         spoken: spoken || response.split("\nПозиция · ")[0].slice(0, 220),
         sources,
         snapshot:
-          cmd.op === "draft" ? [] : cmd.op === "say" && plan ? plan.items : cmd.op === "confirm" ? row.items : items,
+          cmd.op === "say" && plan ? plan.items : cmd.op === "confirm" ? row.items : items,
         selected,
         finished: true,
       })

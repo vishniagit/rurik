@@ -1,0 +1,63 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { CheckCircle2, LoaderCircle, Sparkles } from "lucide-react";
+import type { Command } from "@/lib/director/types";
+
+type Operation = Command["op"];
+const labels: Record<Operation, [string, string]> = {
+  open: ["Загружаю беседу", "Данные обновлены"],
+  project: ["Сохраняю проект", "Проект сохранён"],
+  new: ["Открываю новый чат", "Новый чат открыт"],
+  auto: ["Сохраняю настройку", "Настройка сохранена"],
+  draft: ["Сохраняю черновик", "Черновик сохранён"],
+  say: ["Жду ответ Рюрика", "Ответ получен"],
+  confirm: ["Сохраняю выбранные пункты", "Разбор обновлён"],
+  edit: ["Сохраняю изменения", "Изменения сохранены"],
+  split: ["Разделяю пункт", "Разбор обновлён"],
+  merge: ["Объединяю пункты", "Разбор обновлён"],
+  dismiss: ["Убираю пункт", "Разбор обновлён"],
+  memory: ["Обновляю память", "Память обновлена"],
+  material: ["Добавляю материал", "Материал добавлен"],
+  save: ["Сохраняю ответ", "Ответ в материалах"],
+  undo: ["Отменяю создание задачи", "Создание отменено"],
+  retry: ["Повторяю уведомление", "Статус уведомления обновлён"],
+  remove: ["Убираю материал", "Материал убран"],
+  extract: ["Запрашиваю обработку", "Запрос принят"],
+  clear: ["Очищаю беседу", "Беседа очищена"],
+};
+
+// Keep the clock local. Long waits must not re-render the chat or trigger a
+// screen-reader announcement every second.
+function Elapsed() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const start = performance.now();
+    const timer = setInterval(() => setSeconds(Math.floor((performance.now() - start) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return seconds >= 3 ? <span aria-hidden="true">{seconds} с</span> : null;
+}
+
+export function Activity({ pending, saved, savingDraft, projectCommand }: {
+  pending?: Operation;
+  saved?: Operation;
+  savingDraft?: boolean;
+  projectCommand?: boolean;
+}) {
+  if (!pending && !saved) return null;
+  const action = pending && savingDraft ? "draft" : pending;
+  const replying = action === "say";
+  return (
+    <div className="dh-activity" data-state={pending ? "pending" : "done"} data-action={action ?? saved} role="status">
+      {action ? <>
+        {replying ? <Sparkles aria-hidden className="dh-thinking" /> : <LoaderCircle aria-hidden className="dh-spin" />}
+        {replying && projectCommand ? "Проверяю проект" : labels[action][0]}…
+        <Elapsed key={pending} />
+      </> : saved && <>
+        <CheckCircle2 aria-hidden />
+        {labels[saved][1]}
+      </>}
+    </div>
+  );
+}

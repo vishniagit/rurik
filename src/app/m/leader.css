@@ -175,6 +175,11 @@
 .dm-nav a { display: grid; justify-items: center; align-content: center; gap: 2px; color: var(--dm-muted); font-size: 11px; line-height: 14px; font-weight: var(--dm-weight-medium); text-decoration: none; }
 .dm-nav a svg { width: 24px; height: 24px; }
 .dm-nav a[aria-current] { color: var(--dm-accent); }
+.dm-nav .dm-nav-in a:active, .dm-nav .dm-nav-in a:has(.dm-nav-pending) { color: var(--dm-accent); background: var(--dm-accent-soft); }
+@media (prefers-reduced-motion: no-preference) {
+  .dm-nav-pending { animation: dm-hourglass 1.4s ease-in-out infinite; }
+  @keyframes dm-hourglass { 0%, 45% { transform: rotate(0); } 80%, 100% { transform: rotate(180deg); } }
+}
 .dm-fab { position: fixed; right: max(16px, calc(50vw - 304px)); bottom: calc(var(--dm-nav-h) + 16px + env(safe-area-inset-bottom)); z-index: 41; display: grid; place-items: center; width: 56px; height: 56px; border: 0; border-radius: 18px; background: var(--dm-accent); color: var(--dm-on-accent); box-shadow: var(--dm-shadow-3); cursor: pointer; transition: transform var(--dm-duration-fast) var(--dm-ease); }
 .dm-fab:active { transform: scale(0.96); }
 .dm-fab svg { width: 26px; height: 26px; }

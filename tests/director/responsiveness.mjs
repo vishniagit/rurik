@@ -1,0 +1,245 @@
+import assert from "node:assert/strict";
+
+// Only run inside portable-portals --verify with the disposable director session.
+export async function verifyResponsiveness(ctx, director) {
+  assert.match(director, /^http:\/\/127\.0\.0\.1:\d+$/);
+  const api = director + "/api/director";
+  const page = await ctx.newPage();
+  const errors = [], sent = [], held = new Map();
+  const timeout = 10000;
+  page.setDefaultTimeout(timeout);
+  page.on("pageerror", e => errors.push(e.message.slice(0, 120)));
+
+  // Hold just the next matching request. Nothing depends on sleeps or the speed
+  // of the test machine. Each wait has a deadline, including missing requests.
+  async function intercept(op, trigger, limit = timeout) {
+    const { promise, resolve, reject } = Promise.withResolvers();
+    held.set(op, resolve);
+    const timer = setTimeout(() => reject(Error("Timed out waiting for " + op)), limit);
+    try {
+      const [route] = await Promise.all([promise, trigger()]);
+      return route;
+    } finally {
+      clearTimeout(timer);
+      held.delete(op);
+    }
+  }
+  try {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.bringToFront();
+    await page.route(api, route => {
+      const req = route.request();
+      const body = req.method() === "POST" && req.postDataJSON();
+      const op = body?.cmd?.op;
+      if (op === "say") sent.push(body);
+      const capture = held.get(op);
+      if (!capture) return route.continue();
+      held.delete(op);
+      capture(route);
+    });
+    await page.goto(director + "/m", { waitUntil: "domcontentloaded" });
+    const input = page.locator("#director-input");
+    const send = page.getByRole("button", { name: "Отправить", exact: true });
+    const pending = page.locator(".dh-activity[data-state='pending']");
+    const retry = page.getByRole("button", { name: "Повторить", exact: true });
+    const received = async text => {
+      const message = page.locator(".dh-turn .dh-you").getByText(text, { exact: true });
+      await message.first().waitFor();
+      await pending.waitFor({ state: "hidden" });
+      assert.equal(await message.count(), 1);
+      assert.equal(await input.inputValue(), "");
+    };
+    await input.waitFor();
+    const text = "Поставь мне проверить договор перед встречей";
+    const draft = await intercept("draft", () => input.fill(text));
+    const req = draft.request(), data = req.postDataJSON();
+    assert.equal(req.headers()["x-rurik-draft"], "compact");
+    assert.equal(data.cmd.text, text);
+    const compact = await draft.fetch({ timeout });
+    assert.equal(compact.status(), 200);
+    const ack = await compact.json();
+    assert.deepEqual(ack, { draft: true, chatId: data.chatId, revision: data.revision + 1, input: text });
+    // Replay the very same operation without the opt-in header. This compares
+    // identical revisions and also proves that the retry did not save twice.
+    const standard = await ctx.request.post(api, { headers: { Origin: director }, data, timeout });
+    assert.equal(standard.status(), 200);
+    const full = await standard.json();
+    assert.ok(Array.isArray(full.turns));
+    assert.equal(full.chatId, ack.chatId);
+    assert.equal(full.input, text);
+    assert.equal(full.revision, ack.revision);
+    const small = (await compact.body()).length, large = (await standard.body()).length;
+    assert.ok(small < large);
+    console.log("Draft JSON bytes, standard / compact:", large, "/", small);
+
+    // No acknowledgement reaches the browser until feedback is visible.
+    await send.evaluate(button => button.addEventListener("click", () => performance.mark("send-click"), { once: true }));
+    const first = await intercept("say", async () => {
+      await send.dblclick();
+      await pending.waitFor();
+      assert.ok(await send.isDisabled());
+      const ms = await pending.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        if (box.top < 0 || box.bottom > innerHeight || box.left < 0 || box.right > innerWidth) return -1;
+        return Math.round(performance.measure("pending-visible", "send-click").duration);
+      });
+      assert.ok(ms >= 0, "Pending status must fit in the mobile viewport");
+      console.log("Double click, feedback observed before draft acknowledgement (ms):", ms);
+      await draft.fulfill({ response: compact });
+    });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].cmd.text, text);
+    assert.equal(sent[0].revision, ack.revision);
+    // Lose the response *after* the actual server committed. A fresh request ID
+    // on retry would create a second turn or cause a revision conflict here.
+    const committed = await first.fetch({ timeout });
+    assert.equal(committed.status(), 200);
+    assert.ok(await pending.isVisible());
+    assert.ok(await send.isDisabled());
+    await first.abort("connectionreset");
+    await retry.waitFor();
+    assert.equal(await input.inputValue(), text);
+    const repeat = await intercept("say", () => retry.click());
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1].requestId, sent[0].requestId);
+    assert.equal(sent[1].cmd.text, text);
+    await repeat.continue();
+    await received(text);
+    await retry.waitFor({ state: "hidden" });
+    console.log("Lost response, retained input and idempotent retry OK");
+
+    // Leave the focus refresh unanswered while the next message goes through.
+    const refresh = await intercept("open", () => page.evaluate(() => window.dispatchEvent(new Event("focus"))));
+    const next = "Поставь мне сверить сроки поставки";
+    await input.fill(next);
+    const start = performance.now();
+    const second = await intercept("say", () => send.click(), 5000);
+    const elapsed = Math.round(performance.now() - start);
+    assert.equal(sent[2].cmd.text, next);
+    await second.continue();
+    await received(next);
+    assert.equal(sent.length, 3);
+    await refresh.abort();
+    assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+    assert.deepEqual(errors, []);
+    console.log("Focus refresh held, send reached network (ms):", elapsed);
+
+    // The reported utterance used to add a decision to an unrelated project.
+    // Exercise it from another project, including a lost acknowledgement.
+    const post = async data => {
+      const response = await ctx.request.post(api, { headers: { Origin: director }, data, timeout });
+      assert.equal(response.status(), 200);
+      return response.json();
+    };
+    const requestId = () => crypto.randomUUID();
+    const original = await post({ requestId: requestId(), cmd: { op: "project", value: {
+      name: "Проект 1", goal: "", aliases: [], members: {}, archived: false, clientId: null, dealId: null,
+    } } });
+    const say = (view, text, voice = false) => post({
+      chatId: view.chatId, revision: view.revision, requestId: requestId(), cmd: { op: "say", text, voice },
+    });
+    const seed = await say(original, "Поставь мне перепроверить сумму завтра");
+    assert.ok(seed.items.length);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(director + "/m?chat=" + original.chatId);
+    await input.waitFor();
+    const phrase = "новый проект пока назовем его тестовый ";
+    await input.fill(phrase);
+    const heldProject = await intercept("say", () => send.click());
+    const bubble = page.locator('.dh-turn[data-pending="true"] .dh-you');
+    await bubble.waitFor();
+    assert.equal((await bubble.innerText()).trim(), phrase.trim());
+    assert.match(await pending.innerText(), /Проверяю проект/);
+    assert.equal(await input.inputValue(), "");
+    const motion = loc => loc.evaluate(el => getComputedStyle(el).animationName);
+    assert.equal(await motion(bubble), "dh-send");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(await motion(bubble), "none");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    if (process.env.RURIK_QA_SHOTS) await page.screenshot({path:".preview/project-wait.png"});
+    const savedProject = await heldProject.fetch({ timeout });
+    assert.equal(savedProject.status(), 200);
+    const result = await savedProject.json();
+    const created = result.projects.filter(p => p.name === "Тестовый");
+    assert.equal(created.length, 1);
+    assert.deepEqual(created[0].members, {});
+    assert.equal(result.projectId, original.projectId);
+    assert.deepEqual(result.items, seed.items);
+    assert.deepEqual(result.records, seed.records);
+    assert.deepEqual(result.tasks, seed.tasks);
+    assert.equal(result.results.at(-1).projectId, created[0].id);
+    await heldProject.abort("connectionreset");
+    await retry.waitFor();
+    assert.equal(await input.inputValue(), phrase);
+    await retry.click();
+    const link = page.getByRole("button", { name: "Открыть проект «Тестовый»", exact: true });
+    await link.waitFor();
+    assert.equal(await link.count(), 1);
+    assert.equal(await motion(page.locator('.dh-turn[data-fresh="true"] .dh-reply')), "dh-appear");
+    await page.getByText("Проект «Тестовый» создан.", { exact: false }).waitFor();
+    if (process.env.RURIK_QA_SHOTS) await page.screenshot({path:".preview/project-result.png"});
+    await page.reload();
+    await link.waitFor();
+    assert.equal(await page.locator('[data-fresh="true"]').count(), 0);
+    assert.equal(await page.locator(".dh-turn").count(), seed.turns.length + 1);
+    await link.click();
+    await page.locator(".dh-project").filter({hasText:"Тестовый"}).waitFor();
+    assert.equal(await page.locator(".dh-turn").count(), 0);
+    assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+    const again = await say(result, "Создай проект ТЕСТОВЫЙ");
+    assert.equal(again.projects.length, result.projects.length);
+    assert.match(again.turns.at(-1).answer, /уже существует/);
+    const voice = await say(again, "Создай проект Проверка голоса", true);
+    assert.equal(voice.projects.length, result.projects.length);
+    assert.match(voice.turns.at(-1).answer, /подтвердите/);
+    const unnamed = await say(voice, "Создай новый проект");
+    assert.equal(unnamed.projects.length, result.projects.length);
+    await page.goto(director + "/m?chat=" + original.chatId);
+    await page.getByRole("button", {name:"Создать проект «Проверка голоса»", exact:true}).click();
+    assert.equal(await page.locator('dialog input[name="name"]').inputValue(), "Проверка голоса");
+    await page.getByRole("button",{name:"Закрыть",exact:true}).click();
+    await page.getByRole("button",{name:"Указать название проекта",exact:true}).click();
+    assert.equal(await page.locator('dialog input[name="name"]').inputValue(), "");
+    await page.getByRole("button",{name:"Закрыть",exact:true}).click();
+    assert.deepEqual(errors, []);
+    console.log("Project creation, existing items, lost reply, duplicate, project navigation, voice and motion OK");
+
+    // The local fixture has no model. Short conversational questions still
+    // receive a real answer and leave the outstanding review unchanged.
+    const simple = "Ты на связи?";
+    await input.fill(simple);
+    const quickRequest = await intercept("say", () => send.click());
+    const quickResponse = await quickRequest.fetch({ timeout });
+    const quick = await quickResponse.json();
+    assert.equal(quick.turns.at(-1).answer, "Я на связи. Сообщение получил.");
+    assert.deepEqual(quick.items, unnamed.items);
+    assert.equal(quick.counter, unnamed.counter);
+    assert.equal(quick.projectId, unnamed.projectId);
+    assert.deepEqual(quick.results, unnamed.results);
+    await quickRequest.fulfill({ response: quickResponse });
+    await received(simple);
+    const repeatFast = await post(quickRequest.request().postDataJSON());
+    assert.equal(repeatFast.turns.length, quick.turns.length);
+    assert.equal(repeatFast.revision, quick.revision);
+    const draftFast = await post({requestId:requestId(),chatId:quick.chatId,revision:quick.revision,
+      cmd:{op:"draft",text:"Черновик, который не надо заменять"}});
+    const restore = await say(draftFast, "Какой проект открыт?", true);
+    assert.equal(restore.input, draftFast.input);
+    assert.match(restore.turns.at(-1).answer, /Открыт проект «Проект 1»/);
+    assert.deepEqual(restore.items, quick.items);
+    console.log("Fast answers, idempotent retry, voice draft, retained project and open items OK");
+    const general = await post({requestId:requestId(),cmd:{op:"open", projectId:null}});
+    const listed = await say(general, "Какие у меня проекты?");
+    const listing = listed.turns.at(-1);
+    assert.ok(listing.sources.some(s=>s.projectName && s.id === created[0].id));
+    assert.ok(listing.answer.includes("Тестовый"));
+    await post({requestId:requestId(),cmd:{op:"project",value:{...created[0],archived:true}}});
+    const archived = await post({requestId:requestId(),cmd:{op:"open", chatId:general.chatId}});
+    const invalidated = archived.turns.find(t=>t.id===listing.id);
+    assert.ok(!invalidated.answer.includes("Тестовый"));
+    assert.deepEqual(invalidated.sources, []);
+    console.log("Archived project names removed from historical fast replies OK");
+  } finally {
+    await page.close();
+  }
+}
