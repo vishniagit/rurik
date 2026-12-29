@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, CalendarDays, CheckCheck, MessagesSquare, Plus, Smartphone } from "lucide-react";
+import { ArrowRight, CalendarDays, CheckCheck, MessagesSquare, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AddTodayTask } from "./add-task";
 import { billingSummary } from "@/server/billing/queries";
@@ -90,7 +90,6 @@ export default async function DashboardPage() {
         {canEdit ? (
           <div className="flex flex-wrap items-center gap-2">
             <Button asChild size="lg" variant="outline"><Link href="/day"><MessagesSquare />Мой день</Link></Button>
-            {me.role === "admin" ? <Button asChild size="lg" variant="outline"><Link href="/m"><Smartphone />Руководитель</Link></Button> : null}
             <Button asChild size="lg"><Link href="/tasks?new=1"><Plus />Новая задача</Link></Button>
           </div>
         ) : null}

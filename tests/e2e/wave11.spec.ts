@@ -136,14 +136,15 @@ test("leader app: tasks from a phrase, delegation, done and moved; meetings; not
   await expect(page).toHaveURL(/\/dashboard/);
 });
 
-test("leader app is linked from the user menu for administrators", async ({ page }) => {
+test("the CRM user menu and old director links are closed even for administrators", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await login(page);
   await page.getByRole("button", { name: /Админ Тестов/ }).first().click();
-  await page.getByRole("menuitem", { name: "Приложение руководителя" }).click();
-  await expect(page).toHaveURL(/\/m$/);
-  if (LEADER_FOCUS) await expect(page.getByRole("navigation", { name: "Разделы" }).getByRole("link")).toHaveCount(2);
-  else await expect(page.getByRole("link", { name: "Полная версия", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Профиль" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Приложение руководителя" })).toHaveCount(0);
+  for (const path of ["/m", "/m/tasks", "/settings/leader"]) {
+    expect((await page.request.get(path, { maxRedirects: 0 })).status()).toBe(404);
+  }
 });
 
 test("leader app: personal tasks are seen by nobody else (not even another admin); importance orders the day; voice fills the field", async ({ page }) => {

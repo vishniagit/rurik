@@ -18,11 +18,23 @@ export async function verify(crm, director, email, password) {
     page.on("response", r => {
       if (r.status()>=400) console.log(r.status(), new URL(r.url()).pathname);
     });
-    const jump = await get(crm + "/m/tasks");
-    assert.equal(jump.status(),307);
-    assert.equal(jump.headers().location,director + "/m/tasks");
-    assert.equal((await get(crm + "/api/director")).status(),404);
-    assert.equal((await get(crm + "/api/director/telegram")).status(),404);
+    const checkCrm = async (request) => {
+      for (const path of ["/m", "/m/tasks", "/m/tasks?seg=delegated", "/m/clients", "/settings/leader", "/leader.webmanifest", "/director.webmanifest",
+        "/api/director", "/api/director/telegram", "/api/director/transcript", "/api/m/voice"]) {
+        const response = await request.get(crm + path, {maxRedirects:0});
+        assert.equal(response.status(),404,path);
+        assert.equal(response.headers().location,undefined,path);
+      }
+    };
+    const checkLinks = async () => {
+      const links = await page.locator("a[href], option[value^='/']").evaluateAll(nodes => nodes.map(n => n.getAttribute("href") ?? n.value));
+      for (const link of links) {
+        const target = new URL(link,crm);
+        assert.notEqual(target.origin,director,page.url());
+        assert.doesNotMatch(target.pathname,/^\/(m|settings\/leader)(\/|$)/,page.url());
+      }
+    };
+    await checkCrm(ctx.request);
     const old = await get(director + "/dashboard");
     assert.equal(old.status(),307);
     assert.equal(old.headers().location,"/m");
@@ -39,11 +51,30 @@ export async function verify(crm, director, email, password) {
     const anon=await get(director+"/api/director/telegram");
     assert.ok([403,307].includes(anon.status()));
     if(anon.status()===307)assert.equal(new URL(anon.headers().location,director).pathname,"/login");
-    assert.equal((await login(crm,email)).status(),200);
+    await page.goto(crm + "/login?next=%2Fm");
+    await page.getByRole("heading",{name:"Вход в Рюрик",exact:true}).waitFor();
+    assert.equal(await page.getByText("Кабинет руководителя",{exact:true}).count(),0);
+    await page.locator('input[name=email]').fill(email);
+    await page.locator('input[name=password]').fill(password);
+    await page.locator('button[type=submit]').click();
+    await page.waitForURL(crm + "/dashboard");
+    await page.getByRole("heading",{name:"Сводка",exact:true}).waitFor({state:"attached"});
+    await checkCrm(ctx.request);
+    await checkLinks();
+    await page.getByTitle("Меню пользователя",{exact:true}).click();
+    await page.getByRole("menuitem",{name:"Профиль",exact:true}).waitFor();
+    await checkLinks();
+    await page.keyboard.press("Escape");
+    await page.goto(crm + "/settings");
+    await page.locator('a[href="/settings/security"]').first().waitFor({state:"attached"});
+    await checkLinks();
+    await page.goto(crm + "/day");
+    await page.getByRole("heading",{name:"Мой день",exact:true}).waitFor();
+    await checkLinks();
     assert.equal((await get(director + "/m")).status(),307);
     assert.ok([401,403].includes((await login(director,"staff@rurik.test")).status()),"staff must not sign in");
     assert.equal((await get(director + "/m")).status(),307);
-    console.log("Separate session, CRM redirect and manager denial OK");
+    console.log("Separate sessions, CRM navigation, employee day and manager denial OK");
     await page.goto(director + "/login");
     await page.locator('input[name=email]').fill(email);
     await page.locator('input[name=password]').fill(password);
@@ -235,6 +266,10 @@ export async function verify(crm, director, email, password) {
         headers:{Origin:crm},data:{email:"staff@rurik.test",password},
       });
       assert.equal(auth.status(),200);
+      await checkCrm(staff.request);
+      const day = await staff.request.get(crm + "/day",{maxRedirects:0});
+      assert.equal(day.status(),200);
+      assert.match(await day.text(),/Диалог о задачах/);
       const tasks = await staff.request.get(crm + "/tasks?view=all");
       assert.equal(tasks.status(),200);
       const html = await tasks.text();

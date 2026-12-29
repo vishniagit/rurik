@@ -371,7 +371,6 @@ export function DayChat({leader=false, reviewCount=0, plan, canEdit, voiceReady,
         <header><h2><CalendarDays size={18}/>Встречи</h2><Link href={"/calendar?view=day&date="+today}>Календарь<ChevronRight size={15}/></Link></header>
         {meetings.length ? meetings.map(m=><div className="rd-event" key={m.id}><b>{m.time}</b>{m.title}</div>) : <p className="rd-empty">Встреч на сегодня нет.</p>}
         </>}
-        {admin && !leader && <Link className="rd-return" href="/m">Кабинет руководителя<ChevronRight size={15}/></Link>}
       </aside>
     </div>
   </div>;

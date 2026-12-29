@@ -14,7 +14,7 @@ function initData(userId: number, token = TOKEN) {
   const secret = createHmac("sha256", "WebAppData").update(token).digest();
   return new URLSearchParams({ ...fields, hash: createHmac("sha256", secret).update(check).digest("hex") }).toString();
 }
-const launchUrl = (data: string) => `/m#tgWebAppData=${encodeURIComponent(data)}&tgWebAppVersion=8.0&tgWebAppPlatform=android&tgWebAppThemeParams=${encodeURIComponent(JSON.stringify({ bg_color: "#ffffff" }))}`;
+const launchUrl = (data: string) => `/dashboard#tgWebAppData=${encodeURIComponent(data)}&tgWebAppVersion=8.0&tgWebAppPlatform=android&tgWebAppThemeParams=${encodeURIComponent(JSON.stringify({ bg_color: "#ffffff" }))}`;
 
 test.describe("leader app, part 2", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -148,47 +148,25 @@ test.describe("leader app, part 2", () => {
     expect(box?.x).toBe(0);
     expect(box?.width).toBe(240);
 
-    // Settings: addresses with QR codes and what is ready.
-    await page.goto("/settings/leader");
-    await expect(page.getByTestId("leader-addresses")).toContainText("/m");
-    await expect(page.getByTestId("leader-checks")).toContainText("HTTPS-адрес (домен)");
-    await expect(page.getByTestId("leader-checks").locator("li[data-ok]").filter({ hasText: "Распознавание голоса" })).toHaveCount(1);
+    expect((await page.request.get("/settings/leader", { maxRedirects: 0 })).status()).toBe(404);
   });
 
-  test("telegram mini app: signs in by its launch data once, talks to Telegram; /app in the bot", async ({ page, request }) => {
+  test("employee bot opens the CRM, existing Telegram launch data works once", async ({ page, request }) => {
     test.setTimeout(150_000);
     await login(page);
     await botAndLink(page, request);
 
-    // /app: over http the bot sends a link for the browser (Mini App buttons need HTTPS).
+    // The team bot should never send a director link.
     await push(request, message({ text: "/app", entities: [{ type: "bot_command", offset: 0, length: 4 }] }));
-    await expect.poll(async () => (await sent(request)).some((m) => m.text?.includes("открывается в браузере телефона") && m.text.includes("/m")), { timeout: 15_000 }).toBe(true);
+    await expect.poll(async () => (await sent(request)).some((m) => m.text?.includes("/dashboard") && !m.text.includes("/m")), { timeout: 15_000 }).toBe(true);
 
-    // Opened from Telegram without a session: the login page signs in by itself and lands on «Сегодня».
+    // Opened from Telegram without a session: the login page signs in by itself and opens the CRM.
     await logout(page);
-    await page.addInitScript(() => {
-      const w = window as unknown as { __tg: [string, string][]; TelegramWebviewProxy: { postEvent: (t: string, d: string) => void } };
-      w.__tg = [];
-      w.TelegramWebviewProxy = { postEvent: (t, d) => { w.__tg.push([t, d]); } };
-    });
     const data = initData(CHAT);
     await page.goto(launchUrl(data));
-    await expect(page).toHaveURL(/\/m$/, { timeout: 20_000 });
-    await expect(page.getByRole("heading", { level: 1 })).toContainText(LEADER_FOCUS ? "Мой день" : "Админ");
-    const events = async () => (await page.evaluate(() => (window as unknown as { __tg: [string, string][] }).__tg)).map(([t, d]) => `${t} ${d}`);
-    await expect.poll(events).toContain("web_app_ready {}");
-    await expect.poll(events).toContain('web_app_setup_back_button {"is_visible":false}');
-    if (LEADER_FOCUS) {
-      await page.getByRole("navigation", { name: "Разделы" }).getByRole("link", { name: "Задачи" }).click();
-      await expect(page).toHaveURL(/\/m\/tasks$/);
-    } else {
-      // Inner screens get Telegram's «Назад», and it goes back.
-      await page.getByRole("navigation", { name: "Разделы" }).getByRole("link", { name: "Клиенты" }).click();
-      await page.locator('a[href^="/m/clients/"]').first().click();
-      await expect.poll(events).toContain('web_app_setup_back_button {"is_visible":true}');
-      await page.evaluate(() => (window as unknown as { Telegram: { WebView: { receiveEvent: (t: string, d: unknown) => void } } }).Telegram.WebView.receiveEvent("back_button_pressed", null));
-      await expect(page).toHaveURL(/\/m\/clients$/);
-    }
+    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 20_000 });
+    await expect(page.getByRole("heading", { name: "Сводка", exact: true })).toBeAttached();
+    await expect(page.locator('a[href="/m"]')).toHaveCount(0);
     // The same launch data again: refused (each works once) — the password form stays.
     await logout(page);
     await page.goto(launchUrl(data));

@@ -2,7 +2,7 @@ import { directorCookie, directorOnly, portalPath } from "@/lib/portal.mjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
 
-const PUBLIC_PATHS = ["/login", "/offline"];
+const PUBLIC_PATHS = ["/login", "/offline", "/leader.webmanifest", "/director.webmanifest"];
 
 const APP_URL = process.env.APP_URL ? new URL(process.env.APP_URL) : null;
 
@@ -32,6 +32,8 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    "/leader.webmanifest",
+    "/director.webmanifest",
     // The recording endpoint checks its own origin/session and streams the body with a hard limit.
     "/((?!api/auth|api/director/transcript$|api/calendar/feed|_next/static|_next/image|favicon.ico|rurik-legal\\.webp$|rurik-voice\\.js$|sw.js|manifest.webmanifest|leader.webmanifest|director.webmanifest|icons/|robots.txt).*)",
   ],

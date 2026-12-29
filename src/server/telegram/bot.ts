@@ -25,7 +25,7 @@ import { offerCapture, registerMemory } from "./memory";
 import { EXTRA_COMMANDS, registerExtra, voiceCaptureTarget } from "./extra";
 import { handleVoice, voiceButton } from "./voice";
 import { answerLogin, offerLogin } from "./login";
-import { registerMiniApp, syncMenuButtons } from "./miniapp";
+import { registerCrmLink, syncMenuButtons } from "./miniapp";
 import { siteAddresses } from "@/server/network/addresses";
 import { TeamPolling } from "./polling";
 
@@ -318,7 +318,7 @@ function buildBot(token: string, proxy: string | null) {
     ...(admin ? [`• В подключённой группе ответьте на сообщение: /remember@${ctx.me.username} или /task@${ctx.me.username}. Клиента для записи можно выбрать здесь.`] : []),
     "• /client название — карточка клиента с кнопками «Задача» и «Заметка»",
     "• /debts — кто сколько должен, /chats — сообщения клиентов без ответа",
-    ...(admin ? ["• /app — приложение руководителя: сегодня, задачи, календарь, клиенты"] : []),
+    "• /app — открыть CRM",
     "• 🎙 Голосом: «поставь задачу…», «напомни…», «запиши консультацию с … завтра в 11», «провёл консультацию с …, час, обсудили…», «заметка по …», «покажи клиента …», «что на сегодня», «кто должен», «подскажи…»",
     "• Уведомления о письмах, задачах и встречах настраиваются в профиле Рюрика.",
         ...(ask ? ["• ? вопрос (или /ask вопрос) — спросить помощника: «? кто должен больше всех», «? что с Ромашкой»"] : []),
@@ -349,7 +349,7 @@ function buildBot(token: string, proxy: string | null) {
   b.command("today", async (ctx) => ctx.reply(await todayText(me(ctx).userId), { parse_mode: "HTML" }));
   registerMemory(b, me);
   registerExtra(b, me);
-  registerMiniApp(b, me);
+  registerCrmLink(b);
 
   b.callbackQuery(/^v:(ok|in|no):/, async (ctx) => {
     const u = me(ctx);
@@ -473,6 +473,7 @@ export function syncTelegramBot() {
 async function configureMenu(bot: Bot) {
   await bot.api.setMyCommands([
     { command: "today", description: "Задачи и события на сегодня" },
+    { command: "app", description: "Открыть CRM" },
     ...EXTRA_COMMANDS,
     { command: "ask", description: "Спросить помощника по базе" },
     { command: "help", description: "Что умеет бот" },

@@ -1,4 +1,4 @@
-import {directorOnly} from "@/lib/portal.mjs";
+import { directorOnly, loginDestination } from "@/lib/portal.mjs";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { LogoMark } from "@/components/brand/logo";
@@ -16,7 +16,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const needsEnrollment = separate && user && await mustEnroll2fa(user);
   if (user && !needsEnrollment) redirect(separate ? "/m" : "/dashboard");
   const { next } = await searchParams;
-  const nextPath = separate ? (next === "/m/tasks" ? "/m/tasks" : "/m") : typeof next === "string" && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? next : "/dashboard";
+  const nextPath = loginDestination(next);
 
   return (
     <main className="ry-login">
@@ -27,7 +27,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
 
       <section className="ry-login-panel" aria-labelledby="login-title">
         <h1 id="login-title">{separate?"Кабинет руководителя":"Вход в Рюрик"}</h1>
-        <p className="ry-login-subtitle">{separate ? "Мой день, проекты и поручения" : nextPath === "/m" || nextPath.startsWith("/m/") ? "Кабинет руководителя" : "Юридическое сопровождение и безопасность"}</p>
+        <p className="ry-login-subtitle">{separate ? "Мой день, проекты и поручения" : "Юридическое сопровождение и безопасность"}</p>
         {needsEnrollment ? <p role="status">Войдите в основную CRM и включите двухфакторную авторизацию в разделе «Настройки → Безопасность». Затем обновите эту страницу.</p> :
           <LoginForm next={nextPath} telegram={!separate && !!(await telegramLoginBot())} />}
       </section>
