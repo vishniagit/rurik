@@ -17,6 +17,7 @@ export type CurrentUser = {
   role: Role;
   timezone: string;
   twoFactorEnabled: boolean;
+  directorViewer?: boolean;
 };
 
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
@@ -32,6 +33,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     role,
     timezone: (session.user as { timezone?: string }).timezone ?? "Europe/Moscow",
     twoFactorEnabled: !!(session.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled,
+    directorViewer: directorOnly() && (await (await import("@/server/director/review")).reviewRole(session.user.id)) === "viewer",
   };
 });
 
@@ -52,6 +54,10 @@ export async function requireUser(): Promise<CurrentUser> {
     const isPageRender = !h.get("next-action") && (h.get("x-ryurik-path") ?? "") === SECURITY_PAGE;
     if (!isPageRender) redirect(`${SECURITY_PAGE}?required=1`);
   }
+  if (user.directorViewer) {
+    const h = await headers();
+    if (h.get("next-action") || h.get("x-ryurik-path") !== "/m") redirect("/m");
+  }
   return user;
 }
 
@@ -65,6 +71,7 @@ export async function requireUserForEnrollment(): Promise<CurrentUser> {
 /** For actions that change data: observers (read-only role) are sent back with a notice. */
 export async function requireWriter(): Promise<CurrentUser> {
   const user = await requireUser();
+  if (user.directorViewer) redirect("/m");
   if (user.role === "observer") redirect("/dashboard?readonly=1");
   return user;
 }

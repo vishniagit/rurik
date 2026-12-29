@@ -1,5 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { directorEditor } from "@/server/director/review-filter";
 import { db, type Db } from "@/db";
 import { appSetting, user } from "@/db/schema";
 import { encryptSecret } from "@/lib/secrets";
@@ -23,7 +24,7 @@ const runtime="directorBotRuntime";
 type Read = Pick<Db,"select">;
 async function activeAdmin(conn:Read,id:string):Promise<Actor|null>{
   const [u]=await conn.select({name:user.name,role:user.role,banned:user.banned,twoFactorEnabled:user.twoFactorEnabled})
-    .from(user).where(eq(user.id,id));
+    .from(user).where(and(eq(user.id,id), directorEditor(id)));
   if(!u || u.banned || u.role!=="admin")return null;
   if(!u.twoFactorEnabled && (await getSetting("security",conn)).value.require2fa)return null;
   return {id,name:u.name};

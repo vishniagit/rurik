@@ -25,6 +25,7 @@ export const metadata: Metadata = {
 export default async function LeaderLayout({ children }: LayoutProps<"/m">) {
   const me = await requireUser();
   if (me.role !== "admin") redirect("/dashboard");
+  if (me.directorViewer) return <div className="dm-app">{children}<VersionWatch build={buildId()} /></div>;
   const [users, clients] = await Promise.all([activeUsers(), directorOnly()?[]:clientOptions()]);
   return (
     <div className="dm-app">

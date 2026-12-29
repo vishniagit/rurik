@@ -30,6 +30,8 @@ import {
 } from "lucide-react";
 import { Daily, Overview, Sidebar, Services } from "./workspace";
 import { Activity } from "./activity";
+import { ReviewAccess } from "./review-access";
+import { ProjectReview } from "./project-review";
 import { type Plan } from "@/app/(app)/day/dialog";
 import { dayKey } from "@/app/m/dates";
 import { type Card, type Entry, type View, type Source, type Turn, labels, shortDate, writable } from "@/lib/director/types";
@@ -427,6 +429,8 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
   const modelState=h.services?.model?"ИИ подключён":h.checking?"Проверка…":"Команды";
   const setSection=(n:number)=>{if(n!==tab)h.stop();setTab(n)};
   const day=plan.today===today?plan.today:today;
+  if (popup === "review-preview")
+    return <div className="dr-preview"><ProjectReview onBack={() => setPopup("history")} /></div>;
   return (
     <section className="dh dh-root" data-portable={h.services?.standalone}>
       <Sidebar h={h} show={setPopup} select={project} chat={()=>setTab(0)} transcribe={transcribe}/>
@@ -579,6 +583,7 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
       )}
       {popup === "history" && (
         <Modal title="Беседы и настройки" close={close}>
+          {v.tasksOnly && <ReviewAccess view={v} preview={() => setPopup("review-preview")} />}
           <button onClick={transcribe}><AudioLines/>Расшифровать встречу</button>
           <button onClick={()=>setPopup("search")}><Search/>Поиск по темам</button>
           {v.tasksOnly && <button onClick={async()=>{h.stop();const result=await authClient.signOut();if(!result.error)window.location.replace("/login");else h.setError("Не удалось выйти. Попробуйте ещё раз.");}}>Выйти из кабинета</button>}

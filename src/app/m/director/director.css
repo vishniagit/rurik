@@ -653,6 +653,15 @@
   box-shadow: var(--dm-shadow-3);
   overflow: auto;
 }
+.dh-review-access { padding: 10px 12px; margin: 8px 0; border: var(--hair); border-radius: 14px; overflow-wrap: anywhere; }
+.dh-review-access strong { font-size: 15px; }
+.dh-review-access summary { display: flex; align-items: center; gap: 8px; min-height: 42px; color: var(--dm-accent); cursor: pointer; }
+.dh-review-access summary::-webkit-details-marker { display:none; }
+.dh-review-access summary::after { content: "+"; margin-left: auto; }
+.dh-review-access details[open] summary::after { content: "−"; }
+.dh-review-access p { font-size: 13px; line-height: 1.45; margin: 6px 0 10px; }
+.dh-review-access button { width: 100%; margin-top: 6px; }
+.dh-review-access [role="status"] { color:var(--dm-success); }
 .dh-popup::backdrop {
   background: var(--dm-scrim);
   backdrop-filter: blur(4px);

@@ -26,6 +26,7 @@ import {
   writable,
 } from "@/lib/director/types";
 import { taskVisible } from "../task-visible";
+import { directorEditor } from "./review-filter";
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export type Actor = { id: string; name: string };
 export const enabled = () => !crmOnly() && (directorOnly() || process.env.RURIK_DIRECTOR === "1");
@@ -48,7 +49,8 @@ export async function allowed(tx: Tx, me: string, lock = false) {
   return directorOnly() ? list.map(p=>({...p,clientId:null,dealId:null})):list;
 }
 export async function admin(tx: Tx, me: string, lock = false) {
-  const q = tx.select({ id: user.id, role: user.role, banned: user.banned }).from(user).where(eq(user.id, me));
+  const q = tx.select({ id: user.id, role: user.role, banned: user.banned }).from(user)
+    .where(and(eq(user.id, me), directorEditor(me)));
   const [who] = lock ? await q.for("update") : await q;
   check(who?.role === "admin" && !who.banned);
 }

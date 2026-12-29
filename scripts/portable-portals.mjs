@@ -120,6 +120,15 @@ async function start(){
   const children=[];
   let owner=null, active=false, closing=false;
   const frames=[];
+  // PGlite has one backend. A fixture query between a child's Parse and Bind
+  // would replace its unnamed statement. Queue the whole fixture operation
+  // alongside IPC frames and run it only when the backend is idle.
+  function fixtureOperation(run){
+    return new Promise((resolve,reject)=>{
+      frames.push({run,resolve,reject});
+      void pump();
+    });
+  }
   const stop=async(code=0)=>{
     if(closing)return;
     closing=true;
@@ -134,7 +143,12 @@ async function start(){
       while(!closing){
         const index=frames.findIndex(x=>owner===null||x.child===owner);
         if(index<0)break;
-        const {child,frame}=frames.splice(index,1)[0];
+        const [item]=frames.splice(index,1);
+        if(item.run){
+          try{item.resolve(await item.run())}catch(e){item.reject(e)}
+          continue;
+        }
+        const {child,frame}=item;
         owner=child;
         const response=Buffer.from(await db.execProtocolRaw(frame));
         if(response.length)child.send({stream:response});
@@ -191,6 +205,9 @@ async function start(){
       }else{
         const {verify}=await import("../tests/director/portals.mjs");
         await verify(host(ports[0]),host(ports[1]),email,credentials.LOCAL_PASSWORD);
+        const {verifyProjectReview}=await import("../tests/director/project-review.mjs");
+        await verifyProjectReview(host(ports[0]),host(ports[1]),email,credentials.LOCAL_PASSWORD,
+          run=>fixtureOperation(()=>db.transaction(run)));
       }
       console.log("PORTALS PASS");
       return stop();

@@ -13,6 +13,8 @@ import { storagePath, guessMime } from "@/server/documents/storage";
 import { renderSpeech, speechReady } from "@/server/director/speech";
 import { topicQuery } from "@/lib/director/topics";
 import { searchTopics } from "@/server/director/topics";
+import { directorOnly } from "@/lib/portal.mjs";
+import { configureReview, projectReview, reviewSettings } from "@/server/director/review";
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { "Cache-Control": "private, no-store" } });
 const params = z.object({
@@ -39,6 +41,17 @@ export async function GET(req: Request) {
   if (!actor) return json({ error: "Нет доступа" }, 403);
   try {
     const url = new URL(req.url);
+    if (url.searchParams.has("review")) {
+      if (!directorOnly()) return json({ error: "Нет доступа" }, 403);
+      if (url.searchParams.get("review") === "settings") return json(await reviewSettings(actor.id));
+      const preview = url.searchParams.get("review") === "preview";
+      if (!preview && url.searchParams.get("review") !== "projects") return json({ error: "Нет доступа" }, 403);
+      try { return json(await projectReview(actor.id, preview)); }
+      catch (e) {
+        return e instanceof DirectorError ? json({ error: "Нет доступа" }, 403) :
+          json({ error: "Не удалось загрузить проекты." }, 503);
+      }
+    }
     if (url.searchParams.has("status")) {
       const { localEnabled, resolveLocal } = await import("@/server/assistant/local-model");
       const { getSetting } = await import("@/lib/settings/store");
@@ -113,6 +126,14 @@ export async function POST(req: Request) {
     }
     check(type.startsWith("application/json") && Number(req.headers.get("content-length")) <= 500000);
     const raw = await req.json();
+    if (raw?.op === "configure-review") {
+      if (!directorOnly()) return json({ error: "Нет доступа" }, 403);
+      const { viewerId } = z.strictObject({
+        op: z.literal("configure-review"), viewerId: z.string().min(1).max(128).nullable(),
+      }).parse(raw);
+      await configureReview(actor.id, viewerId);
+      return json({ ok: true });
+    }
     if (raw?.op === "cancel") {
       const target = z.object({ chatId: z.uuid(), requestId: z.uuid(), revision: z.number().int().nonnegative() }).parse(raw);
       return json(await cancelAnswer(actor.id, target));

@@ -1,0 +1,71 @@
+.dm-app:has(> .dr-review) { padding-left: 0; }
+.dr-preview { position: fixed; inset: 0; z-index: 120; background: var(--dm-canvas); overflow: auto; }
+.dr-review {
+  max-width: 1152px;
+  margin: auto;
+  padding: calc(32px + env(safe-area-inset-top)) 24px calc(48px + env(safe-area-inset-bottom));
+  overflow-wrap: anywhere;
+}
+.dr-review button, .dr-review label, .dr-header, .dr-header p, .dr-actions, .dr-details nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dr-review button {
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: var(--dm-radius-md);
+  font-size: 14px;
+  font-weight: var(--dm-weight-medium);
+  cursor: pointer;
+  transition: background-color var(--dm-duration-fast) var(--dm-ease);
+}
+.dr-review button:disabled { opacity: .65; cursor: default; }
+.dr-review button:enabled:hover { background-color: var(--dm-surface-hover); }
+.dr-review svg { flex: none; width: 17px; height: 17px; }
+.dr-header { justify-content: space-between; gap: 16px; }
+.dr-header p, .dr-status, .dr-details p, .dr-empty { font-size: 14px; color: var(--dm-muted); }
+.dr-header p { margin-top: 6px; flex-wrap: wrap; gap: 6px; }
+.dr-header p span { font-weight: var(--dm-weight-medium); color: var(--dm-foreground); }
+.dr-actions { flex: none; }
+.dr-actions button { background: var(--dm-surface); border: 1px solid var(--dm-border); box-shadow: var(--dm-shadow-1); }
+.dr-status { margin: 8px 0 16px; min-height: 20px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.dr-columns { display: grid; align-items: start; gap: 20px; grid-template-columns: minmax(232px, 28%) minmax(0, 1fr); }
+.dr-list { position: sticky; top: 16px; padding: 8px; }
+.dr-list label { color: var(--dm-muted); padding: 0 12px; border-bottom: 1px solid var(--dm-border); margin-bottom: 8px; }
+.dr-list label:focus-within { outline: 2px solid var(--dm-focus); border-radius: var(--dm-radius-md); }
+.dr-list input { color: var(--dm-foreground); width: 100%; min-width: 0; font-size: 16px; height: 44px; outline: none; }
+.dr-list > div { max-height: calc(100dvh - 128px); overflow-y: auto; scrollbar-width: thin; }
+.dr-list button { width: 100%; text-align: left; }
+.dr-list button[aria-pressed=true] { color: var(--dm-accent); background: var(--dm-accent-soft); }
+.dr-details header { padding: 20px 24px 12px; }
+.dr-details h2 { font-size: 21px; line-height: 1.3; font-weight: var(--dm-weight-strong); letter-spacing: -.025em; }
+.dr-details h2 + p { margin-top: 6px; white-space: pre-wrap; }
+.dr-details nav { padding: 0 12px; gap: 0; border-bottom: 1px solid var(--dm-border); }
+.dr-details nav button { border-radius: 0; justify-content: center; gap: 6px; color: var(--dm-muted); }
+.dr-details nav button[aria-pressed=true] { color: var(--dm-accent); box-shadow: inset 0 -2px; }
+.dr-details nav span { font-size: 12px; font-variant-numeric: tabular-nums; }
+.dr-details article { margin: 0 24px; padding: 18px 0; }
+.dr-details article + article { border-top: 1px solid var(--dm-border); }
+.dr-details article p { font-size: 13px; }
+.dr-details article h3 { margin-top: 4px; font-size: 16px; font-weight: var(--dm-weight-strong); }
+.dr-details article div { white-space: pre-wrap; margin-top: 8px; }
+.dr-empty { padding: 24px; }
+.dr-empty[role=alert] { color: var(--dm-danger); }
+@media (prefers-reduced-motion: no-preference) {
+  .dr-review svg[data-busy=true] { animation: dr-refresh 1s linear infinite; }
+  @keyframes dr-refresh { to { transform: rotate(360deg); } }
+}
+@media (max-width: 760px) {
+  .dr-review { padding: calc(16px + env(safe-area-inset-top)) 12px calc(24px + env(safe-area-inset-bottom)); }
+  .dr-header { flex-wrap: wrap; gap: 12px; }
+  .dr-columns { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .dr-list { position: static; }
+  .dr-list > div { max-height: 132px; }
+  .dr-details header { padding: 16px 16px 8px; }
+  .dr-details nav { padding: 0 4px; }
+  .dr-details nav button { flex: 1 auto; font-size: 13px; padding: 8px 4px; gap: 4px; }
+  .dr-details article { margin: 0 16px; padding: 14px 0; }
+  .dr-empty { padding: 16px; }
+}

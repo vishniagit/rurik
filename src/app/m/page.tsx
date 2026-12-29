@@ -25,6 +25,7 @@ import { Card, Empty, Group, Row, Rows, Screen, type Tone } from "./ui";
 
 import { LEADER_FOCUS } from "./mode";
 import { DayWorkspace } from "../(app)/day/workspace";
+import { ProjectReview } from "./director/project-review";
 
 export const metadata: Metadata = { title: LEADER_FOCUS ? "Мой день" : "Сегодня" };
 
@@ -37,6 +38,7 @@ function greeting() {
 export default async function TodayPage() {
   const me = await requireUser();
   if (me.role !== "admin") redirect("/dashboard");
+  if (me.directorViewer) return <ProjectReview />;
   if (LEADER_FOCUS) return <main className="dm-day-workspace" id="main"><DayWorkspace leader /></main>;
   const scope = await ownerScope(me);
   const today = dayKey(new Date());
