@@ -27,9 +27,10 @@ try{
     stdin:{contents:[
       'export {pollOnce} from "./src/server/director-telegram/index";',
       'export {connect} from "./src/server/director-telegram/session";',
+      'export {readBotState} from "./src/server/director-telegram/config";',
       'export {setSetting} from "./src/lib/settings/store";',
       'export {handle} from "./src/server/director/service";',
-      'export {sortGroups} from "./src/server/director-telegram/groups";',
+      'export {sortGroups,refreshPeople} from "./src/server/director-telegram/groups";',
     ].join("\n"),resolveDir:process.cwd(),loader:"ts"},
     bundle:true,platform:"node",format:"cjs",packages:"external",outfile:".preview/telegram-groups.cjs",
     plugins:[{name:"isolated-runtime",setup(b){
@@ -44,7 +45,7 @@ try{
       })[a.path]}));
     }}]
   });
-  const {pollOnce,connect,setSetting,handle,sortGroups}=require("../../.preview/telegram-groups.cjs");
+  const {pollOnce,connect,setSetting,handle,sortGroups,refreshPeople,readBotState}=require("../../.preview/telegram-groups.cjs");
   const actor={id:"me",name:"Денис"};
   await pg.exec('insert into "user"(id,name,email,role) values (\'me\',\'Денис\',\'d@test.invalid\',\'admin\'), (\'iv\',\'Иван Петров\',\'i@test.invalid\',\'manager\')');
   const botId=12345678, token=botId+":"+randomBytes(32).toString("hex");
@@ -123,6 +124,7 @@ try{
   const rows=await stored();
   assert.ok(rows.every(m=>m.sorted_at && m.turn_id));
   assert.equal(rows.filter(m=>m.project_id).length,2);
+  assert.deepEqual(rows.map(m=>m.items.length),[0,1,1,2,0,0]);
   const file=(await pg.query("select project_id,title from director_record where kind='file'")).rows;
   assert.ok(file.length===1 && file[0].project_id);
   const [g]=await groups();
@@ -149,14 +151,29 @@ try{
   assert.deepEqual((await groups()).map(x=>[x.groupId,x.state,x.admin,x.chatId]),[["-100777","on",true,g.chatId]]);
   await post("Сообщение в новой группе");
   assert.equal((await stored()).filter(m=>m.group_id==="-100777").length,1);
+  // People: administrators and size from Telegram, the rest as they write, join or leave.
+  api.groupPeople=async id=>{assert.equal(id,"-100777");return {size:9,list:[
+    {status:"creator",user:{id:5000000001,is_bot:false,first_name:"Олег",last_name:"К",username:"oleg"}},
+    {status:"administrator",user:{id:botId,is_bot:true,first_name:"bot"}}]};};
+  await refreshPeople(await connect(),api);
+  await emit({message:{chat,from:anna,date:now(),message_id:++number,new_chat_members:[{id:78,is_bot:false,first_name:"Пётр"}]}});
+  await emit({chat_member:{chat,new_chat_member:{status:"left",user:{id:78,is_bot:false,first_name:"Пётр"}}}});
+  await emit({message:{chat,from:{id:1087968824,is_bot:true,first_name:"Group"},sender_chat:{id:-100777,title:"Объект"},date:now(),message_id:++number,text:"Анонимно"}});
+  const listed=(await readBotState("me")).groups[0];
+  assert.equal(listed.size,9);
+  assert.deepEqual(listed.people.map(p=>[p.id,p.name,p.role]).sort(),[["1024","Анна","member"],["12345678","bot","admin"],
+    ["5000000001","Олег К","owner"],["77","Анна","member"],["78","Пётр","left"]]);
+  const authors=(await stored()).filter(m=>m.group_id==="-100777").map(m=>m.author_id);
+  assert.deepEqual(authors,["77",null]);
+  assert.equal(Number((await pg.query("select count(*) n from app_setting where value::text like '%5000000001%'")).rows[0].n),0);
   // Permission withdrawn while the model works: nothing is created.
   await sortGroups(await connect(),api,signal,later()+1200000,async()=>{await allow({state:"off"});return {messages:[],items:[item(1,"Поздняя задача")]};});
   assert.equal((await tasks()).length,3);
   await post("После отключения");
-  assert.equal((await stored()).filter(m=>m.group_id==="-100777").length,1);
+  assert.equal((await stored()).filter(m=>m.group_id==="-100777").length,2);
   await emit({message:{chat:{id:1024,type:"private"},from:{id:1024,is_bot:false},date:now(),message_id:1,text:"/menu"}});
   assert.equal(sent.length,1);
-  console.log("PASS Telegram groups: permission, storage, edits, files, voice, automatic tasks, no commands, retry, supergroup, revocation");
+  console.log("PASS Telegram groups: permission, storage, edits, files, voice, automatic tasks, no commands, retry, supergroup, people and IDs, revocation");
 }finally{
   await pg.close();
   if(dirname(storage)===root && storage.startsWith(resolve(root,"telegram-groups-")))rmSync(storage,{recursive:true,force:true});

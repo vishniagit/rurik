@@ -6,7 +6,7 @@ import { handle } from "@/server/director/service";
 import { authorize,begin,connect,finish,heartbeat,linkBot,positionOf,readCursor,type Connection,type Position } from "./session";
 import { BotUnavailable,privateEvent,telegram,type Telegram,type Reply } from "./transport";
 import { dialog, welcome } from "./dialog";
-import { groupUpdate, sortGroups } from "./groups";
+import { groupUpdate, refreshPeople, sortGroups } from "./groups";
 
 const host=globalThis as typeof globalThis & {rurikDirectorBot?:AbortController};
 
@@ -101,7 +101,11 @@ export function startDirectorBot(){
   async function sort(){
     try{
       const c=ready ? await connect() : null;
-      if(c)await sortGroups(c,telegram(c.token,c.proxyUrl,signal),signal);
+      if(c){
+        const api=telegram(c.token,c.proxyUrl,signal);
+        await refreshPeople(c,api);
+        await sortGroups(c,api,signal);
+      }
     } catch { console.warn("Telegram: не удалось проверить сообщения групп."); }
     later();
   }

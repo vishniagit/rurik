@@ -131,6 +131,15 @@ export function TelegramSettings() {
               <button disabled={!!busy} className={g.state==="on"?"dh-tg-remove":undefined}
                 aria-label={(g.state==="on"?"Не читать группу ":"Читать группу ")+g.title}
                 onClick={()=>void load("group",{group:g.key,read:g.state!=="on"})}>{g.state==="on"?"Не читать":"Читать группу"}</button>
+              {g.people.length>0 && <details>
+                <summary>{"Участники: "+g.people.filter(p=>p.role!=="left").length+(g.size?" из "+g.size:"")}</summary>
+                <ul className="dh-tg-people">{g.people.map(p=><li key={p.id}>
+                  <span>{p.name}{p.username?" · @"+p.username:""}{p.bot?" · бот":""}{{owner:" · владелец",admin:" · администратор",left:" · вышел"}[p.role]??""}</span>
+                  <code>{p.id}</code>
+                </li>)}</ul>
+                <button type="button" onClick={()=>void navigator.clipboard.writeText(g.people.map(p=>[p.id,p.name,p.username?"@"+p.username:""].join("\t")).join("\n")).then(()=>setNotice("Список скопирован."),()=>setError("Не удалось скопировать список."))}>Скопировать список</button>
+                <p>Telegram сообщает боту только администраторов. Остальные появятся здесь, когда напишут в группу, войдут или выйдут.</p>
+              </details>}
               <p>{g.left ? "Бота удалили из этой группы." : g.state!=="on" ? "Сообщения не сохраняются." :
                 "Новые сообщения сохраняются и раскладываются по проектам. Задачи создаются без подтверждения."}
                 {!g.left && !g.admin && " Чтобы бот видел все сообщения, назначьте его администратором группы."}</p>

@@ -211,6 +211,13 @@
       "when": 1798540417450,
       "tag": "0029_director_groups",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798543552090,
+      "tag": "0030_director_group_members",
+      "breakpoints": true
     }
   ]
 }

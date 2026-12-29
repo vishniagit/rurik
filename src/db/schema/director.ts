@@ -129,6 +129,7 @@ export const directorGroupMessage = pgTable(
     groupId: text("group_id").notNull(),
     messageId: integer("message_id").notNull(),
     author: text().notNull(),
+    authorId: text("author_id"),
     kind: text().notNull(),
     text: text().notNull().default(""),
     replyTo: text("reply_to").notNull().default(""),
@@ -142,9 +143,25 @@ export const directorGroupMessage = pgTable(
     projectId: project(),
     turnId: uuid("turn_id").references(() => directorTurn.id),
     sortedAt: timestamp("sorted_at", { withTimezone: true }),
+    /** Review items made from this message. Their receipts lead to the saved tasks and records. */
+    items: uuid().array().notNull().default([]),
   },
   (t) => [
     uniqueIndex("director_group_once").on(t.groupId, t.messageId),
     index("director_group_queue").on(t.groupKey, t.sortedAt, t.sentAt),
   ],
+);
+/** People seen in a group: its administrators, authors and those who joined or left. The Bot API has no full list. */
+export const directorGroupMember = pgTable(
+  "director_group_member",
+  {
+    ...audit(),
+    groupKey: text("group_key").notNull(),
+    telegramId: text("telegram_id").notNull(),
+    name: text().notNull(),
+    username: text(),
+    bot: boolean().notNull().default(false),
+    role: text().notNull().default("member"),
+  },
+  (t) => [uniqueIndex("director_group_person").on(t.groupKey, t.telegramId)],
 );

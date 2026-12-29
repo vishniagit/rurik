@@ -9,6 +9,8 @@ export type CheckStatus = { ok: boolean; at: string; message: string };
 export type BotGroup = {
   key: string; groupId: string; title: string; state: "new" | "on" | "off";
   admin?: boolean; left?: boolean; since?: string; chatId?: string;
+  /** Size reported by Telegram, the bot included. */
+  size?: number;
 };
 
 export type SettingsMap = {

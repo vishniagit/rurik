@@ -206,6 +206,12 @@ try{
       assert.ok(Date.parse((await row()).value.groups[0].since)<=Date.now());
       assert.ok(!JSON.stringify((await read()).bot).includes("-1001"));
       await layout();
+      const groupKey=(await row()).value.groups[0].key;
+      await pg.query("insert into director_group_member(created_by,group_key,telegram_id,name,username,role) values ('chief',$1,'5000000001','Константин Константинопольский','konstantin_konstantinopolsky','owner')",[groupKey]);
+      await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+      await page.getByText(/^Участники: 1/).click();
+      await page.getByText("5000000001").waitFor();
+      await layout();
       await page.screenshot({path:".preview/telegram-group.png"});
       console.log("Group allowed");
       await page.getByRole("button",{name:/Отключить аккаунт Анна/}).click();

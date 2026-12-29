@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db, type Db } from "@/db";
-import { appSetting, user } from "@/db/schema";
+import { appSetting, directorGroupMember, user } from "@/db/schema";
 import { encryptSecret } from "@/lib/secrets";
 import { checkBotIdentity, getSetting, linkedAccounts, lockBotSettings, MAX_BOT_ACCOUNTS, type SettingsMap } from "@/lib/settings/store";
 import { httpFetch, networkErrorMessage } from "@/lib/integrations/http";
@@ -62,7 +62,8 @@ async function admin(me: string, tx?: Transaction) {
   if (!actor || actor.banned || actor.role !== "admin") throw new BotSetupError("Нет доступа к настройке бота.", 403);
 }
 
-export function botState(me:string, settings: Settings["value"], heartbeat?:Record<string,unknown>, now = Date.now()) {
+type GroupPerson = Pick<typeof directorGroupMember.$inferSelect,"groupKey"|"telegramId"|"name"|"username"|"bot"|"role">;
+export function botState(me:string, settings: Settings["value"], heartbeat?:Record<string,unknown>, now = Date.now(), people: GroupPerson[] = []) {
   if (settings.enabled && settings.ownerId !== me)
     return {state:"other" as const, revision:null};
   const revision = settings.revision ?? null;
@@ -81,8 +82,18 @@ export function botState(me:string, settings: Settings["value"], heartbeat?:Reco
     pairingExpiresAt: inviting ? expires : undefined,
     accounts: accounts.map(a => ({key:a.key, name:a.name, suffix:a.telegramId.slice(-4), linkedAt:a.linkedAt})),
     full: accounts.length >= MAX_BOT_ACCOUNTS,
-    groups: (settings.groups ?? []).map(g => ({key:g.key, title:g.title, state:g.state, admin:!!g.admin, left:!!g.left})),
+    groups: (settings.groups ?? []).map(g => ({key:g.key, title:g.title, state:g.state, admin:!!g.admin, left:!!g.left, size:g.size,
+      // The owner asked for these IDs. Linked accounts above still show only the last digits.
+      people: people.filter(p => p.groupKey === g.key).map(p => ({id:p.telegramId, name:p.name, username:p.username, bot:p.bot, role:p.role}))})),
   };
+}
+
+async function peopleOf(me: string, value: Settings["value"], tx?: Transaction): Promise<GroupPerson[]> {
+  const keys = value.enabled && value.ownerId === me ? (value.groups ?? []).map(g => g.key) : [];
+  if (!keys.length) return [];
+  return (tx ?? db).select().from(directorGroupMember)
+    .where(and(eq(directorGroupMember.createdBy,me),inArray(directorGroupMember.groupKey,keys)))
+    .orderBy(asc(directorGroupMember.name)).limit(1000);
 }
 
 export async function readBotState(me: string) {
@@ -92,7 +103,8 @@ export async function readBotState(me: string) {
     return row?.value;
   };
   const [settings, heartbeat] = await Promise.all([read("directorBot"),read("directorBotRuntime")]);
-  return botState(me,{enabled:false,...settings},heartbeat);
+  const value:Settings["value"] = {enabled:false,...settings};
+  return botState(me,value,heartbeat,Date.now(),await peopleOf(me,value));
 }
 
 export function authorizeCommand(me: string, current: Settings["value"], cmd: Command) {
@@ -144,14 +156,14 @@ export async function configureBot(me:string, cmd:Command) {
         ? {...g, state:"on" as const, since:g.state === "on" ? g.since : new Date().toISOString()} : {...g, state:"off" as const});
       const value = {...latest.value, groups};
       await tx.update(appSetting).set({value,updatedBy:me,updatedAt:new Date()}).where(eq(appSetting.key,"directorBot"));
-      return {bot:botState(me,value)};
+      return {bot:botState(me,value,undefined,Date.now(),await peopleOf(me,value,tx))};
     }
     if (cmd.op === "unlink") {
       // The other accounts keep their revision, chats and update position. authorize() reads this list for every message.
       const value = {...latest.value, accounts:linkedAccounts(latest.value).filter(a => a.key !== cmd.account),
         telegramId:undefined, linkedAt:undefined};
       await tx.update(appSetting).set({value,updatedBy:me,updatedAt:new Date()}).where(eq(appSetting.key,"directorBot"));
-      return {bot:botState(me,value)};
+      return {bot:botState(me,value,undefined,Date.now(),await peopleOf(me,value,tx))};
     }
     if (!bot || !token) throw new BotSetupError("Проверьте токен.");
     await checkBotIdentity(tx,"directorBot",token);
@@ -162,6 +174,6 @@ export async function configureBot(me:string, cmd:Command) {
       : cmd.op === "renew" ? {...fresh.value, groups:latest.value.groups} : fresh.value;
     await save(value,encryptSecret(JSON.stringify({token,pairingCode:code})));
     // Exactly one issuance. GET never returns an existing pairing code.
-    return {bot:botState(me,value),code};
+    return {bot:botState(me,value,undefined,Date.now(),await peopleOf(me,value,tx)),code};
   });
 }

@@ -84,8 +84,13 @@ export function telegram(token: string, proxy: string | undefined, signal: Abort
   }
   return {
     async updates(offset:number) {
-      const result=await call("getUpdates",{offset,timeout:15,limit:10,allowed_updates:["message","edited_message","callback_query","my_chat_member"]},25000);
+      const result=await call("getUpdates",{offset,timeout:15,limit:10,allowed_updates:["message","edited_message","callback_query","my_chat_member","chat_member"]},25000);
       return z.array(z.object({update_id:numberId}).passthrough()).parse(result);
+    },
+    async groupPeople(id:string) {
+      const list=z.array(z.object({status:z.string(),user:z.unknown()})).parse(await call("getChatAdministrators",{chat_id:id}));
+      const size=numberId.parse(await call("getChatMemberCount",{chat_id:id}));
+      return {list,size};
     },
     async ack(id:string) { await call("answerCallbackQuery",{callback_query_id:id},4500).catch(()=>{}); },
     async send(id:string, reply:Reply) {

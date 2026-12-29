@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
-  appSetting, directorChat as chat, directorGroupMessage as message, directorRecord as rec, directorTurn as turn,
+  appSetting, directorChat as chat, directorGroupMember as member, directorGroupMessage as message, directorRecord as rec, directorTurn as turn,
 } from "@/db/schema";
 import { getSetting, lockBotSettings, type BotGroup } from "@/lib/settings/store";
 import { validate } from "@/lib/director/plan";
@@ -27,10 +27,18 @@ const posted = z.object({
   text: z.string().optional(), caption: z.string().optional(),
   document: file.optional(), voice: file.extend({ duration: z.number() }).optional(),
   photo: z.unknown().optional(), video: z.unknown().optional(), video_note: z.unknown().optional(), audio: z.unknown().optional(),
+  sticker: z.object({ emoji: z.string().optional() }).optional(), poll: z.object({ question: z.string() }).optional(),
+  contact: z.unknown().optional(), location: z.unknown().optional(),
   reply_to_message: z.object({ text: z.string().optional(), caption: z.string().optional() }).optional(),
   migrate_to_chat_id: z.number().int().optional(),
 });
 const membership = z.object({ chat: groupChat, new_chat_member: z.object({ status: z.string() }) });
+const person = z.object({
+  id: z.number().int().positive(), is_bot: z.boolean(), first_name: z.string().default(""),
+  last_name: z.string().optional(), username: z.string().optional(),
+});
+const seen = z.object({ chat: z.object({ type: z.string() }).optional(), from: person.optional(), sender_chat: z.unknown().optional(), new_chat_members: z.array(person).optional(), left_chat_member: person.optional() });
+const moved = z.object({ chat: groupChat, new_chat_member: z.object({ status: z.string(), user: person }) });
 
 /** Changes the list of groups under the same lock as the rest of the bot's settings. */
 async function changeGroups(c: Connection, change: (groups: BotGroup[]) => BotGroup[] | null) {
@@ -46,6 +54,33 @@ const readGroups = async (c: Connection) => {
   const { value } = await getSetting("directorBot");
   return value.enabled && value.revision === c.revision && value.ownerId === c.actor.id ? (value.groups ?? []) : [];
 };
+
+/** An ID identifies a person in the list. It gives no access to the cabinet. */
+async function remember(c: Connection, group: BotGroup, value: unknown, status?: string) {
+  const p = person.safeParse(value);
+  if (!p.success) return;
+  const role = !status ? undefined : status === "creator" ? "owner" : status === "administrator" ? "admin" : ["left", "kicked"].includes(status) ? "left" : "member";
+  const known = {
+    name: ([p.data.first_name, p.data.last_name].filter(Boolean).join(" ") || "Без имени").slice(0, 128),
+    username: p.data.username ?? null, bot: p.data.is_bot, updatedAt: new Date(),
+  };
+  await db.insert(member).values({ createdBy: c.actor.id, groupKey: group.key, telegramId: String(p.data.id), ...known, role: role ?? "member" })
+    .onConflictDoUpdate({ target: [member.groupKey, member.telegramId], set: { ...known, ...(role ? { role } : {}) } });
+}
+
+const refreshed = new Map<string, number>();
+/** Administrators and the group's size are all that Telegram gives about people who have not written yet. */
+export async function refreshPeople(c: Connection, api: Telegram, now = Date.now()) {
+  for (const group of await readGroups(c)) {
+    if (group.state !== "on" || group.left || (refreshed.get(group.groupId) ?? 0) > now - 1_800_000) continue;
+    refreshed.set(group.groupId, now);
+    try {
+      const { list, size } = await api.groupPeople(group.groupId);
+      for (const a of list) await remember(c, group, a.user, a.status);
+      if (size !== group.size) await changeGroups(c, (groups) => groups.map((g) => g.key === group.key ? { ...g, size } : g));
+    } catch { console.warn("Telegram: список администраторов группы пока недоступен."); }
+  }
+}
 
 /**
  * Returns true when the update came from a group. Anyone can add a bot to a group, so an unknown group is only
@@ -66,9 +101,18 @@ export async function groupUpdate(c: Connection, update: Record<string, unknown>
     });
     return true;
   }
+  const change = moved.safeParse(update.chat_member);
+  if (change.success) {
+    const group = (await readGroups(c)).find((x) => x.groupId === String(change.data.chat.id) && x.state === "on");
+    if (group) await remember(c, group, change.data.new_chat_member.user, change.data.new_chat_member.status);
+    return true;
+  }
   const edited = update.edited_message !== undefined;
   const parsed = posted.safeParse(update.message ?? update.edited_message);
-  if (!parsed.success) return false;
+  if (!parsed.success) {
+    if (seen.safeParse(update.message ?? update.edited_message).data?.chat?.type.includes("group")) console.warn("Telegram: сообщение группы в незнакомом формате пропущено.");
+    return false;
+  }
   const m = parsed.data, id = String(m.chat.id);
   if (m.migrate_to_chat_id) {
     // Making the bot an administrator can turn a group into a supergroup with another ID.
@@ -86,9 +130,16 @@ export async function groupUpdate(c: Connection, update: Record<string, unknown>
     return true;
   }
   if (group.state !== "on" || !group.since || m.date < Math.floor(Date.parse(group.since) / 1000)) return true;
+  const people = seen.safeParse(update.message ?? update.edited_message).data;
+  for (const p of people?.new_chat_members ?? []) await remember(c, group, p, "member");
+  if (people?.left_chat_member) await remember(c, group, people.left_chat_member, "left");
+  // An anonymous administrator or a channel posts under a shared service account, not a person's ID.
+  const author = m.sender_chat || m.from?.is_bot ? undefined : people?.from;
+  if (author && author.id !== people?.left_chat_member?.id) await remember(c, group, author);
   if (m.from?.is_bot && !m.sender_chat) return true;
   const kind = m.voice ? "voice" : m.document ? "file" : "text";
-  const media = m.photo ? "фото" : m.video || m.video_note ? "видео" : m.audio ? "аудио" : "";
+  const media = m.photo ? "фото" : m.video || m.video_note ? "видео" : m.audio ? "аудио" : m.sticker ? "стикер" + (m.sticker.emoji ? " " + m.sticker.emoji : "") :
+    m.poll ? "опрос: " + m.poll.question : m.contact ? "контакт" : m.location ? "место на карте" : "";
   const words = (m.text ?? m.caption ?? "").trim();
   const text = [media && "[" + media + "]", words].filter(Boolean).join(" ");
   if (kind === "text" && (!text || text.startsWith("/"))) return true;
@@ -96,6 +147,7 @@ export async function groupUpdate(c: Connection, update: Record<string, unknown>
   const values = {
     createdBy: c.actor.id, groupKey: group.key, groupId: id, messageId: m.message_id, kind, text,
     author: (m.sender_chat?.title || [m.from?.first_name, m.from?.last_name].filter(Boolean).join(" ") || "Участник").slice(0, 128),
+    authorId: author ? String(author.id) : null,
     replyTo: (m.reply_to_message?.text ?? m.reply_to_message?.caption ?? "").slice(0, 300),
     sentAt: new Date(m.date * 1000), editedAt: m.edit_date ? new Date(m.edit_date * 1000) : null,
     fileId: attached?.file_id, fileName: m.document?.file_name?.slice(0, 240), fileSize: attached?.file_size, duration: m.voice?.duration,
@@ -134,12 +186,13 @@ type Row = typeof message.$inferSelect;
 const line = (m: Row) => dayKey(m.sentAt) + " " + hm(m.sentAt) + " · " + m.author + ": " + m.text;
 
 /** Turns a classified batch into cards of the usual review, so every existing check applies to them. */
-export function groupCards(result: z.infer<typeof sorted>, rows: Row[], c: Context, source: string, counter: number, today: string): Card[] {
+export function groupCards(result: z.infer<typeof sorted>, rows: Row[], c: Context, source: string, counter: number, today: string) {
+  const origin = new Map<string, number>();
   const project = (name: string | null) => {
     const found = c.projects.filter((p) => !p.archived && p.name === name);
     return found.length === 1 ? found[0].id : null;
   };
-  return result.items.slice(0, 30).flatMap((i): Card[] => {
+  const cards = result.items.slice(0, 30).flatMap((i): Card[] => {
     const from = rows[i.n - 1];
     let title = i.title.trim().slice(0, 240);
     if (!from || !title) return [];
@@ -158,8 +211,11 @@ export function groupCards(result: z.infer<typeof sorted>, rows: Row[], c: Conte
       assignee, date: i.kind === "task" ? date : "", time: i.kind === "task" ? time : "", direct: false,
     };
     const checked = validate(card, c);
-    return checked.similar ? [] : [checked];
+    if (checked.similar) return [];
+    origin.set(checked.id, i.n - 1);
+    return [checked];
   });
+  return { cards, origin };
 }
 
 const failures = new Map<string, { count: number; after: number }>();
@@ -224,7 +280,7 @@ async function sortBatch(c: Connection, group: BotGroup, rows: Row[], api: Teleg
       createdBy: me, chatId, requestId: randomUUID(), op: "group", revision: row.revision,
       query: "Группа «" + group.title + "»\n" + rows.map(line).join("\n"),
     }).returning();
-    const cards = result ? groupCards(result, rows, fresh, t.id, row.counter, dayKey(new Date(now))) : [];
+    const { cards, origin } = result ? groupCards(result, rows, fresh, t.id, row.counter, dayKey(new Date(now))) : { cards: [], origin: new Map<string, number>() };
     const ready = cards.filter((i) => !i.missing.length).map((i) => i.id);
     const saved = await batch(tx, c.actor, fresh, cards, ready, t.id, true);
     const home = (n: number) => {
@@ -235,7 +291,9 @@ async function sortBatch(c: Connection, group: BotGroup, rows: Row[], api: Teleg
     const places = new Map<string, number>();
     for (const [index, m] of rows.entries()) {
       const projectId = home(index + 1);
-      await tx.update(message).set({ projectId, turnId: t.id, sortedAt: new Date() }).where(eq(message.id, m.id));
+      await tx.update(message).set({
+        projectId, turnId: t.id, sortedAt: new Date(), items: cards.filter((i) => origin.get(i.id) === index).map((i) => i.id),
+      }).where(eq(message.id, m.id));
       if (!projectId) continue;
       const p = access(me, projectId, fresh.projects)!;
       places.set(p.name, (places.get(p.name) ?? 0) + 1);
