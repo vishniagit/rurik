@@ -348,6 +348,35 @@
   font-size: 12px;
   color: var(--dm-muted);
 }
+.dh-chat-record {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  max-width: 560px;
+  padding: 14px;
+  background: var(--dm-surface);
+  border: var(--hair);
+  border-radius: 16px;
+  box-shadow: var(--dm-shadow-1);
+}
+.dh-chat-record > div:first-child, .dh-reply > .dh-record-done {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--dm-accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+.dh-chat-record > strong { white-space: pre-wrap; font-size: 15px; font-weight: 580; }
+.dh-chat-record > small { font-size: 13px; color: var(--dm-muted); }
+.dh-record-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.dh .dh-record-actions button { min-height: 40px; font-size: 13px; }
+.dh .dh-record-actions button:last-child { color: var(--dm-muted); }
+.dh .dh-reply > .dh-record-done { color: var(--dm-success); }
+@media (max-width: 540px) {
+  .dh .dh-record-actions .dh-primary { flex: 1 0 100%; }
+  .dh .dh-record-actions button:not(.dh-primary) { flex: 1 1 auto; }
+}
 .dh-reply header {
   justify-content: start;
   gap: 9px;

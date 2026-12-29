@@ -9,6 +9,7 @@ import {
   BookOpen,
   CalendarDays,
   ChevronDown,
+  Check,
   CircleCheck,
   FolderOpen,
   History,
@@ -16,6 +17,7 @@ import {
   ListChecks,
   MessageSquare,
   MessagesSquare,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -30,12 +32,13 @@ import { Daily, Overview, Sidebar, Services } from "./workspace";
 import { Activity } from "./activity";
 import { type Plan } from "@/app/(app)/day/dialog";
 import { dayKey } from "@/app/m/dates";
-import { type Entry, type View, type Source, type Turn, shortDate } from "@/lib/director/types";
+import { type Card, type Entry, type View, type Source, type Turn, labels, shortDate, writable } from "@/lib/director/types";
 import { parse } from "@/lib/director/plan";
 import { projectForName, projectIntent } from "@/lib/director/project-intent";
 import { quickReply } from "@/lib/director/quick-reply";
 import {
   Composer,
+  Editor,
   Modal,
   ProjectForm,
   Review,
@@ -154,10 +157,52 @@ function ReplyText({ text }: { text: string }) {
 }
 type HistoryActions = Pick<Ready, "view" | "write" | "change" | "canSpeak" | "playing" | "phase" | "stopSound" | "speak" | "busy" | "freshTurn"> & {
   suggestProject: (name: string) => void;
+  editRecord: (id: string) => void;
 };
+function ChatRecord({ h, item }: { h: HistoryActions; item: Card }) {
+  const v = h.view;
+  const here = v.projects.find(p => p.id === v.projectId && writable(p, v.me));
+  const elsewhere = !!here && !item.personal && item.projectId !== here.id;
+  const destination = item.personal ? "Личное" : projectName(v, item.projectId);
+  const needsEdit = item.missing.length > 0;
+  return (
+    <section className="dh-chat-record" aria-label={"Запись № " + item.n}>
+      <div><BookOpen aria-hidden />{labels[item.kind]} · {destination}</div>
+      <strong>{item.title}</strong>
+      {needsEdit && <small>Нужно уточнить — {item.missing.join(", ")}. Проверьте текст и место сохранения.</small>}
+      {elsewhere && <small>Сейчас открыт другой проект. Проверьте, где сохранить запись.</small>}
+      <div className="dh-record-actions">
+        {!needsEdit && (
+          <button type="button" className="dh-primary" disabled={h.busy}
+            onClick={() => h.change({ op: "confirm", ids: [item.id] })}>
+            <Check aria-hidden />{elsewhere ? "Сохранить в «" + destination + "»" : "Подтвердить запись"}
+          </button>
+        )}
+        {elsewhere && (
+          <button type="button" disabled={h.busy}
+            onClick={() => h.change({ op: "edit", id: item.id, patch: { projectId: here.id } })}>
+            Перенести в «{here.name}»
+          </button>
+        )}
+        <button type="button" className={needsEdit ? "dh-primary" : undefined} disabled={h.busy}
+          onClick={() => h.editRecord(item.id)}>
+          <Pencil aria-hidden />{needsEdit ? "Уточнить запись" : "Изменить"}
+        </button>
+        <button type="button" disabled={h.busy} onClick={() => h.change({ op: "dismiss", ids: [item.id] })}>
+          Убрать
+        </button>
+      </div>
+    </section>
+  );
+}
 function Bubble({ h, t, show }: { h: HistoryActions; t: Turn; show: (entry: Entry, line?: number) => void }) {
   const v = h.view;
   const results = v.results.filter((r) => r.turnId === t.id);
+  const pending = v.items.filter(item => item.source === t.id);
+  const record = pending.length === 1 && !["work", "task", "forget", "replace"].includes(pending[0].kind)
+    ? pending[0] : undefined;
+  const promptOnly = t.answer.startsWith("Подготовил разбор.") && !t.answer.includes("\n");
+  const savedRecord = !pending.length && promptOnly && v.results.find(r => r.sourceId === t.id && r.recordId);
   const projectReceipt = results.find((r) => r.action === "project");
   // An old conversation may contain a decision instead of a project. Offer
   // the existing form in that case, never replay a command while rendering.
@@ -204,7 +249,12 @@ function Bubble({ h, t, show }: { h: HistoryActions; t: Turn; show: (entry: Entr
           <b>Рюрик</b>
           <time>{date(t.createdAt)}</time>
         </header>
-        <ReplyText text={t.answer} />
+        {promptOnly && !pending.length ? (
+          <p className="dh-record-done"><CircleCheck aria-hidden />
+            {savedRecord ? "Запись сохранена в памяти" + (savedRecord.projectId ? " · " + projectName(v, savedRecord.projectId) : "") : "Разбор завершён"}
+          </p>
+        ) : !(record && promptOnly) && <ReplyText text={t.answer} />}
+        {record && <ChatRecord h={h} item={record} />}
         {target ? (
           <button className="dh-open-project" disabled={h.busy}
             onClick={() => h.change({ op: "open", projectId: target.id })}>
@@ -252,7 +302,7 @@ function Bubble({ h, t, show }: { h: HistoryActions; t: Turn; show: (entry: Entr
           {h.canSpeak && (h.playing||h.phase==="speaking" ?
             <button onClick={h.stopSound} title="Остановить звук" aria-label="Остановить звук"><Square /></button> :
             <button title="Прочитать вслух" aria-label="Прочитать вслух" onClick={() => h.speak(t.answer)}><Volume2 /></button>)}
-          {!results.length && <button onClick={() => setSave(!save)}>В материалы</button>}
+          {!results.length && !promptOnly && !record && <button onClick={() => setSave(!save)}>В материалы</button>}
         </div>
         {save && (
           <form
@@ -295,11 +345,13 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
     [focus, setFocus] = useState<{ entry: Entry; line?: number }>();
   const bottom = useRef<HTMLDivElement>(null);
   const [targetTurn,setTargetTurn]=useState<string>();
+  const [recordId, editRecord] = useState<string>();
+  const editing = v?.items.find(i => i.id === recordId);
   const show = useCallback((entry: Entry, line?: number) => setFocus({ entry, line }), []);
   const suggestProject = useCallback((name: string) => setPopup("suggest-" + name), []);
   const { write, change, canSpeak, playing, phase, stopSound, speak, busy, outgoing, freshTurn } = controller;
   const history = useMemo(() => v && ({
-    view: v, write, change, canSpeak, playing, phase, stopSound, speak, busy, freshTurn, suggestProject,
+    view: v, write, change, canSpeak, playing, phase, stopSound, speak, busy, freshTurn, suggestProject, editRecord,
   }), [v, write, change, canSpeak, playing, phase, stopSound, speak, busy, freshTurn, suggestProject]);
   const deferred = useDeferredValue(controller.text);
   const preview = useMemo(() =>
@@ -478,6 +530,7 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
         </div>
         {tab === 0 && <Review h={h} preview={h.text ? preview : []} />}
       </div>
+      {editing && <Editor key={editing.id} h={h} i={editing} close={() => editRecord(undefined)} />}
       {popup === "projects" && (
         <Modal title="Проекты" close={close}>
           <button onClick={() => project(null)}>

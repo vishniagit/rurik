@@ -1,0 +1,20 @@
+.dh .dh-popup .dh-restore-wording,
+.dh .dh-item .dh-actions .dh-clarify,
+.dh .dh-review-preview button {
+  background: var(--dm-accent-soft);
+  color: var(--dm-accent);
+}
+.dh .dh-popup .dh-restore-wording {
+  margin-top: -6px;
+}
+.dh .dh-review-preview {
+  display: grid;
+  gap: 6px;
+}
+.dh .dh-review footer > * + .dh-review-preview {
+  margin-top: 10px;
+}
+.dh .dh-review-preview button {
+  width: 100%;
+  font-size: 14px;
+}

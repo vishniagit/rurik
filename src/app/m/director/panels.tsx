@@ -37,8 +37,8 @@ import {
   writable,
   materialKinds,
 } from "@/lib/director/types";
-import { counts } from "@/lib/director/plan";
 import { type Controller, endpoint } from "./use-chat";
+import "./review.css";
 export type Ready = Controller & { view: View };
 export const projectName = (v: View, id: string | null) => v.projects.find((p) => p.id === id)?.name || "Общие";
 export const taskLink = (v: View, t: WorkTask) =>
@@ -166,10 +166,13 @@ export function ProjectForm({ h, p, close, initialName }: { h: Ready; p?: Projec
     </Modal>
   );
 }
-function Editor({ i, h, close }: { i: Card; h: Ready; close: () => void }) {
+export function Editor({ i, h, close }: { i: Card; h: Ready; close: () => void }) {
   const v = h.view,
     [split, setSplit] = useState(false),
+    [title, setTitle] = useState(i.title),
     [kind, setKind] = useState(i.kind);
+  const wording = useRef<HTMLTextAreaElement>(null);
+  const needsProject = i.missing.includes("Проект") || i.missing.includes("Нет права записи");
   return (
     <Modal title={"Пункт № " + i.n} close={close}>
       <blockquote>{i.quote}</blockquote>
@@ -194,7 +197,7 @@ function Editor({ i, h, close }: { i: Card; h: Ready; close: () => void }) {
                   title: str(d, "title"),
                   kind: kind as "task",
                   personal: project === "private",
-                  projectId: project === "private" ? null : project || null,
+                  projectId: project === "private" || project === "general" ? null : project || null,
                   assignee: str(d, "assignee") || null,
                   date: str(d, "date"),
                   time: str(d, "time"),
@@ -224,12 +227,23 @@ function Editor({ i, h, close }: { i: Card; h: Ready; close: () => void }) {
             </label>
             <label>
               Формулировка
-              <textarea rows={3} name="title" required defaultValue={i.title} />
+              <textarea rows={3} name="title" ref={wording} required value={title} onChange={e => setTitle(e.target.value)} />
             </label>
+            {i.quote.trim() && title !== i.quote && (
+              <button type="button" className="dh-restore-wording" disabled={h.busy}
+                onClick={() => {
+                  setTitle(i.quote);
+                  wording.current?.focus();
+                }}>
+                <CornerUpLeft aria-hidden />
+                Вернуть исходный текст
+              </button>
+            )}
             <label>
               Куда
-              <select name="project" defaultValue={i.personal ? "private" : i.projectId || ""}>
-                <option value="">Оставить в общих</option>
+              <select name="project" required={needsProject} defaultValue={needsProject ? "" : i.personal ? "private" : i.projectId || "general"}>
+                {needsProject && <option value="" disabled>Выберите, куда сохранить</option>}
+                <option value="general">Оставить в общих</option>
                 <option value="private">В личное</option>
                 {v.projects
                   .filter((p) => writable(p, v.me))
@@ -280,7 +294,7 @@ function Editor({ i, h, close }: { i: Card; h: Ready; close: () => void }) {
     </Modal>
   );
 }
-export function Review({ h, preview }: { h: Ready; preview: Card[] }) {
+export function Review({ h, preview, compact = false }: { h: Ready; preview: Card[]; compact?: boolean }) {
   const v = h.view,
     [edit, setEdit] = useState<string>(),
     [expanded, setExpanded] = useState(false);
@@ -289,6 +303,9 @@ export function Review({ h, preview }: { h: Ready; preview: Card[] }) {
   const groups = ["Задачи", "Решения и факты", "Идеи", "Нужно уточнить"];
   const all = [...v.items, ...preview];
   const available=v.items.filter(i=>!i.missing.length);
+  const foldLabel = !v.items.length ? "Предпросмотр · отправьте текст"
+    : !available.length ? "Уточнить · " + v.items.length
+    : "Проверить и сохранить · " + v.items.length;
   const recipients = [...new Set(delegated.map((i)=>v.people.find(p=>p.id===i.assignee)?.name).filter(Boolean))];
   const [approving,setApproving]=useState(false);
   const open=expanded && all.length>0;
@@ -305,8 +322,8 @@ export function Review({ h, preview }: { h: Ready; preview: Card[] }) {
     <aside className="dh-review" aria-label="Разбор мыслей" data-open={open} onKeyDown={e=>{if(e.key==="Escape"&&!edit)setExpanded(false)}}>
       <button className="dh-fold" aria-expanded={open} onClick={() => setExpanded(!expanded)}>
         {open ? <ArrowLeft/> : <Layers3 />}
-        <span>{open ? "Вернуться в чат" : counts(all) || "Разбор мыслей"}</span>
-        {open ? <small>Выбрано {h.selected.length} из {all.length}</small>: <ChevronDown />}
+        <span>{open ? "Вернуться в чат" : foldLabel}</span>
+        {open ? <small>{v.items.length ? `Выбрано ${h.selected.length} из ${v.items.length}` : "Предпросмотр"}</small> : <ChevronDown />}
       </button>
       <div className="dh-review-body">
         <header>
@@ -388,9 +405,9 @@ export function Review({ h, preview }: { h: Ready; preview: Card[] }) {
                               </button>
                             )}
                             {!["replace", "forget", "work"].includes(i.kind) && (
-                              <button onClick={() => setEdit(i.id)}>
+                              <button onClick={() => setEdit(i.id)} className={i.missing.length ? "dh-clarify" : undefined}>
                                 <Pencil />
-                                Править
+                                {i.missing.length ? "Уточнить" : "Править"}
                               </button>
                             )}
                             <button
@@ -425,6 +442,10 @@ export function Review({ h, preview }: { h: Ready; preview: Card[] }) {
                   ["task", "idea", "note"].includes(i.kind) &&
                   i.projectId === v.items.find((a) => h.selected.includes(a.id))?.projectId,
               ) && <button onClick={() => h.change({ op: "merge", ids: h.selected })}>Объединить выбранные</button>}
+          {v.items.length > 0 && !h.selected.length && (
+            <p>{available.length ? "Отметьте пункты для сохранения."
+              : "Сначала уточните данные в карточке."}</p>
+          )}
           {!!v.items.length && (
             <button
               className="dh-primary"
@@ -435,7 +456,19 @@ export function Review({ h, preview }: { h: Ready; preview: Card[] }) {
                 : <><Check />Подтвердить · {h.selected.length}</>}
             </button>
           )}
-          {preview.length > 0 && <small>Отправьте текст, чтобы править и сохранять пункты.</small>}
+          {preview.length > 0 && (
+            <div className="dh-review-preview">
+              <small>Для сохранения отправьте текст и проверьте разбор.</small>
+              {!compact && (
+                <button type="button" disabled={h.busy || !h.text.trim()} onClick={() => {
+                  setExpanded(false);
+                  void h.submit();
+                }}>
+                  Отправить на разбор
+                </button>
+              )}
+            </div>
+          )}
         </footer>
       </div>
       {current && <Editor h={h} i={current} close={() => setEdit(undefined)} />}

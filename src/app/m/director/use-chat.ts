@@ -617,6 +617,21 @@ export function useChat(compact = false, initialSpeech=false) {
     },
     submit: async () => {
       if (busy || !field.current.trim()) return;
+      const current = data.current;
+      if (current && !source.current && /^(?:рюрик[, ]+)?подтверждаю(?: запись)?[.!]?$/iu.test(field.current.trim())) {
+        const only = current.items.length === 1 ? current.items[0] : undefined;
+        // A short typed reply only confirms the one visible memory entry it
+        // follows. It must never approve tasks, deletions or a different chat.
+        if (only && (only.kind === "fact" || only.kind === "note") && !only.missing.length &&
+            only.projectId === current.projectId && !only.personal && only.source === current.turns.at(-1)?.id &&
+            chosen.current.length === 1 && chosen.current[0] === only.id) {
+          write("");
+          return send({ op: "confirm", ids: [only.id] });
+        }
+        setError(current.items.length ? "Проверьте нужные пункты в разборе и подтвердите их кнопкой."
+          : "Сейчас нет записей для подтверждения. Сначала отправьте текст записи.");
+        return;
+      }
       const msg = failed.current;
       if (msg?.cmd.op === "say" && !msg.cmd.voice && msg.cmd.text === field.current && msg.cmd.document === source.current)
         return send(msg.cmd, msg);

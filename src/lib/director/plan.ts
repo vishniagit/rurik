@@ -90,17 +90,38 @@ export function persons(text: string, c: Context) {
   );
   return full.length ? full : list;
 }
+const rubles = /(?<!\d)\d+(?:[ \u00a0\u202f]\d{3}){0,5}(?:[.,]\d{1,2})?\s*(?:(?:тыс\.?|млн)\s*)?(?:₽|руб(?:лей|ля|ль)?(?![а-яё]))/iu;
+// Stemming drops short words, including the 1 in «Проект 1». For names with
+// numbers require the entire name together, excluding amounts and dates.
+function numberedProjectText(q: string) {
+  const text = q
+    .replace(new RegExp(rubles.source, "giu"), " ₽ ")
+    .replace(/(?<!\d)\d{1,4}[./-]\d{1,2}(?:[./-]\d{2,4})?(?!\d)/gu, " ")
+    .replace(/(?<!\d)\d{1,2}(?:-го)?\s+(?:числа|января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)(?:\s+\d{4}(?!\d))?/giu, " ");
+  return " " + norm(text).replace(/(^| )проект(?:а|у|е|ом) (?=\d)/gu, "$1проект ") + " ";
+}
 export function namedProjects(q: string, projects: Project[]) {
   const clean = " " + norm(q) + " ",
     s = words(q);
+  let numbered: string | undefined;
   const scores = projects.map((p) => ({
     p,
     n: Math.max(
       ...[p.name, ...p.aliases].map((a) => {
         const keys = words(a);
+        if (/\d/u.test(a)) {
+          numbered ??= numberedProjectText(q);
+          const label = norm(a);
+          const name = /^\d+$/u.test(label) ? "проект " + label : label;
+          return numbered.includes(" " + name + " ") ? 20 + keys.length : 0;
+        }
         if (clean.includes(" " + norm(a) + " ")) return 20 + keys.length;
         if (keys.length && keys.every((k) => s.includes(k))) return 10 + keys.length;
-        return keys.length > 1 && s.includes(keys[keys.length - 1]) ? 1 : 0;
+        // «По проекту были расходы» must not pick «Закрытый проект»
+        // or «Стенд расходов» by just the generic last word of the name.
+        const last = keys.at(-1);
+        if (!last || last === "проект" || / по (?:этому )?проекту /u.test(clean)) return 0;
+        return keys.length > 1 && s.includes(last) ? 1 : 0;
       }),
     ),
   }));
@@ -126,6 +147,7 @@ function route(q: string, c: Context, kind: Kind, person: string | null, topic: 
   if (named[0]) return result(named[0].id, "Название в реплике");
   if (c.document) return result(c.document.projectId, "Выбран материал «" + c.document.title + "»");
   if (/туда же|по нему|по ней|к нему/.test(s) && topic) return result(topic, "Последняя тема");
+  if (c.projectId && /(?:^| )по (?:этому )?проекту(?: |$)/u.test(s)) return result(c.projectId, "Открытый проект");
   if (/по договору клиента|по клиенту/.test(s)) {
     const options = projects.filter((p) => p.clientId);
     if (options.length > 1) return ambiguous(options);
@@ -203,6 +225,18 @@ export const eligible = (i: Card, c: Context) =>
   !i.personal &&
   (!c.projectId || i.projectId === c.projectId) &&
   !i.target;
+// Preserve the reported amount and date in the memory text. A day without
+// a month is not a deadline and must not be completed by the model.
+function expenseFact(quote: string) {
+  if (quote.length > 500 || !rubles.test(quote) || /[?;«“„"]/u.test(quote)) return;
+  const body = quote.replace(/^(?:з?апиши|запомни|зафиксируй)(?:\s*[:,]\s*|\s+)(?:что\s+)?/iu, "");
+  const s = norm(body);
+  if (!/^(?:по (?:этому )?проекту? |был |были |расходы? |потратили? |\d{1,2} числа )/u.test(s)) return;
+  if (/(?:^| )(?:и|если|ли|не|может|будут|будет|нужно|надо|проверь|запиши|поставь|поручи|пусть|создай|напомни|сделай|назначь|добавь|почему|сколько|какие)(?: |$)/u.test(s)) return;
+  const paid = /(?:^| )(?:были расходы|был расход|расходы? составил[аи]?|потратили?)(?: |$)/u.test(s);
+  if (!paid && !(body !== quote && /(?:^| )расходы?(?: |$)/u.test(s))) return;
+  return cap(body);
+}
 export function parse(text: string, c: Context, original: Card[], count: number, source: string, now: Date) {
   let items = original.map((i) => ({ ...i })),
     topic = c.topic || c.projectId;
@@ -212,7 +246,8 @@ export function parse(text: string, c: Context, original: Card[], count: number,
     lastAction = "";
   // Keep quoted speech in one fragment, even when it contains a full stop or several commands.
   const quoted: string[] = [];
-  const input = text.replace(/[«“„"][\s\S]*?[»”"]/g, (fragment) => "«" + (quoted.push(fragment) - 1) + "»");
+  const input = text.replace(/[«“„"][\s\S]*?[»”"]|(?:^|(?<=\s))з?апиши\s*,(?=\s*по проекту\s)/gi,
+    (fragment) => "«" + (quoted.push(fragment) - 1) + "»");
   for (const raw of input
     .replace(/(^|[.!?]\s+)если ([^.!?]+)/gi, (_, a, b) => a + "если " + b.replace(/,\s+/g, " "))
     .split(
@@ -306,7 +341,9 @@ export function parse(text: string, c: Context, original: Card[], count: number,
     const direct = /^(?:(?:по|для) [а-яa-z0-9]+ )?(?:поставь|создай|запланируй|добавь|напомни) (?:задачу )?мне /.test(
       s,
     );
-    if (
+    const expense = !delegate && !direct && expenseFact(quote);
+    if (expense) kind = "fact";
+    else if (
       /сказал|говорил|по словам|цитат|«|“|["”]|^если |^при условии|не ставь|только запиши|просто запомни|просто запиши|не надо |уже (?:все )?сделал/.test(
         q.toLowerCase(),
       )
@@ -394,7 +431,7 @@ export function parse(text: string, c: Context, original: Card[], count: number,
       quote,
       n: ++count,
       kind,
-      title: cap(tidy(q) || tidy(quote)),
+      title: expense || cap(tidy(q) || tidy(quote)),
       date,
       time,
       assignee,
