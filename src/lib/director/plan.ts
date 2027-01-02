@@ -1,5 +1,6 @@
 import { operationId } from "@/lib/director/id";
 import { specialistRequest, type AgentMode } from "./agents";
+import { conversationIntent } from "./conversation-intent";
 import { addressPrefix, assignment, recipientAtStart, reportedSpeech, taskFragments } from "./dialog-task";
 import { parseTaskText } from "@/lib/ru-date";
 import { type Card, type Command, type Context, type Kind, type Project, writable, shortDate, labels } from "./types";
@@ -208,6 +209,7 @@ export function amend(i: Card, patch: Partial<Card>, c: Context) {
     ),
   };
   if (patch.projectId !== undefined) next.reason = "Выбрано вручную";
+  delete next.dialogTurn;
   if (next.personal) {
     next.projectId = null;
     next.assignee = c.me;
@@ -247,11 +249,60 @@ function expenseFact(quote: string) {
   if (!paid && !(body !== quote && /(?:^| )расходы?(?: |$)/u.test(s))) return;
   return cap(body);
 }
+// A name or date on its own only makes sense in the context of the question
+// just asked. Do not select by list order or fall back to another employee.
+function followUp(line: string, card: Card, c: Context, now: Date): Partial<Card> | string | undefined {
+  const phrase = tidy(line).replace(addressPrefix, "");
+  if (/[?«“„"‘»”’;\n]|[.!]\s/u.test(phrase) || reportedSpeech.test(phrase)) return;
+  const reply = phrase.replace(/^(?:(?:нет|лучше|точнее)[,\s]+)+/iu, "")
+    .replace(/^не [а-яё-]+(?: [а-яё-]+){0,2},?\s+а\s+/iu, "");
+  const value = when(reply.replace(/^(?:(?:результат )?нуж(?:ен|но)|давай(?:те)?|срок)\s+(?=(?:к|до|в|завтра|послезавтра|сегодня|через) )/iu, ""), now);
+  const name = norm(value.title).replace(/^(?:исполнитель|ответственный|поручи|пусть будет|это будет|это) /u, "")
+    .replace(/(?:^| )(?:срок|дедлайн)$/u, "").trim();
+  const patch: Partial<Card> = {};
+  if (value.date) patch.date = value.date;
+  if (value.time) patch.time = value.time;
+  if (!name && (value.date || value.time)) return patch;
+  if (!name || /^(?:пункт|первую|вторую|третью|в личное|в общие|запиши|запомни|мне надо|мне нужно|нужно|надо|давай|сделай|поставь|создай|попроси|почему|что|как|когда|покажи|какие|проверь)(?: |$)/u.test(name)) return;
+  const person = recipientAtStart(name, c);
+  if (person?.id && !person.rest) return { ...patch, assignee: person.id };
+  if (/^(?:да|хорошо|ок|согласен|нет|не подтверждаю|подтверждаю|позже|не знаю|без срока)$/iu.test(name)) {
+    if (card.missing.includes("Исполнитель")) return "Кому поручить? Назовите имя и фамилию сотрудника.";
+    if (card.missing.includes("Срок")) return "Когда нужен результат? Назовите день, например «Завтра».";
+    return "Поручение осталось в черновиках. Для отправки подтвердите его в карточке.";
+  }
+  if ((card.missing.includes("Исполнитель") || person || reply !== phrase || /^(?:исполнитель|ответственный|поручи) /iu.test(reply)) &&
+      /^[а-яёa-z-]+(?: [а-яёa-z-]+){0,2}$/iu.test(name) &&
+      !/(?:ть|ться|ти|чь|нужно|должен|должна|надо)(?: |$)/iu.test(name)) {
+    return "Не удалось однозначно определить исполнителя. Назовите имя и фамилию сотрудника из CRM.";
+  }
+}
+
 export function parse(text: string, c: Context, original: Card[], count: number, source: string, now: Date, agent: AgentMode = "assistant") {
   let items = original.map((i) => ({ ...i })),
     topic = c.topic || c.projectId;
   const questions: string[] = [],
     changes: string[] = [];
+  const active = items.filter(i => i.dialogTurn && i.kind === "task" && !i.personal);
+  for (const i of items) delete i.dialogTurn;
+  if (agent === "assistant" && active.length === 1 && !c.document) {
+    const pending = active[0];
+    if (/^(?:отмена|отмени(?: поручение| задачу)?|не отправляй|не надо отправлять|отмени черновик)$/u.test(norm(tidy(text).replace(addressPrefix, ""))) &&
+        !text.includes("?")) {
+      items = items.filter(i => i !== pending);
+      changes.push("Убрал черновик № " + pending.n + ". Ничего не отправлено.");
+      return { items, counter: count, questions, changes, topic };
+    }
+    const reply = followUp(text, pending, c, now);
+    if (reply) {
+      const updated = typeof reply === "string" ? pending : amend(pending, reply, c);
+      updated.dialogTurn = source;
+      items[items.indexOf(pending)] = updated;
+      changes.push(typeof reply === "string" ? reply : "Уточнил поручение № " + pending.n + ".");
+      return { items, counter: count, questions, changes, topic };
+    }
+  }
+  let conversational: Card | undefined;
   if (specialistRequest(text, agent)) {
     // A planning or analysis request may end with a separate, explicit task.
     // Never split an editing brief or interpret arbitrary prose as an action.
@@ -271,7 +322,10 @@ export function parse(text: string, c: Context, original: Card[], count: number,
     const quote = raw.trim().replace(/«(\d+)»/g, (original, i) => quoted[Number(i)] ?? original);
     if (!quote) continue;
     if (items.length > 200) break;
-    const spoken = tidy(quote).replace(addressPrefix, "");
+    const addressed = tidy(quote).replace(addressPrefix, "");
+    const spoken = agent === "assistant"
+      ? addressed.replace(/^(?:(?:ну|ладно|хорошо|отлично|тогда|слушай|кстати|и ещ[её]|давай так)[,\s:–—-]+)+(?=(?:нужно|надо|необходимо|нам|пусть|поручи|попроси|поставь|давай) )/iu, "")
+      : addressed;
     let q = spoken.replace(/^давай(?:те)? (?:поручим|назначим|делегируем) /iu, "Поручи ")
       .replace(/^давай(?:те)? (?:поставим|создадим) задачу /iu, "Поставь задачу ");
     const s = norm(q);
@@ -376,12 +430,19 @@ export function parse(text: string, c: Context, original: Card[], count: number,
     )
       continue;
     let kind: Kind = "note";
-    const delegation = assignment(q, c);
-    const delegate = !!delegation || /(?:^| )(?:поручи|пусть|назначь|делегируй) /.test(s);
+    const intent = agent === "assistant" && !guarded ? conversationIntent(spoken, c) : undefined;
+    const delegation = intent ? { id: intent.assignee, title: intent.title } : assignment(q, c);
+    const delegate = !!delegation || /(?:^| )(?:поручи|пусть|назначь|делегируй) /.test(s) ||
+      (agent === "assistant" && /^(?:поставь|создай|добавь|запланируй) задачу /u.test(s));
     const direct = q === tidy(quote) && /^(?:(?:по|для) [а-яa-z0-9]+ )?(?:поставь|создай|запланируй|добавь|напомни) (?:задачу )?мне /.test(
       s,
     );
     const expense = !delegate && !direct && expenseFact(quote);
+    if (agent === "assistant" && !guarded && !intent &&
+        /^(?:(?:нам )?(?:нужно|надо|необходимо) (?:обсудить|понять|ли|было|будет|подумать|решить как)|(?:нужно|надо) .* (?:ли|или|если)|(?:кто|зачем|кому|как|где|стоит ли) .*(?:поручи|пусть|назначь))/u.test(s)) {
+      questions.push(quote);
+      continue;
+    }
     if (expense) kind = "fact";
     else if (guarded ||
       /сказал|говорил|по словам|цитат|«|“|["”]|^если |^при условии|только запиши|просто запомни|просто запиши|уже (?:все )?сделал/.test(
@@ -389,7 +450,8 @@ export function parse(text: string, c: Context, original: Card[], count: number,
       )
     )
       kind = "note";
-    else if (/может|иде[яю]|мысль|надо бы|можно бы|хорошо бы|неплохо бы/.test(s)) kind = "idea";
+    else if (/может|иде[яю]|мысль|(?:надо|нужно) бы|можно бы|хорошо бы|неплохо бы/.test(s)) kind = "idea";
+    else if (intent) kind = "task";
     else if (/решили|утвердили|отменили|приняли решение/.test(s)) kind = "decision";
     else if (/договорились/.test(s)) kind = "agreement";
     else if (/ограничение|нельзя/.test(s)) kind = "constraint";
@@ -441,6 +503,9 @@ export function parse(text: string, c: Context, original: Card[], count: number,
       date = task.date;
       time = task.time;
       q = task.title
+        .replace(/[, ]+(?:срок|дедлайн)\s*[:–—-]?$/iu, "")
+        .replace(/^проверит /i, "Проверить ")
+        .replace(/^согласует /i, "Согласовать ")
         .replace(/^пришл[её]т/i, "Прислать")
         .replace(/^отправит /i, "Отправить ")
         .replace(/^подготовит /i, "Подготовить ");
@@ -485,10 +550,17 @@ export function parse(text: string, c: Context, original: Card[], count: number,
         r.reason !== "Связь с целью, участниками или материалами" &&
         !/(?:^|\s)не |если|или |только|без задачи|потом|исправ|вместо|, нет/i.test(quote),
     };
-    if (!items.some((i) => norm(i.quote) === norm(quote))) items.push(validate(item, c));
+    if (!items.some((i) => norm(i.quote) === norm(quote))) {
+      const valid = validate(item, c);
+      items.push(valid);
+      if (agent === "assistant" && kind === "task" && delegate && !r.personal && assignee !== c.me)
+        conversational = valid;
+    }
     else count--;
     previous = kind;
   }
+  if (conversational && !questions.length && !changes.length && items.length === original.length + 1)
+    conversational.dialogTurn = source;
   return { items, counter: count, questions, changes, topic };
 }
 export function counts(items: Card[]) {

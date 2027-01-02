@@ -475,15 +475,15 @@ async function perform(actor: Actor, input: RequestData, compactDraft: boolean, 
         topic = plan.topic;
         if (!cmd.voice) draft = "";
         if (name === "Новая беседа") name = cmd.text.slice(0, 55);
-        if (plan.changes.length) add(plan.changes.join("\n"));
         const fresh = items.filter((i) => i.source === t.id);
         const [settings] = await tx.select().from(prefs).where(eq(prefs.createdBy, me));
         const immediate = settings?.automatic && !cmd.dictated && cmd.agent !== "coordinator" && !plan.questions.length && !plan.changes.length &&
           automaticTask(cmd, fresh, c);
         if (immediate) await apply([immediate], true);
         const dialog = !immediate && (fresh.length || plan.changes.length) && taskDialog(items, row.items, c);
+        if (plan.changes.length && (!dialog || !dialog.conversational)) add(plan.changes.join("\n"));
         if (dialog) {
-          add("Подготовил разбор. " + counts(items) + ". " + dialog.text);
+          add(dialog.conversational ? dialog.text : "Подготовил разбор. " + counts(items) + ". " + dialog.text);
           spoken = dialog.spoken;
         } else if (fresh.length && items.length) {
           const people = [

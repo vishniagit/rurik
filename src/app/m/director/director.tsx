@@ -440,7 +440,7 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
     if (!h.canListen) { setPopup("status"); return; }
     if (busy || h.phase !== "off") return;
     setSection(0);
-    h.selectAgent("coordinator");
+    h.selectAgent("assistant");
     void h.toggle(false, true);
   };
   const pick = (mode: AgentMode) => {

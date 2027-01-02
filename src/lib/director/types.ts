@@ -48,6 +48,8 @@ export type Card = {
   date: string;
   time: string;
   direct: boolean;
+  /** Last conversational turn asking about this draft. Never replaces its original source. */
+  dialogTurn?: string;
   similar?: string;
   choice?: "update" | "new";
   target?: string;

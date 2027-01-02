@@ -15,10 +15,14 @@ export function taskHint(item: Card, numbered: boolean): string {
   if (missing.includes("Формулировка")) return "Укажите в карточке задачу длиной до 300 символов.";
   if (missing.includes("Исполнитель")) {
     if (item.personal) return "Личную задачу можно назначить только себе. Проверьте карточку.";
+    if (item.dialogTurn) return "Кому поручить? Назовите имя и фамилию сотрудника.";
     const start = numbered ? "Пункт " + item.n : "Исполнитель";
     return "Кому поручить? Скажите «" + start + "», затем имя и фамилию.";
   }
   if (missing.includes("Срок")) {
+    if (item.dialogTurn) return item.time
+      ? "На какой день поставить задачу к " + item.time + "?"
+      : "Когда нужен результат? Например, «Завтра в пятнадцать».";
     const start = numbered ? "Пункт " + item.n : "Срок";
     return item.time
       ? "На какой день поставить задачу к " + item.time + "? Например, «" + start + " завтра»."
@@ -73,9 +77,12 @@ export function taskDialog(items: Card[], previous: Card[], ctx: People) {
       old.personal !== item.personal;
   });
   if (!tasks.length) return;
-  const numbered = items.length > 1;
+  const conversational = tasks.length === 1 && !!tasks[0].dialogTurn;
+  const numbered = items.length > 1 && !conversational;
   const blocker = tasks.find(item => item.missing.length);
-  const prompt = blocker ? "" : numbered
+  const prompt = blocker ? "" : conversational && tasks[0].assignee !== ctx.me
+    ? "Если всё верно, скажите «Подтверждаю» или подтвердите в карточке."
+    : numbered
     ? "Проверьте отмеченные пункты перед подтверждением."
     : "Проверьте карточку и подтвердите, если всё верно.";
   const visible = tasks.slice(0, 4);
@@ -87,5 +94,5 @@ export function taskDialog(items: Card[], previous: Card[], ctx: People) {
   // first blocker rather than reading a long, potentially incomplete list.
   const spoken = [numbered ? "В разборе несколько пунктов." : "", describe(blocker ?? tasks[0], ctx, numbered), prompt]
     .filter(Boolean).join(" ");
-  return { text: lines.join(" "), spoken };
+  return { text: lines.join(" "), spoken, conversational };
 }

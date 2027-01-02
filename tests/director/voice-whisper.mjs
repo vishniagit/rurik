@@ -39,14 +39,20 @@ async function hear(text) {
 }
 
 try {
-  const first = await hear("Поставь задачу Ивану Петрову проверить смету.");
-  const draft = parse(first, ctx, [], 0, "a", now, "coordinator").items;
+  const first = await hear("Нужно проверить смету.");
+  const initial = parse(first, ctx, [], 0, "a", now).items;
+  assert.equal(initial.length, 1);
+  assert.equal(initial[0].assignee, null);
+  assert.deepEqual(initial[0].missing, ["Исполнитель", "Срок"]);
+  const name = await hear("Ивану Петрову.");
+  const draft = parse(name, ctx, initial, 1, "b", now).items;
   assert.equal(draft.length, 1);
+  assert.equal(draft[0].id, initial[0].id);
   assert.equal(draft[0].assignee, "iv");
   assert.match(draft[0].title, /проверить смету/iu);
   assert.deepEqual(draft[0].missing, ["Срок"]);
-  const change = await hear("Срок завтра в пятнадцать.");
-  const ready = parse(change, ctx, draft, 1, "b", now, "coordinator").items;
+  const change = await hear("Завтра в пятнадцать.");
+  const ready = parse(change, ctx, draft, 1, "c", now).items;
   assert.equal(ready.length, 1);
   assert.equal(ready[0].id, draft[0].id);
   assert.equal(ready[0].assignee, "iv");
@@ -56,7 +62,7 @@ try {
   assert.ok(voiceConfirm.test(yes));
   const selected = [draft[0].id];
   assert.deepEqual(confirmableSpeech(discussedTasks(draft, ready), ready, selected), selected);
-  console.log("Windows TTS -> Whisper -> Coordinator PASS");
+  console.log("Windows TTS -> Whisper -> Rurik conversation PASS");
 } finally {
   await rm(file, {force:true});
   await rmdir(folder);

@@ -35,6 +35,11 @@ export async function verifyVoiceTasks(browser, crm, director, email, password, 
     const old = before.items[0];
     assert.deepEqual(old.missing, []);
 
+    const employee = await worker.newPage();
+    pages.push(employee);
+    await employee.goto(crm + "/tasks?view=all");
+    const bell = employee.getByRole("button", { name: /^Уведомления/ });
+    const notice = employee.getByTestId("notification").filter({ hasText: /проверить смету/iu });
     const page = await leader.newPage();
     pages.push(page);
     page.setDefaultTimeout(20000);
@@ -79,10 +84,13 @@ export async function verifyVoiceTasks(browser, crm, director, email, password, 
       const request = response.request().postDataJSON();
       assert.equal(request.cmd.voice, true);
       assert.equal(request.chatId, chat.chatId);
-      if (op === "say") assert.equal(request.cmd.agent, "coordinator");
+      if (op === "say") assert.equal(request.cmd.agent, "assistant");
       return { request, view: await response.json() };
     };
     const checkNotAssigned = async view => {
+      assert.deepEqual(view.results, [], "No assignment or notification receipt before confirmation");
+      assert.equal(view.items.length, 2);
+      assert.deepEqual(view.items.find(i => i.id === old.id), old);
       assert.equal(view.tasks.some(t => /проверить смету/iu.test(t.title)), false);
       const list = await worker.request.get(crm + "/tasks?view=all", { maxRedirects: 0 });
       assert.equal(list.status(), 200);
@@ -90,36 +98,52 @@ export async function verifyVoiceTasks(browser, crm, director, email, password, 
     };
     await page.goto(director + "/m?chat=" + chat.chatId);
     await page.locator("#director-input").waitFor();
-    await page.getByRole("button", { name: "Выбрать агента · Рюрик", exact: true }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Координатор", exact: true }).click();
     await page.locator('.dh-root[data-portable="true"]').waitFor();
+    await expect(page.getByRole("button", { name: "Выбрать агента · Рюрик", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Начать разговор", exact: true }).click();
-    const { view: draft } = await say("Рюрик, поставь задачу Ивану Петрову проверить смету");
-    assert.equal(draft.items.length, 2);
+    const { view: draft } = await say("Нужно проверить смету");
+    await checkNotAssigned(draft);
     const task = draft.items.find(i => i.id !== old.id);
     assert.equal(task.kind, "task");
     assert.match(task.title, /проверить смету/iu);
-    assert.equal(task.assignee, "staff");
-    assert.deepEqual(task.missing, ["Срок"]);
-    await checkNotAssigned(draft);
+    assert.equal(task.assignee, null);
+    assert.equal(task.date, "");
+    assert.equal(task.time, "");
+    assert.deepEqual(task.missing, ["Исполнитель", "Срок"]);
+    assert.match(draft.turns.at(-1).spoken, /Кому поручить\?/iu);
 
-    const { view: ready } = await say("Срок завтра в 15");
+    const { view: named } = await say("Ивану Петрову");
+    await checkNotAssigned(named);
+    const assigned = named.items.find(i => i.id === task.id);
+    assert.equal(assigned.title, task.title);
+    assert.equal(assigned.assignee, "staff");
+    assert.equal(assigned.date, "");
+    assert.equal(assigned.time, "");
+    assert.deepEqual(assigned.missing, ["Срок"]);
+    assert.match(named.turns.at(-1).spoken, /Когда нужен результат\?/iu);
+    assert.doesNotMatch(named.turns.at(-1).answer, /Подготовил разбор|заказать папки|2 задачи/iu);
+
+    const { view: ready } = await say("Завтра в пятнадцать");
+    await checkNotAssigned(ready);
     const updated = ready.items.find(i => i.id === task.id);
-    assert.equal(ready.items.length, 2);
+    assert.equal(updated.title, task.title);
     assert.equal(updated.assignee, "staff");
     assert.deepEqual(updated.missing, []);
     const tomorrow = new Date(Date.parse(ready.turns.at(-1).createdAt) + 86400000);
     assert.equal(updated.date, new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(tomorrow));
     assert.equal(updated.time, "15:00");
-    assert.equal(ready.items.find(i => i.id === old.id).time, old.time);
-    await checkNotAssigned(ready);
+    assert.match(ready.turns.at(-1).spoken, /подтвержд/iu);
     const card = page.locator(".dx-task-card").filter({ hasText: /проверить смету/iu });
     await expect(card).toContainText("Иван Петров");
     await expect(card).toContainText("15:00");
     await expect(page.getByRole("button", { name: "Подтвердить · 1", exact: true })).toBeVisible();
+    // The bell fetches the employee's notification list on opening.
+    await bell.click();
+    await expect(employee.getByTestId("notification").or(employee.getByText(/^Пока тихо/)).first()).toBeVisible();
+    await expect(notice).toHaveCount(0);
     await page.waitForFunction(() => typeof window.testSpeak === "function");
     if (process.env.RURIK_QA_SHOTS) {
-      await page.screenshot({ path: ".preview/voice-coordinator.png", animations: "disabled" });
+      await page.screenshot({ path: ".preview/voice-assistant.png", animations: "disabled" });
     }
 
     const { request, view } = await say("Рюрик, подтверждаю", "confirm");
@@ -131,18 +155,17 @@ export async function verifyVoiceTasks(browser, crm, director, email, password, 
     assert.equal(saved.date, updated.date);
     assert.equal(saved.time, updated.time);
     // A lost response must not duplicate the task or consume an older draft.
-    assert.equal(view.results.find(r=>r.taskId===saved.id).notice,"sent");
     assert.equal(saved.reviewer, view.me);
+    assert.equal(saved.title, updated.title);
     const replay = await post(request);
     for (const result of [view, replay]) {
       assert.deepEqual(result.items.map(i => i.id), [old.id]);
       assert.equal(result.tasks.some(t => t.title === old.title), false);
       assert.deepEqual(result.tasks.filter(t => t.title === saved.title).map(t => t.id), [saved.id]);
       assert.deepEqual(result.results.filter(r => r.taskId).map(r => r.taskId), [saved.id]);
+      assert.equal(result.results.find(r => r.taskId === saved.id).notice, "sent");
     }
     await page.getByRole("button", { name: "Завершить разговор", exact: true }).click();
-    const employee = await worker.newPage();
-    pages.push(employee);
     await employee.goto(crm + "/tasks?view=all");
     const row = employee.getByTestId("task-" + saved.title);
     await expect(row).toHaveCount(1);
@@ -150,7 +173,11 @@ export async function verifyVoiceTasks(browser, crm, director, email, password, 
     await employee.goto(crm + "/tasks?view=upcoming");
     await expect(row).toBeVisible();
     const assignmentPath = "/tasks?task=" + saved.id;
-    await employee.goto(crm + assignmentPath);
+    await bell.click();
+    await expect(notice).toHaveCount(1);
+    await expect(notice).toContainText(saved.title);
+    await notice.click();
+    await expect(employee).toHaveURL(crm + assignmentPath);
     await expect(employee.getByText("Поручение из уведомления", {exact:true})).toBeVisible();
     await expect(row).toHaveCount(1);
     await expect(row).toBeVisible();
@@ -177,10 +204,10 @@ export async function verifyVoiceTasks(browser, crm, director, email, password, 
       await page.screenshot({path:".preview/voice-home-360.png",animations:"disabled"});
     await start.click();
     await page.waitForFunction(() => typeof window.testSpeak === "function");
-    await expect(page.locator(".dc-live")).toContainText("Координатор");
+    await expect(page.locator(".dc-live")).toContainText("Рюрик");
     await page.getByRole("button",{name:"Завершить разговор",exact:true}).click();
     await expect(page.locator(".dc-live")).toHaveCount(0);
-    console.log("One tap to start and stop Coordinator at 360px OK");
+    console.log("One tap to start and stop Rurik at 360px OK");
     const question = await post({chatId:clean.chatId,revision:clean.revision,requestId:randomUUID(),
       cmd:{op:"say",agent:"planner",text:"Что ты умеешь?"}});
     await page.goto(director+"/m?chat="+question.chatId);
@@ -207,8 +234,35 @@ export async function verifyVoiceTasks(browser, crm, director, email, password, 
     await expect(page.locator(".dh-result").filter({hasText:"Согласовать план поставки"})).toHaveCount(1);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth+1));
     console.log("Agent reply to editable draft and personal task at 360px OK");
+    const written = await post({requestId:randomUUID(), cmd:{op:"new",id:randomUUID(),projectId:null}});
+    await page.goto(director+"/m?chat="+written.chatId);
+    const type = async (text, op = "say") => {
+      const input = page.locator("#director-input");
+      await input.fill(text);
+      const pending = page.waitForResponse(r => r.url() === api && r.request().method() === "POST" &&
+        r.request().postDataJSON()?.cmd?.op === op);
+      await page.getByRole("button", { name: "Отправить", exact: true }).click();
+      const response = await pending;
+      assert.equal(response.status(), 200);
+      assert.ok(!response.request().postDataJSON().cmd.voice);
+      await expect(input).toHaveValue("");
+      return response.json();
+    };
+    const startText = await type("Нам нужно подготовить договор");
+    assert.deepEqual(startText.items[0].missing, ["Исполнитель","Срок"]);
+    const readyText = await type("Ивану Петрову, завтра к 15");
+    assert.equal(readyText.items[0].id, startText.items[0].id);
+    assert.equal(readyText.items[0].assignee, "staff");
+    assert.deepEqual(readyText.results, []);
+    await expect(page.locator(".dx-task-card")).toContainText("15:00");
+    const resultText = await type("Подтверждаю", "confirm");
+    assert.equal(resultText.items.length, 0);
+    const typed = resultText.tasks.filter(i => i.title === "Подготовить договор" && i.assignee === "staff");
+    assert.equal(typed.length, 1);
+    assert.equal(resultText.results[0].taskId, typed[0].id);
+    console.log("Typed conversation and explicit confirmation at 360px OK");
     assert.deepEqual(errors, []);
-    console.log("Voice conversation: one CRM assignment after deadline and confirmation, older draft preserved OK");
+    console.log("Rurik voice conversation: recipient, deadline, confirmation, one CRM notification and assignment, older draft preserved OK");
   } finally {
     await Promise.all(pages.map(page => page.close()));
     await Promise.all(owned.map(context => context.close()));

@@ -327,7 +327,8 @@ export function useChat(compact = false, initialSpeech=false) {
           } else if (cmd.op === "open" && field.current === v?.input) write(next.input, true);
           const ids = next.items.filter((i) => !i.missing.length).map((i) => i.id);
           if (cmd.op === "say" && /^создай только/i.test(cmd.text)) choose(selectedNumbers(cmd.text, next.items));
-          else if (cmd.op === "taskDraft" || (cmd.op === "say" && cmd.voice && cmd.session)) {
+          else if (cmd.op === "taskDraft" || (cmd.op === "say" && ((cmd.voice && cmd.session) ||
+              next.items.some(i => i.dialogTurn && i.dialogTurn === next.turns.at(-1)?.id)))) {
             // The review button and voice confirmation should cover the same
             // item. Never preselect unrelated drafts from the open chat.
             choose(discussedTasks(v?.items ?? [], next.items).map(i => i.id));
@@ -673,8 +674,21 @@ export function useChat(compact = false, initialSpeech=false) {
       const current = data.current;
       if (current && !source.current && /^(?:рюрик[, ]+)?подтверждаю(?: запись)?[.!]?$/iu.test(field.current.trim())) {
         const only = current.items.length === 1 ? current.items[0] : undefined;
-        // A short typed reply only confirms the one visible memory entry it
-        // follows. It must never approve tasks, deletions or a different chat.
+        // Only the assignment just presented in this chat is eligible. An
+        // edit, a restored chat, another turn or a selection change invalidates it.
+        if (!dictated.current && activeAgent.current === "assistant" && freshTurn &&
+            freshTurn === current.turns.at(-1)?.id && chosen.current.length === 1 &&
+            !/запись/iu.test(field.current)) {
+          const discussed = current.items.filter(i => i.kind === "task" && i.dialogTurn === freshTurn &&
+            i.assignee && i.assignee !== current.me && i.date && !i.personal);
+          const ids = confirmableSpeech(discussed, current.items, chosen.current);
+          if (ids.length) {
+            const phrase = field.current.trim();
+            write("");
+            return send({ op: "confirm", ids, phrase });
+          }
+        }
+        // A memory entry still needs to be the only pending item.
         if (!dictated.current && only && (only.kind === "fact" || only.kind === "note") && !only.missing.length &&
             only.projectId === current.projectId && !only.personal && only.source === current.turns.at(-1)?.id &&
             chosen.current.length === 1 && chosen.current[0] === only.id) {

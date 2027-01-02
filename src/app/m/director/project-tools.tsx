@@ -30,7 +30,7 @@ export function AgentControl({ h, show, compose }: { h: Ready; show: Show; compo
 export function AgentPicker({ h, compose, close }: { h: Ready; compose: Compose; close: () => void }) {
   return <Modal title="Агенты" close={close}>
     <div className="dx-picker">
-      <p>Выберите помощника для чата и голоса. При смене беседы снова отвечает Рюрик.</p>
+      <p>В каждой беседе по умолчанию отвечает Рюрик. Поручение можно дать ему прямо в разговоре.</p>
       {AGENT_MODES.map(mode => {
         const Icon = icons[mode], item = AGENTS[mode];
         return <button key={mode} type="button" aria-label={item.label} aria-pressed={mode === h.agent}
@@ -40,7 +40,7 @@ export function AgentPicker({ h, compose, close }: { h: Ready; compose: Compose;
           {mode === h.agent ? <Check /> : <ChevronRight />}
         </button>;
       })}
-      {!h.checking && !h.services?.model && <p role="status">Координатор разбирает поручения и без модели. Для свободных ответов остальных агентов нужно подключение к ИИ.</p>}
+      {!h.checking && !h.services?.model && <p role="status">Рюрик и Координатор разбирают поручения и без модели. Для свободных ответов нужно подключение к ИИ.</p>}
       {!h.text.trim() && !h.doc && <button className="dx-example" disabled={h.busy}
         onClick={() => { close(); compose(AGENTS[h.agent].prompt); }}>
         <WandSparkles/><span><small>Вставить пример запроса</small>{AGENTS[h.agent].prompt}</span>

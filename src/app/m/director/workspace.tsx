@@ -72,7 +72,7 @@ export function Overview({h,today,show,ask,openTasks,compose,voice}:{h:Ready;tod
   return <div className="dh-intro">
     <div className="dh-date"><span className="dh-mark"><Sparkles/></span>{dayTitle(today)}</div>
     <h1>{project?"Что сделаем по проекту?":"Что сегодня в приоритете?"}</h1>
-    <p>{project?.goal || "Скажите, что сделать и кому поручить. Срок можно уточнить следующей фразой."}</p>
+    <p>{project?.goal || "Рюрик уточнит исполнителя и срок. Сотрудник получит задачу только после вашего подтверждения."}</p>
     <div className="dh-start">
       <button onClick={()=>show("day")}><CalendarDays/><span>План на день</span><strong>{due.length+late.length}</strong></button>
       <button onClick={()=>show("late")}><Clock3/><span>Просрочено</span><strong data-alert={late.length>0}>{late.length}</strong></button>
@@ -81,13 +81,13 @@ export function Overview({h,today,show,ask,openTasks,compose,voice}:{h:Ready;tod
     {next&&<a className="dh-next" href={taskLink(v,next)}><span><small>{next.status==="review"?"Проверить результат":next.overdue?"Пропущен срок":"Ближайшая задача"} · {shortDate(next.date)} {next.time}</small><b>{next.title}</b></span><ArrowUpRight/></a>}
     <button className="dc-talk-start" type="button" disabled={h.busy || h.phase!=="off" || !!h.doc || !!h.text.trim()}
       onClick={()=>{
-        h.selectAgent("coordinator");
+        h.selectAgent("assistant");
         if (h.canListen) void h.toggle(true);
         else compose("");
       }}>
       <span className="dc-emblem"><UserRoundCheck aria-hidden/></span>
       <span><b>{h.canListen ? "Обсудить поручение" : "Поручение в чате"}</b>
-        <small>{h.canListen ? "Координатор включит микрофон и уточнит детали" : "Координатор уточнит исполнителя и срок"}</small>
+        <small>{h.canListen ? "Скажите в микрофон" : "Напишите"} «Пусть Иван проверит смету»</small>
       </span>
       {h.canListen ? <AudioLines aria-hidden/> : <ChevronRight aria-hidden/>}
     </button>
