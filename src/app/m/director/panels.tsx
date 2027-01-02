@@ -843,6 +843,8 @@ export function Composer({
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const showStop = h.canStop || h.stopping;
+  const dictating = !h.talk && h.phase !== "off";
+  const dictationLabel = h.finishingDictation ? "Остановить распознавание" : dictating ? "Завершить диктовку" : "Диктовка";
   const pressed = useRef({ stop: false, lastTouch: -Infinity, doubleTap: false });
   useEffect(() => {
     if (h.stopped && !compact && !document.querySelector("dialog[open]"))
@@ -871,7 +873,7 @@ export function Composer({
         ref={input}
         id="director-input"
         rows={2}
-        placeholder={h.agent==="planner" ? "Какую цель разложить на шаги?" : h.agent==="analyst" ? "Что проверить или сравнить в проекте?" : h.agent==="editor" ? "Вставьте текст и опишите правки…" : h.canListen?"Напишите или скажите, что нужно сделать":"Напишите задачу, идею или вопрос…"}
+        placeholder={h.agent==="coordinator" ? "Поручи Ивану проверить смету завтра в 15:00" : h.agent==="planner" ? "Какую цель разложить на шаги?" : h.agent==="analyst" ? "Что проверить или сравнить в проекте?" : h.agent==="editor" ? "Вставьте текст и опишите правки…" : h.canListen?"Напишите или скажите, что нужно сделать":"Напишите задачу, идею или вопрос…"}
         aria-label="Напишите или скажите, что нужно сделать"
         value={h.text}
         readOnly={h.pending === "new" || h.pending === "open" || h.pending === "project" || h.pending === "clear"}
@@ -889,9 +891,9 @@ export function Composer({
             <Paperclip />
           </button>
         )}
-        {h.canListen ? <>
-          {!h.talk && <button title="Диктовка" aria-label={h.phase==="off"?"Диктовка":"Завершить диктовку"} aria-pressed={h.phase!=="off"} onClick={()=>h.toggle(false)}>
-            {h.phase==="off"?<><Mic/>{!compact && <span className="dh-mic-label">Диктовка</span>}</>:<><Square/>Готово</>}
+        {h.canListen || h.phase !== "off" ? <>
+          {!h.talk && <button title={dictationLabel} aria-label={dictationLabel} aria-pressed={dictating} onClick={()=>h.toggle(false)}>
+            {dictating ? <><Square/>{h.finishingDictation ? "Стоп" : "Готово"}</> : <><Mic/>{!compact && <span className="dh-mic-label">Диктовка</span>}</>}
           </button>}
           {!compact&&(h.talk||h.phase==="off")&&<button className="dh-talk" aria-label={h.talk?"Завершить разговор":"Начать разговор"} title={h.talk?"Завершить разговор":"Речь отправляется сразу. Для правок выберите диктовку."} aria-pressed={h.talk} onClick={()=>h.toggle(true)}>
             <AudioLines/>{h.talk?"Завершить":"Разговор"}
@@ -905,7 +907,7 @@ export function Composer({
         {compact ? (
           <button
             className="dh-primary"
-            disabled={h.busy}
+            disabled={h.busy || dictating}
             onClick={async () => {
               if (h.text !== h.view.input && !(await h.change({ op: "draft", text: h.text }))) return;
               h.stop();
@@ -921,7 +923,7 @@ export function Composer({
             data-stop={showStop || undefined}
             aria-label={showStop ? "Остановить запрос" : "Отправить"}
             title={showStop ? "Остановить запрос" : "Отправить"}
-            disabled={showStop ? h.stopping || !h.canStop : !h.text.trim() || h.busy}
+            disabled={showStop ? h.stopping || !h.canStop : !h.text.trim() || h.busy || dictating}
             onPointerDown={(e) => {
               const touch = e.pointerType === "touch";
               pressed.current = {

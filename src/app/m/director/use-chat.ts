@@ -2,13 +2,14 @@
 import { operationId } from "@/lib/director/id";
 import { AGENTS, type AgentMode } from "@/lib/director/agents";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type Command, type View, type RequestData, voiceConfirm } from "@/lib/director/types";
+import { type Card, type Command, type View, type RequestData, voiceConfirm } from "@/lib/director/types";
+import { taskLead, taskDictation, discussedTasks, confirmableSpeech } from "@/lib/director/voice-tasks";
 import { Conversation, type VoicePhase } from "@/app/(app)/day/conversation";
 import { selectedNumbers } from "@/lib/director/plan";
 import { DeviceVoice, installSpeechPack, speechPack } from "./device-voice";
 type Status = {model:string|null; enabled:boolean; speech:boolean; tts:boolean; standalone:boolean};
 export const endpoint = "/api/director";
-export const taskLead = "Поставь мне задачу ";
+export { taskLead };
 type DraftAck = Pick<View, "chatId" | "revision" | "input"> & { draft: true };
 type SpeechRequest = { op: "voice"; chat: string; session: string; stop: boolean } | { op: "tts"; text: string };
 type CancelRequest = { op: "cancel"; chatId: string; requestId: string; revision: number };
@@ -124,12 +125,15 @@ export function useChat(compact = false, initialSpeech=false) {
     [canRetry, setCanRetry] = useState(false),
     [phase, setPhase] = useState<VoicePhase>("off"),
     [talk, setTalk] = useState(false),
+    [spokenCards, setSpokenCards] = useState<Card[]>([]),
+    [finishingDictation, setFinishingDictation] = useState(false),
     [audio, setAudio] = useState(false),
     [selected, setSelected] = useState<string[]>([]),
     [doc, setDoc] = useState<string>();
   const busy = !!pending;
   const data = useRef<View | undefined>(undefined),
     field = useRef(""),
+    dictated = useRef(false),
     active = useRef<Conversation | DeviceVoice | null>(null),
     chosen = useRef<string[]>([]),
     reading = useRef<HTMLAudioElement | null>(null),
@@ -142,7 +146,11 @@ export function useChat(compact = false, initialSpeech=false) {
     chosen.current = ids;
     setSelected(ids);
   }, []);
-  const write = useCallback((value: string) => {
+  const write = useCallback((value: string, restored = false) => {
+    // Saved drafts contain plain text, without provenance. After a restore
+    // require review rather than silently treating a dictation as typed.
+    if (restored) dictated.current = true;
+    if (!value.trim()) dictated.current = false;
     field.current = value;
     setText(value);
   }, []);
@@ -166,7 +174,7 @@ export function useChat(compact = false, initialSpeech=false) {
     setOutgoing(undefined);
     // Keep any text typed while the previous question was being processed.
     const original = attempt.cmd.text;
-    if (!field.current) write(original);
+    if (!field.current) write(original, true);
     else if (field.current !== original) setRecover(original);
   }, [write]);
   const stopRequest = useCallback(() => {
@@ -311,14 +319,19 @@ export function useChat(compact = false, initialSpeech=false) {
             stop();
             selectAgent("assistant");
             setRecover("");
-            write(next.input);
+            write(next.input, true);
             source.current = undefined;
             setDoc(undefined);
             if (v && changed && location.pathname === "/m")
               window.history.replaceState(window.history.state, "", "/m?chat=" + next.chatId);
-          } else if (cmd.op === "open" && field.current === v?.input) write(next.input);
+          } else if (cmd.op === "open" && field.current === v?.input) write(next.input, true);
           const ids = next.items.filter((i) => !i.missing.length).map((i) => i.id);
           if (cmd.op === "say" && /^создай только/i.test(cmd.text)) choose(selectedNumbers(cmd.text, next.items));
+          else if (cmd.op === "taskDraft" || (cmd.op === "say" && cmd.voice && cmd.session)) {
+            // The review button and voice confirmation should cover the same
+            // item. Never preselect unrelated drafts from the open chat.
+            choose(discussedTasks(v?.items ?? [], next.items).map(i => i.id));
+          }
           else
             choose(
               ids.filter(
@@ -342,7 +355,7 @@ export function useChat(compact = false, initialSpeech=false) {
               const current: View = await res.json();
               data.current = current;
               setView(current);
-              if (field.current === v.input) write(current.input);
+              if (field.current === v.input) write(current.input, true);
               choose([]);
               failed.current = undefined;
               setCanRetry(false);
@@ -355,8 +368,8 @@ export function useChat(compact = false, initialSpeech=false) {
           setCanRetry(true);
           setError(failureMessage(e, cmd.op));
           // A failed send restores the original text without overwriting a new draft.
-          if (cmd.op === "say" && !cmd.voice && !field.current) write(cmd.text);
-          if (!repeat && cmd.op === "say" && cmd.voice) write(joinSpeech(field.current, cmd.text));
+          if (cmd.op === "say" && !cmd.voice && !field.current) write(cmd.text, !!cmd.dictated);
+          if (!repeat && cmd.op === "say" && cmd.voice) write(joinSpeech(field.current, cmd.text), true);
         } finally {
           if (cmd.op === "draft") setSavingDraft(false);
         }
@@ -497,14 +510,18 @@ export function useChat(compact = false, initialSpeech=false) {
   },[compact]);
   const toggle = async (converse: boolean, task = false) => {
     if (active.current) {
-      if (!talk) active.current.finishDictation();
-      else stop();
+      if (talk || finishingDictation) stop();
+      else {
+        setFinishingDictation(true);
+        active.current.finishDictation();
+      }
       return;
     }
     if(!canListen){setError("Распознавание недоступно. Проверьте настройки голоса.");return;}
     stopSound();
     setError("");
     setTalk(converse);
+    setSpokenCards([]);
     const session = operationId(),
       chat = data.current?.chatId;
     if (!chat) return;
@@ -512,23 +529,27 @@ export function useChat(compact = false, initialSpeech=false) {
     const token = (end = false) => request({ op: "voice", chat, session, stop: end }).catch(() => undefined);
     const sessionStarted = converse ? token() : Promise.resolve(undefined);
     const Voice = serverSpeech ? Conversation : DeviceVoice;
+    let discussed: Card[] = [];
     const mic: Conversation | DeviceVoice = new Voice({
       dictation: !converse,
       phase: setPhase,
       notice: setError,
       stopped: () => {
+        if (active.current !== mic) return;
         active.current = null;
+        setSpokenCards([]);
         setTalk(false);
+        setFinishingDictation(false);
         if (converse) void token(true);
       },
       heard: async (line: string) => {
         if (active.current !== mic || data.current?.chatId !== chat) return;
         if (!converse) {
           // Add the intent only after actual speech. A refused mic or silence must leave no task.
-          const command = /^(?:поставь|поручи|создай|добавь|запиши|напомни|задача)(?:\s|[:,])/iu.test(line.trim());
+          if (!line.trim()) return;
+          dictated.current = true;
           const leadOnly = field.current.trim().toLowerCase() === taskLead.trim().toLowerCase();
-          if (leadOnly && command) write(line.trim());
-          else if (task && !field.current.trim() && line.trim() && !command) write(taskLead + line.trim());
+          if (leadOnly || (task && !field.current.trim())) write(taskDictation(line));
           else write(joinSpeech(field.current, line));
           return;
         }
@@ -537,19 +558,29 @@ export function useChat(compact = false, initialSpeech=false) {
           if (text) await speak(text);
           return;
         }
-        if (voiceConfirm.test(line)) {
-          if (!chosen.current.length) {
-            setError("Нет выбранных пунктов для подтверждения.");
+        if (voiceConfirm.test(line.trim())) {
+          const ids = confirmableSpeech(discussed, data.current?.items ?? [], chosen.current);
+          if (!ids.length) {
+            setError("Проверьте черновики. Подтвердите нужные карточки кнопкой.");
             return;
           }
           if (!(await sessionStarted) || active.current !== mic) {
             setError("Голосовая сессия недоступна. Подтвердите кнопкой.");
             return;
           }
-          await send({ op: "confirm", ids: chosen.current, phrase: line, voice: true, session });
+          discussed = [];
+          setSpokenCards([]);
+          await send({ op: "confirm", ids, phrase: line, voice: true, session });
         } else {
           void token();
-          await send({ op: "say", text: line, voice: true, document: source.current, agent: activeAgent.current });
+          const before = data.current?.items ?? [];
+          discussed = [];
+          setSpokenCards([]);
+          const next = await send({ op: "say", text: line, voice: true, session, document: source.current, agent: activeAgent.current });
+          if (next && active.current === mic && next.chatId === chat) {
+            discussed = discussedTasks(before, next.items);
+            setSpokenCards(discussed);
+          }
         }
       },
     });
@@ -590,7 +621,7 @@ export function useChat(compact = false, initialSpeech=false) {
         setError("Сначала сократите черновик. Вместе с запросом он длиннее 80 000 знаков.");
         return;
       }
-      write(value);
+      write(value, true);
       setRecover("");
       setError("");
       document.getElementById("director-input")?.focus();
@@ -604,6 +635,8 @@ export function useChat(compact = false, initialSpeech=false) {
     choose,
     selected,
     talk,
+    spokenCards: talk && view && confirmableSpeech(spokenCards,view.items,selected).length ? spokenCards : [],
+    finishingDictation,
     toggle,
     stop,
     phase,
@@ -632,8 +665,8 @@ export function useChat(compact = false, initialSpeech=false) {
       setError("");
     },
     submit: async () => {
-      if (busy || !field.current.trim()) return;
-      if (field.current.trim().toLowerCase() === taskLead.trim().toLowerCase()) {
+      if (busy || (!talk && active.current) || !field.current.trim()) return;
+      if (field.current.trim().toLowerCase() === taskLead.trim().toLowerCase() || /^поручи[.,!]?$/iu.test(field.current.trim())) {
         setError("Допишите, что нужно сделать, или нажмите «Диктовка».");
         return;
       }
@@ -642,7 +675,7 @@ export function useChat(compact = false, initialSpeech=false) {
         const only = current.items.length === 1 ? current.items[0] : undefined;
         // A short typed reply only confirms the one visible memory entry it
         // follows. It must never approve tasks, deletions or a different chat.
-        if (only && (only.kind === "fact" || only.kind === "note") && !only.missing.length &&
+        if (!dictated.current && only && (only.kind === "fact" || only.kind === "note") && !only.missing.length &&
             only.projectId === current.projectId && !only.personal && only.source === current.turns.at(-1)?.id &&
             chosen.current.length === 1 && chosen.current[0] === only.id) {
           write("");
@@ -661,7 +694,8 @@ export function useChat(compact = false, initialSpeech=false) {
         }
         return send(msg.cmd, msg);
       }
-      return send({ op: "say", text: field.current, document: source.current, agent: activeAgent.current });
+      return send({ op: "say", text: field.current, document: source.current, agent: activeAgent.current,
+        ...(dictated.current ? { dictated: true } : {}) });
     },
   };
 }

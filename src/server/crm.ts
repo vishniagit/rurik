@@ -128,6 +128,14 @@ const PRIORITY_ORDER = sql`case ${task.priority} when 'high' then 0 when 'normal
 
 export type TaskView = "today" | "overdue" | "upcoming" | "nodate" | "done" | "all" | "review";
 
+export async function assignedTask(id: string, me: { id: string; role: string }) {
+  const { taskInScope } = await import("./scope");
+  if (!await taskInScope(me, id)) return [];
+  return db.select({ task, assigneeName: user.name, clientName: sql<null>`null` }).from(task)
+    .leftJoin(user, eq(task.assigneeId, user.id))
+    .where(and(eq(task.id, id), taskVisible(me.id), or(eq(task.assigneeId, me.id), eq(task.reviewBy, me.id))));
+}
+
 export async function listTasks(view: TaskView, who: "me" | "all" | string, meId: string, segment?: "personal" | "delegated" | "check" | "team" | "mine") {
   const where: SQL[] = [];
   if (segment === "personal") where.push(eq(task.isPrivate, true));

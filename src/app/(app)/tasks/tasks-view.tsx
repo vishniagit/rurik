@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { CheckCheck, Plus } from "lucide-react";
@@ -18,8 +19,9 @@ const TABS = [
   ["board", "Неделя"], ["today", "Сегодня"], ["overdue", "Просрочено"], ["upcoming", "Предстоящие"], ["nodate", "Без срока"], ["review", "На проверке"], ["done", "Готово"], ["all", "Все открытые"],
 ] as const;
 
-export function TasksView({ rows, view, who, counts, users, clients, canEdit = true }: {
+export function TasksView({ rows, view, who, counts, users, clients, canEdit = true, focused = false }: {
   rows: TaskRow[]; view: string; who: string; counts: { today: number; overdue: number; review: number }; canEdit?: boolean;
+  focused?: boolean;
   users: { id: string; name: string }[]; clients: { id: string; name: string }[];
 }) {
   const router = useRouter();
@@ -49,6 +51,7 @@ export function TasksView({ rows, view, who, counts, users, clients, canEdit = t
 
   return (
     <>
+      {focused ? <Button asChild variant="outline" className="self-start"><Link href="/tasks">К списку задач</Link></Button> : (
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <nav aria-label="Списки задач" className="-mx-1 flex gap-1 overflow-x-auto px-1 [scrollbar-width:none]">
           {TABS.map(([v, l]) => (
@@ -69,20 +72,20 @@ export function TasksView({ rows, view, who, counts, users, clients, canEdit = t
             {users.map((u) => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
           </SelectContent>
         </Select>
-      </div>
+      </div>)}
 
       <Card className="gap-0 p-2">
-        <div className="flex items-center gap-2 px-2 pb-2">
+        {!focused && canEdit && <div className="flex items-center gap-2 px-2 pb-2">
           <Plus className="size-5 text-muted-foreground" />
           <Input ref={quick} placeholder={view === "today" ? "Быстрая задача на сегодня — Enter" : "Быстрая задача — Enter"} aria-label="Быстрая задача"
             className="border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent" disabled={pending}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); quickAdd(); } }} />
           <Button size="sm" variant="ghost" onClick={() => setEditing("new")}>Подробнее</Button>
-        </div>
+        </div>}
         {view === "board" ? null : rows.length === 0 ? (
           <div className="flex flex-col items-center gap-2 border-t py-12 text-center text-sm text-muted-foreground">
             <CheckCheck className="size-8 text-success" />
-            {view === "done" ? "Выполненных задач нет" : view === "overdue" ? "Просроченных задач нет — отлично!" : view === "review" ? "На проверке ничего нет: здесь появятся выполненные поручения — ваши и те, что ждут вашей проверки" : "Здесь пусто"}
+            {focused ? "Поручение недоступно" : view === "done" ? "Выполненных задач нет" : view === "overdue" ? "Просроченных задач нет — отлично!" : view === "review" ? "На проверке ничего нет: здесь появятся выполненные поручения — ваши и те, что ждут вашей проверки" : "Здесь пусто"}
           </div>
         ) : (
           <div className="ry-stagger grid gap-0.5 border-t pt-1">{rows.map((t) => <TaskItem key={t.id} t={t} onEdit={setEditing} />)}</div>

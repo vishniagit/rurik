@@ -1,3 +1,4 @@
+import { verifyVoiceTasks } from "./voice-tasks.mjs";
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -275,6 +276,7 @@ export async function verify(crm, director, email, password) {
       const html = await tasks.text();
       assert.ok(html.includes("Прислать макет"));
       assert.doesNotMatch(html,/DIRECTOR-PRIVATE-TEST|Закрытый проект|Внутренняя записка/);
+      await verifyVoiceTasks(browser, crm, director, email, password, ctx, staff);
     } finally { await staff.close(); }
     console.log("Employee received the task without the private project or material OK");
     if (process.env.RURIK_QA_RESPONSIVENESS === "1") {

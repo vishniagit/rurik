@@ -175,7 +175,7 @@ export async function deliver(id: string, actor: Actor) {
           body: t.title,
           userId: r.recipient,
           kind: "assigned",
-          url: "/tasks",
+          url: `/tasks?task=${t.id}`,
         })
         .onConflictDoNothing();
       await tx.update(receipt).set({ notice: "sent" }).where(eq(receipt.id, id));

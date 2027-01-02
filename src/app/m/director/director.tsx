@@ -14,6 +14,8 @@ import {
   History,
   Lightbulb,
   ListChecks,
+  ListPlus,
+  UserRoundCheck,
   MessageSquare,
   MessagesSquare,
   Pencil,
@@ -51,11 +53,14 @@ import {
   taskLink,
 } from "./panels";
 import { taskLead, useChat } from "./use-chat";
+import { taskHint, taskRoute } from "@/lib/director/task-dialog";
+import { TaskFromReply } from "./task-from-reply";
 import { TaskBoard } from "./task-board";
 import { AgentControl, AgentPicker, ConversationList, ProjectPicker, ProjectSummary } from "./project-tools";
 import "./director.css";
 import "./studio.css";
 import "./project-tools.css";
+import "./coordinator.css";
 const Topics = dynamic(() => import("./topics").then((m) => m.Topics), {
   loading: () => <div className="dh-activity" role="status">Открываю поиск…</div>,
 });
@@ -133,7 +138,9 @@ function ChatRecord({ h, item }: { h: HistoryActions; item: Card }) {
       <div>{task ? <ListChecks aria-hidden/> : <BookOpen aria-hidden />}{labels[item.kind]} · {destination}</div>
       <strong>{item.title}</strong>
       {task && <p><CalendarDays aria-hidden/> {shortDate(item.date)} {item.time} · {assignee || "Выберите исполнителя"}</p>}
-      {needsEdit && <small>Нужно уточнить — {item.missing.join(", ")}. Проверьте текст и место сохранения.</small>}
+      {task ? <small className="dc-direction" data-incomplete={needsEdit}>
+        <UserRoundCheck aria-hidden/>{needsEdit ? taskHint(item, v.items.length > 1) : taskRoute(item,v.me)}
+      </small> : needsEdit && <small>Нужно уточнить — {item.missing.join(", ")}. Проверьте текст и место сохранения.</small>}
       {elsewhere && <small>Сейчас открыт другой проект. Проверьте, где сохранить запись.</small>}
       <div className="dh-record-actions">
         {!needsEdit && (
@@ -179,6 +186,7 @@ function Bubble({ h, t, next, show }: { h: HistoryActions; t: Turn; next?: Turn;
   const target = projectReceipt ? v.projects.find((p) => p.id === projectReceipt.projectId)
     : intent?.name ? projectForName(v.projects, intent.name, v.me) : undefined;
   const [save, setSave] = useState(false);
+  const [draftTask, setDraftTask] = useState(false);
   function source(s: Source, n: number) {
     if (s.projectName) return null;
     const m = v.records.find((r) => r.id === s.id),
@@ -202,7 +210,7 @@ function Bubble({ h, t, next, show }: { h: HistoryActions; t: Turn; next?: Turn;
           <button
             title="Вернуть в поле для исправления"
             onClick={() => {
-              h.write(t.query);
+              h.write(t.query, true);
               document.getElementById("director-input")?.focus();
             }}
           >
@@ -251,6 +259,8 @@ function Bubble({ h, t, next, show }: { h: HistoryActions; t: Turn; next?: Turn;
               ) : (
                 r.title
               )}
+              {task && <span className="dc-receipt">{task.assignee === v.me ? "Мои задачи" :
+                "Я поручил · " + (v.people.find(p => p.id === task.assignee)?.name || "Исполнитель в CRM")}</span>}
               {r.notice !== "none" && <span>{notices[r.notice]}</span>}
               {["failed", "queued"].includes(r.notice) && (
                 <button disabled={h.busy} onClick={() => h.change({ op: "retry", id: r.id })}>Повторить уведомление</button>
@@ -272,8 +282,14 @@ function Bubble({ h, t, next, show }: { h: HistoryActions; t: Turn; next?: Turn;
           {h.canSpeak && (h.playing||h.phase==="speaking" ?
             <button onClick={h.stopSound} title="Остановить звук" aria-label="Остановить звук"><Square /></button> :
             <button title="Прочитать вслух" aria-label="Прочитать вслух" onClick={() => h.speak(t.answer)}><Volume2 /></button>)}
+          {!results.length && !pending.length && !promptOnly && t.query && t.answer &&
+            !t.answer.startsWith("Источник изменился") && t.sources.every(s=>s.projectId===v.projectId) &&
+            <button type="button" className="dc-action" disabled={h.busy || h.phase!=="off"} onClick={()=>setDraftTask(true)}>
+              <ListPlus aria-hidden/>В задачу
+            </button>}
           {!results.length && !promptOnly && !record && <button onClick={() => setSave(!save)}>В материалы</button>}
         </div>
+        {draftTask && <TaskFromReply h={h} turn={t} close={()=>setDraftTask(false)} />}
         {save && (
           <form
             onSubmit={async (e) => {
@@ -410,7 +426,7 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
     if (busy) return;
     setSection(0);
     if (value && !h.text.trim() && !h.doc) {
-      if (value === taskLead) h.selectAgent("assistant");
+      if (value === taskLead && h.agent !== "coordinator") h.selectAgent("assistant");
       h.write(value);
     }
     requestAnimationFrame(() => {
@@ -424,7 +440,7 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
     if (!h.canListen) { setPopup("status"); return; }
     if (busy || h.phase !== "off") return;
     setSection(0);
-    h.selectAgent("assistant");
+    h.selectAgent("coordinator");
     void h.toggle(false, true);
   };
   const pick = (mode: AgentMode) => {
@@ -507,7 +523,19 @@ export function Director({ plan, voiceReady }: { plan: Plan; voiceReady: boolean
                 <div ref={bottom} />
               </div>
               <div className="dh-bottom">
-                {h.agent!=="assistant" && !h.text && !busy && h.phase==="off" &&
+                {h.talk && <div className="dc-live" data-listening={h.phase==="talking" || h.phase==="listening"}>
+                  <span className="dc-wave" aria-hidden>{[8,14,20,11,17,9,13].map((n,i)=><i key={i} style={{height:n,animationDelay:(-i*.16)+"s"}}/>)}</span>
+                  <span>{h.spokenCards.length ? <><b>К подтверждению · {h.spokenCards.map(i=>"№ "+i.n).join(", ")}</b>
+                    <small>Скажите «Подтверждаю» или уточните детали</small></> :
+                    <><b>{AGENTS[h.agent].label} · {h.status}</b><small>Поручение можно уточнить в разговоре</small></>}</span>
+                </div>}
+                {h.agent==="coordinator" && !h.text && !h.doc && !busy && h.phase==="off" &&
+                  <div className="dc-tools" aria-label="Быстрые команды координатора">
+                    <button onClick={()=>compose("Поручи ")}><UserRoundCheck/>Поручить</button>
+                    <button onClick={()=>compose("Поставь мне задачу ")}><ListPlus/>Себе</button>
+                    <button onClick={()=>compose(AGENTS.coordinator.prompt)}><ListChecks/>На контроле</button>
+                  </div>}
+                {h.agent!=="assistant" && h.agent!=="coordinator" && !h.text && !busy && h.phase==="off" &&
                   <button className="dx-suggestion" onClick={()=>compose(AGENTS[h.agent].prompt)}><Sparkles/>{AGENTS[h.agent].prompt}</button>}
                 <div className="dh-options">
                   <AgentControl h={h} show={setPopup} compose={compose} />

@@ -21,6 +21,7 @@ const labels: Record<Operation, [string, string]> = {
   memory: ["Обновляю память", "Память обновлена"],
   material: ["Добавляю материал", "Материал добавлен"],
   save: ["Сохраняю ответ", "Ответ в материалах"],
+  taskDraft: ["Готовлю поручение", "Черновик готов"],
   undo: ["Отменяю создание задачи", "Создание отменено"],
   retry: ["Повторяю уведомление", "Статус уведомления обновлён"],
   remove: ["Убираю материал", "Материал убран"],
@@ -60,6 +61,7 @@ export function Activity({ pending, saved, savingDraft, projectCommand, stopping
           <span className="dh-wave" aria-hidden="true"><i /><i /><i /><i /><i /></span>
         ) : <LoaderCircle aria-hidden className="dh-spin" />}
         {stopping ? "Останавливаю запрос" : action === "say" && projectCommand ? "Проверяю проект" :
+          action === "say" && agent === "coordinator" ? "Проверяю поручение" :
           action === "say" && agent !== "assistant" ? AGENTS[agent].label + " готовит ответ" : labels[action][0]}…
         <Elapsed key={pending} immediate={replying} />
       </> : stopped ? <>

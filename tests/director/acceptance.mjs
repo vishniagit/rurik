@@ -55,6 +55,8 @@ boot()
     assert.equal(v.tasks.length, 3);
     assert.equal(v.items.length, 0);
     assert.equal((await pg.query("select count(*) as n from notification")).rows[0].n, 1);
+    assert.equal((await pg.query("select url from notification")).rows[0].url,
+      "/tasks?task=" + v.results.find(r => r.notice === "sent").taskId);
     await send({ op: "say", text: q });
     assert.equal(v.items.length, 0);
     ephemeral.clear();
@@ -92,14 +94,18 @@ boot()
     assert.ok(!v.turns.at(-1).answer.includes("Решение новое"));
     await send({ op: "auto", enabled: true });
     await send({ op: "say", text: "Поставь мне проверить мобильную версию. Идея — собраться." });
-    console.log("Auto", v.results, v.items.length);
-    assert.equal(v.items.length, 1);
-    await send({ op: "undo", id: v.results.find((r) => r.automatic).id });
+    assert.equal(v.items.length, 2);
+    assert.ok(!v.results.some((r) => r.automatic));
+    await send({ op: "dismiss", ids: v.items.map((i) => i.id) });
+    await send({ op: "say", text: "Поставь мне проверить мобильную версию" });
+    assert.equal(v.items.length, 0);
+    const automatic = v.results.find((r) => r.automatic);
+    assert.ok(automatic);
+    await send({ op: "undo", id: automatic.id });
     await assert.rejects(() =>
       handle({ id: "iv", name: "Иван" }, { cmd: { op: "open" }, requestId: crypto.randomUUID() }),
     );
     await send({ op: "auto", enabled: false });
-    await send({ op: "dismiss", ids: v.items.map((i) => i.id) });
     const long = Array.from({ length: 72 }, (_, k) => "Идея " + k + " — обсудить итоги рабочей недели.").join(" ");
     await send({ op: "draft", text: long });
     const chat = v.chatId;
@@ -187,6 +193,27 @@ boot()
     assert.ok((await api.acceptTask(delegated.id, me)).ok);
     assert.equal((await pg.query("select status from task where id=$1", [delegated.id])).rows[0].status, "done");
     console.log("Active voice session, restart of temporary state and CRM task flow PASS");
+    await send({op:"new",id:crypto.randomUUID(),projectId:null});
+    await send({op:"auto",enabled:true});
+    await send({op:"say",text:"Поставь мне задачу сверить реестр завтра",dictated:true});
+    assert.equal(v.items.length,1);
+    assert.equal(v.tasks.some(t=>t.title.includes("реестр")),false);
+    await send({op:"say",text:"Что ты умеешь?",agent:"planner"});
+    const responseId = v.turns.at(-1).id;
+    const draft = {op:"taskDraft",id:responseId,assignee:"iv",title:"Создай проект Альфа",date:"",time:""};
+    const first = {requestId:crypto.randomUUID(),revision:v.revision};
+    await send(draft,first);
+    await send(draft,first);
+    assert.equal(v.items.length,2);
+    const proposed = v.items.find(i=>i.assignee==="iv");
+    assert.deepEqual(proposed.missing,["Срок"]);
+    assert.equal(proposed.title,draft.title);
+    assert.equal(v.projects.some(p=>p.name==="Альфа"),false);
+    assert.equal(v.tasks.some(t=>t.title===draft.title),false);
+    await assert.rejects(() => send({...draft,assignee:"unknown"}), /исполнителя/);
+    await send({op:"new",id:crypto.randomUUID(),projectId:null});
+    await assert.rejects(() => send(draft), /недоступен/);
+    console.log("Dictation bypasses auto-save, literal reply draft, replay and cross-chat denial PASS");
     console.log("Control PASS");
     await pg.close();
   })

@@ -21,7 +21,11 @@ export function proxy(request: NextRequest) {
   // Optimistic check only: real validation happens in requireUser() on the server.
   if (!getSessionCookie(request, directorOnly() ? {cookiePrefix:directorCookie} : undefined)) {
     const url = new URL("/login", request.url);
-    if (pathname !== "/") url.searchParams.set("next", pathname);
+    if (pathname !== "/") {
+      const task = pathname === "/tasks" ? request.nextUrl.searchParams.get("task") : null;
+      const assignment = task && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(task);
+      url.searchParams.set("next", assignment ? `/tasks?task=${task}` : pathname);
+    }
     return NextResponse.redirect(url);
   }
   // Lets server code know the page being rendered (2FA enforcement allows only the security page).

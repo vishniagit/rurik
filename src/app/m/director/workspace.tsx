@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useState} from "react";
 import {createPortal} from "react-dom";
-import {ArrowUpRight,AudioLines,CalendarDays,ChevronRight,Clock3,Folder,FolderPlus,History,Inbox,Layers3,ListPlus,MessageSquare,Mic,Plus,RefreshCw,Settings2,Sparkles,Volume2} from "lucide-react";
+import {ArrowUpRight,AudioLines,CalendarDays,ChevronRight,Clock3,Folder,FolderPlus,History,Inbox,Layers3,ListPlus,MessageSquare,Mic,Plus,RefreshCw,Settings2,Sparkles,Volume2,UserRoundCheck} from "lucide-react";
 import {taskLead} from "./use-chat";
 import {dayTitle} from "../dates";
 import {shortDate} from "@/lib/director/types";
@@ -72,13 +72,25 @@ export function Overview({h,today,show,ask,openTasks,compose,voice}:{h:Ready;tod
   return <div className="dh-intro">
     <div className="dh-date"><span className="dh-mark"><Sparkles/></span>{dayTitle(today)}</div>
     <h1>{project?"Что сделаем по проекту?":"Что сегодня в приоритете?"}</h1>
-    <p>{project?.goal || "Напишите или скажите «Поставь мне задачу позвонить клиенту завтра в 10:00». Проверьте детали перед отправкой."}</p>
+    <p>{project?.goal || "Скажите, что сделать и кому поручить. Срок можно уточнить следующей фразой."}</p>
     <div className="dh-start">
       <button onClick={()=>show("day")}><CalendarDays/><span>План на день</span><strong>{due.length+late.length}</strong></button>
       <button onClick={()=>show("late")}><Clock3/><span>Просрочено</span><strong data-alert={late.length>0}>{late.length}</strong></button>
       <button onClick={()=>show("review")}><Layers3/><span>На проверке</span><strong>{review.length}</strong></button>
     </div>
     {next&&<a className="dh-next" href={taskLink(v,next)}><span><small>{next.status==="review"?"Проверить результат":next.overdue?"Пропущен срок":"Ближайшая задача"} · {shortDate(next.date)} {next.time}</small><b>{next.title}</b></span><ArrowUpRight/></a>}
+    <button className="dc-talk-start" type="button" disabled={h.busy || h.phase!=="off" || !!h.doc || !!h.text.trim()}
+      onClick={()=>{
+        h.selectAgent("coordinator");
+        if (h.canListen) void h.toggle(true);
+        else compose("");
+      }}>
+      <span className="dc-emblem"><UserRoundCheck aria-hidden/></span>
+      <span><b>{h.canListen ? "Обсудить поручение" : "Поручение в чате"}</b>
+        <small>{h.canListen ? "Координатор включит микрофон и уточнит детали" : "Координатор уточнит исполнителя и срок"}</small>
+      </span>
+      {h.canListen ? <AudioLines aria-hidden/> : <ChevronRight aria-hidden/>}
+    </button>
     <div className="dx-start-actions">
       <button disabled={h.busy || h.phase!=="off"} onClick={()=>compose(taskLead)}><ListPlus/><span>Новая задача</span></button>
       <button disabled={h.busy || h.phase!=="off"} onClick={voice}><Mic/><span>{h.canListen?"Задача голосом":"Настроить голос"}</span></button>

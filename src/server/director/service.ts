@@ -29,6 +29,7 @@ import {
 import { projectForName, projectIntent } from "@/lib/director/project-intent";
 import { quickReply } from "@/lib/director/quick-reply";
 import { specialistRequest } from "@/lib/director/agents";
+import { taskDialog } from "@/lib/director/task-dialog";
 import { parse, amend, counts, automaticTask, validate, selectedNumbers } from "@/lib/director/plan";
 import { state, admin, allowed, access, check, context, live, type Actor, type Tx } from "./access";
 import { batch, changeMemory, deliver, saveWork } from "./apply";
@@ -207,6 +208,9 @@ async function perform(actor: Actor, input: RequestData, compactDraft: boolean, 
   const prepared = await db.transaction(async (tx) => {
     const { row, projects, prior } = await locked(tx, me, input);
     if (prior && cmd.op === "say") check(prior.query === cmd.text);
+    if (prior && cmd.op === "confirm")
+      check(prior.selected.length === cmd.ids.length && new Set(cmd.ids).size === cmd.ids.length &&
+        cmd.ids.every(id => prior.selected.includes(id)), "Состав подтверждения изменился. Обновите разбор.");
     if (prior?.finished) return null;
     const query =
       cmd.op === "say"
@@ -222,7 +226,8 @@ async function perform(actor: Actor, input: RequestData, compactDraft: boolean, 
       (
         await tx
           .insert(turn)
-          .values({ createdBy: me, chatId: row.id, op: cmd.op, query, requestId, revision: row.revision })
+          .values({ createdBy: me, chatId: row.id, op: cmd.op, query, requestId, revision: row.revision,
+            ...(cmd.op === "confirm" ? { selected: cmd.ids } : {}) })
           .returning()
       )[0];
     if (cmd.op !== "say") return { t };
@@ -252,7 +257,7 @@ async function perform(actor: Actor, input: RequestData, compactDraft: boolean, 
           : `Проект «${existing.name}» уже существует. Можно продолжить в нём.`;
       } else if (!intent.name) {
         answer = "Укажите название проекта от 1 до 100 символов. Например, «Создай проект Тестовый».";
-      } else if (cmd.voice || cmd.agent === "editor") {
+      } else if (cmd.voice || cmd.dictated || cmd.agent === "editor") {
         answer = `Распознал название «${intent.name}». Проверьте его и подтвердите создание проекта.`;
       } else {
         projectId = crypto.randomUUID();
@@ -473,10 +478,14 @@ async function perform(actor: Actor, input: RequestData, compactDraft: boolean, 
         if (plan.changes.length) add(plan.changes.join("\n"));
         const fresh = items.filter((i) => i.source === t.id);
         const [settings] = await tx.select().from(prefs).where(eq(prefs.createdBy, me));
-        const immediate = settings?.automatic && !plan.questions.length && !plan.changes.length &&
+        const immediate = settings?.automatic && !cmd.dictated && cmd.agent !== "coordinator" && !plan.questions.length && !plan.changes.length &&
           automaticTask(cmd, fresh, c);
         if (immediate) await apply([immediate], true);
-        if (fresh.length && items.length) {
+        const dialog = !immediate && (fresh.length || plan.changes.length) && taskDialog(items, row.items, c);
+        if (dialog) {
+          add("Подготовил разбор. " + counts(items) + ". " + dialog.text);
+          spoken = dialog.spoken;
+        } else if (fresh.length && items.length) {
           const people = [
             ...new Set(
               items
@@ -589,6 +598,30 @@ async function perform(actor: Actor, input: RequestData, compactDraft: boolean, 
           version,
         });
         add("Добавил материал «" + title + "».");
+        break;
+      }
+      case "taskDraft": {
+        // A selected sentence is data, never another instruction for the parser.
+        // Check the source in the same conversation and keep its access dependencies.
+        const [old] = await tx.select({ query: turn.query, answer: turn.answer, sources: turn.sources })
+          .from(turn).where(and(eq(turn.id, cmd.id), eq(turn.chatId, row.id), eq(turn.createdBy, me),
+            eq(turn.op, "say"), eq(turn.finished, true), isNull(turn.deletedAt)));
+        check(old?.answer.trim(), "Ответ больше недоступен.");
+        access(me, projectId, projects, true);
+        check(!projectId || !agendaRequest(old.query), "Личную сводку нельзя переносить в проект.");
+        check(old.sources.every(s => s.projectId === projectId && live(s, c)),
+          "Проверьте источник и выберите беседу нужного проекта.");
+        check(c.people.some(p => p.id === cmd.assignee), "Выберите доступного исполнителя.");
+        check(!items.some(i => i.kind === "task" && i.title === cmd.title && i.assignee === cmd.assignee &&
+          i.projectId === projectId && !i.personal), "Такое поручение уже есть в разборе.");
+        sources = old.sources;
+        const card = validate({
+          kind: "task", id: crypto.randomUUID(), n: ++counter, source: t.id, quote: cmd.title,
+          title: cmd.title, date: cmd.date, time: cmd.time, assignee: cmd.assignee, projectId,
+          personal: false, manual: true, direct: false, missing: [], dependencies: sources, reason: "Из ответа в беседе",
+        }, c);
+        items = [...items, card];
+        add("Подготовил разбор. Проверьте задачу из ответа перед сохранением.");
         break;
       }
       case "save": {

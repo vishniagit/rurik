@@ -1,5 +1,6 @@
 import { operationId } from "@/lib/director/id";
 import { specialistRequest, type AgentMode } from "./agents";
+import { addressPrefix, assignment, recipientAtStart, reportedSpeech, taskFragments } from "./dialog-task";
 import { parseTaskText } from "@/lib/ru-date";
 import { type Card, type Command, type Context, type Kind, type Project, writable, shortDate, labels } from "./types";
 const norm = (s: string) =>
@@ -37,28 +38,24 @@ export function selectedNumbers(s: string, items: Card[]) {
   const terms = norm(s).split(" ");
   return items.filter((i) => terms.includes(numbers[i.n - 1]) || terms.includes(String(i.n))).map((i) => i.id);
 }
+const hours: Record<string, number> = {
+  пяти: 5, шести: 6, семи: 7, восьми: 8, девяти: 9, десяти: 10, десять: 10,
+  одиннадцать: 11, двенадцать: 12, тринадцать: 13, четырнадцать: 14, пятнадцать: 15,
+  шестнадцать: 16, семнадцать: 17, восемнадцать: 18, девятнадцать: 19, двадцать: 20,
+};
 function when(s: string, now: Date) {
-  const clean = s.replace(/на (сегодня|завтра|послезавтра)/gi, "$1").replace(
-    /(к|до|в) (девяти|десяти|десять|одиннадцати|двенадцати|пяти|шести|семи|восьми)(?![а-я])/gi,
-    (_, a, b) =>
-      a +
-      " " +
-      (
-        {
-          девяти: 9,
-          десяти: 10,
-          десять: 10,
-          одиннадцати: 11,
-          двенадцати: 12,
-          пяти: 5,
-          шести: 6,
-          семи: 7,
-          восьми: 8,
-        } as Record<string, number>
-      )[b.toLowerCase()] +
-      ":00",
+  const clean = s.replace(/(?<![а-яё])(?:на|к|до) (сегодня|завтра|послезавтра)/gi, "$1").replace(
+    /(?<![а-яё])(к|до|в) ([а-яё]+)(?: часов)?(?: (утра|дня|вечера|ночи))?(?![а-яё])/giu,
+    (original, at: string, word: string, part?: string) => {
+      const hour = hours[word.toLowerCase().replace(/дцати$/, "дцать")];
+      if (!hour) return original;
+      const evening = hour < 12 && /^(?:дня|вечера)$/iu.test(part ?? "");
+      return at + " " + (evening ? hour + 12 : hour) + ":00";
+    },
   );
-  const p = parseTaskText(clean, now);
+  // The shared parser returns its input for date-only phrases. A marker
+  // lets us tell a bare reply («завтра к 15») from a new instruction.
+  const p = parseTaskText("• " + clean, now);
   return {
     date:
       p.time &&
@@ -68,7 +65,7 @@ function when(s: string, now: Date) {
         ? ""
         : p.date || "",
     time: p.time || "",
-    title: tidy(p.title),
+    title: tidy(p.title.slice(1)),
   };
 }
 export function persons(text: string, c: Context) {
@@ -232,7 +229,7 @@ export const eligible = (i: Card, c: Context) =>
 /** Automatic mode can only commit a single, complete command. A fragment
  * extracted from a question, pasted text or a compound request needs review. */
 export function automaticTask(cmd: Extract<Command, { op: "say" }>, fresh: Card[], c: Context) {
-  if (cmd.voice || cmd.agent === "editor" || fresh.length !== 1 || fresh[0].quote !== cmd.text.trim()) return;
+  if (cmd.voice || cmd.agent === "editor" || cmd.agent === "coordinator" || fresh.length !== 1 || fresh[0].quote !== cmd.text.trim()) return;
   if (/не (?:создавай|ставь)|только запиши|пока просто запиши (?:всё|все)|без задач/i.test(cmd.text)) return;
   if (/(?:,|\s(?:и|а|затем|ещ[её]))\s+(?:поставь|поручи|создай|назначь|добавь|напомни|запиши|запомни|составь|покажи|расскажи)(?:\s|$)/iu.test(cmd.text)) return;
   if (eligible(fresh[0], c)) return fresh[0].id;
@@ -268,46 +265,56 @@ export function parse(text: string, c: Context, original: Card[], count: number,
     lastAction = "";
   // Keep quoted speech in one fragment, even when it contains a full stop or several commands.
   const quoted: string[] = [];
-  const input = text.replace(/[«“„"][\s\S]*?[»”"]|(?:^|(?<=\s))з?апиши\s*,(?=\s*по проекту\s)/gi,
+  const input = text.replace(/[«“„"‘][\s\S]*?[»”"’]|(?:^|(?<=\s))з?апиши\s*,(?=\s*по проекту\s)/gi,
     (fragment) => "«" + (quoted.push(fragment) - 1) + "»");
-  for (const raw of input
-    .replace(/(^|[.!?]\s+)если ([^.!?]+)/gi, (_, a, b) => a + "если " + b.replace(/,\s+/g, " "))
-    .split(
-      /(?<=[.!?])\s+|\n+|;\s*|,\s*(?:а\s+)?(?=(?:по\s+|в общие|в личное|поставь|поручи|пусть|затем |ещё |еще ))/i,
-    )) {
+  for (const raw of taskFragments(input)) {
     const quote = raw.trim().replace(/«(\d+)»/g, (original, i) => quoted[Number(i)] ?? original);
     if (!quote) continue;
     if (items.length > 200) break;
-    let q = tidy(quote);
+    const spoken = tidy(quote).replace(addressPrefix, "");
+    let q = spoken.replace(/^давай(?:те)? (?:поручим|назначим|делегируем) /iu, "Поручи ")
+      .replace(/^давай(?:те)? (?:поставим|создадим) задачу /iu, "Поставь задачу ");
     const s = norm(q);
+    if (q.endsWith("?") || /^(?:как (?:поставить|поручить|создать|назначить)|можно ли|стоит ли|нужно ли|можешь ли) /u.test(s)) {
+      questions.push(q);
+      continue;
+    }
     if (/^(остальное оставь|пока просто запиши эту идею|остальное без изменений|подтверждаю|рюрик подтверждаю)/.test(s))
       continue;
     if (/^(?:создай|сохрани) только /.test(s)) {
       changes.push("Выберите номера и подтвердите сохранение.");
       continue;
     }
-    const names = persons(s, c);
+    const guarded = reportedSpeech.test(q) || /[«“„"‘»”’]/u.test(q);
     // Keep an explicit number even if that card was removed. Never fall back to another card.
     const address = s.replace(/^(?:(?:теперь|перенеси|измени|поставь|исправь|в) )+/, "");
     const ordinal = numbers.indexOf(address.split(" ")[0]);
     const numbered = address.match(/^пункт(?:е)? (\d+)(?: |$)/);
     const number = numbered ? Number(numbered[1]) : ordinal >= 0 ? ordinal + 1 : undefined;
     const corrected = when(q, now);
-    const recipient = s.match(/^([а-яa-z-]+(?: [а-яa-z-]+){0,2}) срок /)?.[1];
-    const deadline = s.startsWith("срок ") || recipient?.split(" ").every((word) => persons(word, c).length > 0);
-    if (
-      number !== undefined ||
-      /^(?:последнюю|это к|это в)(?: |$)/.test(address) ||
-      (items.length && !q.endsWith("?") && (deadline || /^(?:нет |лучше |точнее )/.test(s)) && !!corrected.date)
-    ) {
-      const who = names.length ? items.filter((i) => names.some((p) => p.id === i.assignee)) : null;
-      const target = number !== undefined
-        ? items.find((i) => i.n === number)
-        : who
-          ? who.length === 1
-            ? who[0]
-            : null
-          : items.at(-1);
+    const tasks = items.filter(i => i.kind === "task");
+    const deadlineFor = s.match(/^([а-яa-z-]+(?: [а-яa-z-]+){0,2}) срок /)?.[1];
+    const recipient = deadlineFor && recipientAtStart(deadlineFor, c);
+    const scoped = recipient && !recipient.rest ? recipient : undefined;
+    const deadline = /^(?:срок|нет|лучше|точнее) /u.test(s) || scoped;
+    const bareDate = !corrected.title && !!corrected.date && tasks.some(i => !i.date);
+    const numberedText = number === undefined ? norm(corrected.title)
+      : norm(corrected.title).replace(/^(?:(?:теперь|перенеси|измени|поставь|исправь|в) )+/, "")
+        .replace(numbered ? /^пункт(?:е)? \d+\s*/u : /^\S+\s*/u, "");
+    const setPerson = /^(?:исполнитель|ответственный)(?: |$)/u.test(numberedText);
+    const person = (setPerson || number !== undefined) && !deadlineFor
+      ? recipientAtStart(numberedText.replace(/^(?:исполнитель|ответственный) /u, ""), c)
+      : undefined;
+    const assigning = setPerson || (person && !person.rest);
+    const explicit = /^(?:последнюю|это к|это в)(?: |$)/.test(address);
+    if (!guarded && (number !== undefined || explicit || setPerson || bareDate ||
+      (items.length && deadline && !!corrected.date))) {
+      // Only a named person, a card number, or one unambiguous draft can
+      // receive a follow-up. Never apply a bare reply to the last of many.
+      const candidates = scoped ? tasks.filter(i => scoped.id && i.assignee === scoped.id) : tasks;
+      const missing = candidates.filter(i => i.missing.includes(assigning ? "Исполнитель" : "Срок"));
+      const target = number !== undefined ? items.find(i => i.n === number) : explicit ? items.at(-1)
+        : candidates.length === 1 ? candidates[0] : missing.length === 1 ? missing[0] : null;
       if (!target) {
         changes.push("Уточните номер пункта.");
         continue;
@@ -318,9 +325,16 @@ export function parse(text: string, c: Context, original: Card[], count: number,
         continue;
       }
       const patch: Partial<Card> = {};
+      if (assigning) {
+        if (!person?.id || person.rest || target.kind !== "task" || (target.personal && person.id !== c.me)) {
+          changes.push(target.personal ? "Личную задачу нельзя поручить другому человеку." : "Уточните имя и фамилию исполнителя.");
+          continue;
+        }
+        patch.assignee = person.id;
+      }
       if (corrected.date) patch.date = corrected.date;
       if (corrected.time) patch.time = corrected.time;
-      const named = namedProjects(q, c.projects);
+      const named = assigning ? [] : namedProjects(q, c.projects);
       if (named.length === 1) {
         patch.projectId = named[0].id;
         patch.personal = false;
@@ -337,36 +351,40 @@ export function parse(text: string, c: Context, original: Card[], count: number,
       changes.push(
         "Исправил черновик № " +
           target.n +
+          (patch.assignee ? " · " + c.people.find(p => p.id === patch.assignee)?.name : "") +
           (patch.date ? " · " + shortDate(patch.date) : "") +
+          (patch.time ? " в " + patch.time : "") +
           ". Остальные пункты без изменений.",
       );
       continue;
     }
-    if (
+    const imperative = agent === "coordinator" && /^(?:подготовь|напиши|составь|позвони|согласуй|отправь|сверь|закажи|запроси|свяжись|обсуди|проведи|встреться|напомни) /u.test(s);
+    if (!imperative && (
       /^(?:что|какой план) (?:на )?(?:сегодня|завтра|послезавтра)$/.test(s) ||
       /^(?:план на|встречи|мой день|какие |почему|что ты запомнил|где мы|с чего|что (?:у меня|дальше|решили)|когда|сколько|како|кто |покажи|найди|сравни(?!ть)|подготовь|напиши|составь|отредактируй|сократи|добавь в (?:письмо|текст)|сохрани (?:сравнение|ответ|результат)|прочитай|продолжи|итоги дня)/.test(
         s,
       ) ||
       /^(?:мои задачи|мои поручения|задачи (?:на|по|без|у)|просроченные задачи|что (?:просрочено|на проверке|на контроле)|кому (?:я )?поручил)(?: |$)/.test(s) ||
       q.endsWith("?")
-    ) {
+    )) {
       questions.push(q);
       continue;
     }
     if (
-      /не ставь|не создавай|не поручай|ничего не ставь|не надо ставить|отмени задачу/.test(s) &&
+      /(?:^| )(?:не ставь|не создавай|не поручай|ничего не ставь|не надо ставить|отмени задачу)/.test(s) &&
       !/запомни|просто запиши/.test(s)
     )
       continue;
     let kind: Kind = "note";
-    const delegate = /(?:^| )(?:поручи|пусть|назначь|делегируй) /.test(s);
-    const direct = /^(?:(?:по|для) [а-яa-z0-9]+ )?(?:поставь|создай|запланируй|добавь|напомни) (?:задачу )?мне /.test(
+    const delegation = assignment(q, c);
+    const delegate = !!delegation || /(?:^| )(?:поручи|пусть|назначь|делегируй) /.test(s);
+    const direct = q === tidy(quote) && /^(?:(?:по|для) [а-яa-z0-9]+ )?(?:поставь|создай|запланируй|добавь|напомни) (?:задачу )?мне /.test(
       s,
     );
     const expense = !delegate && !direct && expenseFact(quote);
     if (expense) kind = "fact";
-    else if (
-      /сказал|говорил|по словам|цитат|«|“|["”]|^если |^при условии|не ставь|только запиши|просто запомни|просто запиши|не надо |уже (?:все )?сделал/.test(
+    else if (guarded ||
+      /сказал|говорил|по словам|цитат|«|“|["”]|^если |^при условии|только запиши|просто запомни|просто запиши|уже (?:все )?сделал/.test(
         q.toLowerCase(),
       )
     )
@@ -378,7 +396,7 @@ export function parse(text: string, c: Context, original: Card[], count: number,
     else if (/прислал|получили|завершил|уже |факт /.test(s)) kind = "fact";
     else if (/открытый вопрос/.test(s)) kind = "question";
     else if (
-      delegate ||
+      imperative || delegate ||
       direct ||
       /^(?:в личное |в общие |по \S+ )?(?:мне |надо |нужно |затем |поставь |добавь |создай |напомни |\S+ть(?: |$)|\S+ти |проверь |сделай )/.test(
         s,
@@ -386,17 +404,18 @@ export function parse(text: string, c: Context, original: Card[], count: number,
       (/^по /.test(s) && previous === "task")
     )
       kind = "task";
-    if (!/[«“„"]|сказал|цитат|по словам/i.test(quote) && /^(?:исправь|забудь)(?: |$)|отменили.*утвердили/.test(s))
+    if (!guarded && /^(?:исправь|забудь)(?: |$)|отменили.*утвердили/.test(s))
       kind = s.startsWith("забудь") ? "forget" : "replace";
     if (agent !== "assistant" && kind === "note" && !/(?:з?апиши|запомни|сохрани|зафиксируй|заметк|личн|в общие|только|не ставь|не создавай)/u.test(s)) {
       questions.push(quote);
       continue;
     }
-    const assignee = kind === "task" && delegate ? (names.length === 1 ? names[0].id : null) : c.me;
+    const assignee = kind === "task" && delegate ? delegation?.id ?? null : c.me;
     const r = route(q, c, kind, assignee, topic);
     if (r.projectId && !r.missing.length) topic = r.projectId;
     if (r.personal || /в общие/.test(s)) topic = null;
     const p = c.projects.find((p) => p.id === r.projectId);
+    if (kind === "task" && delegation) q = delegation.title;
     if (p && namedProjects(q, [p]).length)
       q = q.replace(/(?:^|\s)(по|к|для)\s+(?:проекту\s+)?([^,–—\s]+)(?:\s+([^,–—\s]+))?/i, (m, a, b, d) =>
         d && norm(p.name) === norm(b + " " + d)
@@ -412,10 +431,6 @@ export function parse(text: string, c: Context, original: Card[], count: number,
       time = "",
       target: string | undefined;
     if (kind === "task") {
-      if (delegate && names.length)
-        q = q.replace(/(пусть|поручи|назначь|делегируй)\s+([^ ,]+)(?:\s+([^ ,]+))?/i, (_, a, b, d) =>
-          d && persons(d, c).some((x) => x.id === assignee) ? "" : " " + (d || ""),
-        );
       const task = when(
         tidy(q).replace(
           /^(?:(?:поставь|поручи|создай|задачу|задачи|пусть|мне|надо|нужно|затем|напомни|добавь|запланируй)[\s,:–—-]+)+/i,
@@ -457,11 +472,12 @@ export function parse(text: string, c: Context, original: Card[], count: number,
       quote,
       n: ++count,
       kind,
-      title: expense || cap(tidy(q) || tidy(quote)),
+      title: expense || cap(tidy(q) || (kind === "task" ? "" : tidy(quote))),
       date,
       time,
       assignee,
       target,
+      ...(guarded && kind === "note" ? { manual: true } : {}),
       direct:
         direct &&
         !delegate &&

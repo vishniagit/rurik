@@ -4,14 +4,14 @@ import { memo, useMemo, useState } from "react";
 import {
   Archive, ArrowUpRight, BookOpen, Check, ChevronDown, ChevronRight, CircleCheckBig, ClipboardList,
   FilePenLine, Folder, FolderOpen, FolderPlus, Inbox, Layers3, ListPlus, MessageSquare, Mic, Paperclip,
-  ScanSearch, Search, Settings2, Sparkles, Target, Timer, WandSparkles,
+  ScanSearch, Search, Settings2, Sparkles, Target, Timer, WandSparkles, UserRoundCheck,
 } from "lucide-react";
 import { AGENTS, AGENT_MODES, type AgentMode } from "@/lib/director/agents";
 import { type View, type Entry, labels, materialKinds, shortDate, writable } from "@/lib/director/types";
 import { Modal, type Ready, projectName, taskLink } from "./panels";
 import { taskLead } from "./use-chat";
 
-const icons = { assistant: Sparkles, planner: ClipboardList, analyst: ScanSearch, editor: FilePenLine };
+const icons = { assistant: Sparkles, coordinator: UserRoundCheck, planner: ClipboardList, analyst: ScanSearch, editor: FilePenLine };
 type Compose = (text: string) => void;
 type Show = (modal: string) => void;
 
@@ -21,7 +21,7 @@ export function AgentControl({ h, show, compose }: { h: Ready; show: Show; compo
     <button className="dx-switch" data-agent={h.agent} disabled={h.busy || h.phase !== "off"}
       aria-label={"Выбрать агента · " + AGENTS[h.agent].label} title="Выбрать агента для текста и голоса"
       onClick={() => show("agents")}><Icon /><span>{AGENTS[h.agent].label}</span><ChevronDown /></button>
-    {!h.text.trim() && !h.doc && h.phase === "off" &&
+    {!h.text.trim() && !h.doc && h.phase === "off" && h.agent !== "coordinator" &&
       <button className="dx-quick" disabled={h.busy} aria-label="Написать задачу" title="Задача в текущем чате"
         onClick={() => compose(taskLead)}><ListPlus/><span>Задача</span></button>}
   </>;
@@ -40,7 +40,7 @@ export function AgentPicker({ h, compose, close }: { h: Ready; compose: Compose;
           {mode === h.agent ? <Check /> : <ChevronRight />}
         </button>;
       })}
-      {!h.checking && !h.services?.model && <p role="status">Сейчас доступны команды, поиск и задачи. Для ответов агентов нужно подключение к ИИ.</p>}
+      {!h.checking && !h.services?.model && <p role="status">Координатор разбирает поручения и без модели. Для свободных ответов остальных агентов нужно подключение к ИИ.</p>}
       {!h.text.trim() && !h.doc && <button className="dx-example" disabled={h.busy}
         onClick={() => { close(); compose(AGENTS[h.agent].prompt); }}>
         <WandSparkles/><span><small>Вставить пример запроса</small>{AGENTS[h.agent].prompt}</span>

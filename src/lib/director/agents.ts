@@ -1,4 +1,4 @@
-export const AGENT_MODES = ["assistant", "planner", "analyst", "editor"] as const;
+export const AGENT_MODES = ["assistant", "coordinator", "planner", "analyst", "editor"] as const;
 export type AgentMode = (typeof AGENT_MODES)[number];
 
 /** Suggested questions are editable. Role instructions live only on the server. */
@@ -7,6 +7,11 @@ export const AGENTS = {
     label: "Рюрик",
     description: "Вопросы, поручения и записи",
     prompt: "Что у меня сегодня?",
+  },
+  coordinator: {
+    label: "Координатор",
+    description: "Уточняет исполнителя и срок, готовит поручение для CRM",
+    prompt: "Что у меня на контроле?",
   },
   planner: {
     label: "Планировщик",
@@ -27,7 +32,7 @@ export const AGENTS = {
 
 /** A pasted brief can contain imperative sentences. Keep the whole brief together. */
 export function specialistRequest(text: string, agent: AgentMode) {
-  if (agent === "assistant") return false;
+  if (agent === "assistant" || agent === "coordinator") return false;
   if (agent === "editor") {
     // Text for editing need not start with a known verb. Only a standalone,
     // explicit command may pass through to the action parser in this mode.

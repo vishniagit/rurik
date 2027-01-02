@@ -168,6 +168,7 @@ export const command = z.discriminatedUnion("op", [
     op: z.literal("say"),
     text: text.min(1),
     agent: z.enum(AGENT_MODES).optional(),
+    dictated: z.boolean().optional(),
     document: id.optional(),
     voice: z.boolean().optional(),
     session: id.optional(),
@@ -194,6 +195,11 @@ export const command = z.discriminatedUnion("op", [
     task: id.optional(),
   }),
   z.object({ op: z.literal("save"), id, task: id.optional() }),
+  z.object({
+    op: z.literal("taskDraft"), id, title: z.string().trim().min(1).max(300),
+    assignee: uid, date: z.union([z.iso.date(), z.literal("")]),
+    time: z.union([z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), z.literal("")]),
+  }),
   z.object({ op: z.enum(["undo", "retry", "remove", "extract"]), id }),
   z.object({ op: z.literal("clear") }),
 ]);
